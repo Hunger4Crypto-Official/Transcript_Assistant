@@ -192,6 +192,25 @@ def test_doctor_reports_a_locked_vault_as_fatal(sandbox, monkeypatch, capsys):
     assert "PLAUD_BRIDGE_PASSPHRASE" in out
 
 
+@pytest.mark.parametrize("answer,status,fatal", [
+    ((True, "ready: groq"), "[  ok  ] llm:groq", False),
+    ((None, "could not ask groq"), "[ warn ] llm:groq", False),
+    ((False, "groq does not offer it"), "[ warn ] llm:groq", True),
+])
+def test_doctor_asks_the_cloud_provider_about_its_model(
+        sandbox, monkeypatch, capsys, answer, status, fatal):
+    """Told no is a failure; not being able to ask is only worth mentioning."""
+    from plaud_bridge.llm.openai_compat_provider import OpenAICompatLLM
+
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(OpenAICompatLLM, "confirm_model", lambda self: answer)
+    cli(sandbox, "doctor")
+    out = capsys.readouterr().out
+    assert status in out and answer[1] in out
+    assert ("no usable LLM provider" in out) is fatal
+
+
 _OFFLINE = {
     "runtime": {"offline": True},
     "asr": {"providers": ["local"], "groq": {"enabled": False}},

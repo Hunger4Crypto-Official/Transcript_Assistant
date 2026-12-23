@@ -23,6 +23,10 @@ from .logging_setup import get
 
 log = get("http")
 
+# Said plainly, because several API gateways turn away urllib's default
+# "Python-urllib/3.x" as a scraper before the key is even looked at.
+USER_AGENT = "plaud-bridge"
+
 RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 
 
@@ -69,10 +73,23 @@ def _request(req: urllib.request.Request, timeout: int) -> tuple[int, bytes]:
         raise HttpError(f"network error contacting {req.full_url}: {exc}") from exc
 
 
+def get_json(url: str, headers: dict[str, str], timeout: int = 10) -> Any:
+    """
+    One GET, no retries. For questions asked while somebody is waiting on the
+    answer, where a slow yes is worse than an honest "could not ask".
+    """
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers}, method="GET")
+    _, body = _request(req, timeout)
+    try:
+        return json.loads(body.decode("utf-8"))
+    except ValueError as exc:
+        raise HttpError(f"non-JSON response from {url}: {exc}") from exc
+
+
 def post_json(url: str, payload: dict[str, Any], headers: dict[str, str],
               timeout: int = 180, max_retries: int = 4) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
-    hdrs = {"Content-Type": "application/json", **headers}
+    hdrs = {"Content-Type": "application/json", "User-Agent": USER_AGENT, **headers}
     last: HttpError | None = None
     for attempt in range(max_retries + 1):
         req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
@@ -116,6 +133,7 @@ def post_multipart(url: str, fields: dict[str, str], file_path: Path,
     hdrs = {
         "Content-Type": f"multipart/form-data; boundary={boundary}",
         "Content-Length": str(len(body)),
+        "User-Agent": USER_AGENT,
         **headers,
     }
 

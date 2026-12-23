@@ -230,6 +230,7 @@ def test_a_process_request_with_a_broken_body_still_starts_on_the_cloud_brain(li
 # Server: settings
 # =========================================================================
 def test_the_settings_route_applies_both_secrets_and_the_cloud_brain_goes_green(live, monkeypatch):
+    _groq_lists(monkeypatch, "openai/gpt-oss-120b")
     monkeypatch.delenv("PLAUD_BRIDGE_PASSPHRASE")
     status, body, _ = _req(live, "/api/settings", method="POST", body={
         "passphrase": "a-brand-new-passphrase-typed-in", "groq_key": " gsk_test ",
@@ -677,8 +678,156 @@ def _ffmpeg(monkeypatch, present: bool) -> None:
     monkeypatch.setattr(AudioPreparer, "check_tools", check_tools)
 
 
+def _groq_lists(monkeypatch, *models: str | None):
+    """
+    Stand in for Groq's model list. No arguments: Groq cannot be reached.
+
+    Patched at the HTTP helper, so what the readiness check does with the
+    answer is all real.
+    """
+    from plaud_bridge.http_util import HttpError
+    from plaud_bridge.llm import openai_compat_provider
+
+    asked: list[str] = []
+
+    def get_json(url, headers, timeout):
+        asked.append(headers["Authorization"])
+        if not models:
+            raise HttpError("network error")
+        return {"data": [{"id": m} for m in models]}
+
+    monkeypatch.setattr(openai_compat_provider, "get_json", get_json)
+    return asked
+
+
+def _cloud_brain(app):
+    return next(i for i in app.preflight(Brain.CLOUD) if i.name == "analysis brain (cloud)")
+
+
+def test_a_key_is_not_enough_when_the_model_behind_it_is_gone(app, monkeypatch):
+    _ffmpeg(monkeypatch, present=True)
+    _groq_lists(monkeypatch, "some-newer-model")
+    app.set_groq_key("gsk_live")
+    item = _cloud_brain(app)
+    assert not item.ok and item.fatal
+    assert "openai/gpt-oss-120b" in item.detail and "switch to offline" in item.detail
+    assert app.is_ready(Brain.CLOUD) is False
+
+
+def test_a_provider_that_cannot_be_asked_is_reported_but_does_not_block(app, monkeypatch):
+    _ffmpeg(monkeypatch, present=True)
+    _groq_lists(monkeypatch)
+    app.set_groq_key("gsk_live")
+    item = _cloud_brain(app)
+    assert not item.ok and not item.fatal
+    assert "could not ask groq" in item.detail and "ready" not in item.detail
+    assert app.is_ready(Brain.CLOUD) is True
+
+
+# =========================================================================
+# Controller: an installed config that still names the retired model
+# =========================================================================
+OLD_GROQ = """\
+version: 1
+
+llm:
+  groq:
+    enabled: true
+    model: "llama-3.3-70b-versatile"   # picked by me
+    max_tokens: 8000
+    # my note about price
+    usd_per_million_input_tokens: 0.59
+    usd_per_million_output_tokens: {rate_out}
+
+  local:
+    model: "llama3.3:70b"
+    usd_per_million_input_tokens: 0.59
+"""
+
+
+def _install_old_config(app, monkeypatch):
+    """The shipped config as an earlier version laid it down, then edited by its owner."""
+    app.ensure_installed()
+    path = app.config_dir / "pipeline.yaml"
+    text = path.read_text(encoding="utf-8")
+    for now, then in (
+        ("revision: 2\n", ""),
+        ('"openai/gpt-oss-120b"', '"llama-3.3-70b-versatile"'),
+        ('    reasoning_effort: "low"\n', ""),
+        ("input_tokens: 0.33", "input_tokens: 0.59"),
+        ("output_tokens: 0.71", "output_tokens: 0.79"),
+        ("consent_window_seconds: 90", "consent_window_seconds: 75   # mine"),
+    ):
+        assert text.count(now) == 1, now
+        text = text.replace(now, then)
+    path.write_text(text, encoding="utf-8")
+    return path, text
+
+
+def test_an_installed_config_is_moved_off_the_retired_model_once(app, monkeypatch):
+    path, old = _install_old_config(app, monkeypatch)
+    cfg = app.load_config(Brain.CLOUD)
+
+    assert cfg.get("llm.groq.model") == "openai/gpt-oss-120b"
+    assert cfg.get("llm.groq.reasoning_effort") == "low"
+    assert cfg.get("llm.groq.usd_per_million_input_tokens") == 0.33
+    assert cfg.get("llm.groq.usd_per_million_output_tokens") == 0.71
+    # Everything the person changed is where they left it, comments included.
+    now = path.read_text(encoding="utf-8")
+    assert "consent_window_seconds: 75   # mine" in now
+    assert len(now.splitlines()) == len(old.splitlines()) + 2
+    assert path.with_name("pipeline.yaml.before-update").read_text(encoding="utf-8") == old
+
+    # Once. Somebody who can still use the old model and says so is believed.
+    path.write_text(now.replace("openai/gpt-oss-120b", "llama-3.3-70b-versatile"), encoding="utf-8")
+    assert app.load_config(Brain.CLOUD).get("llm.groq.model") == "llama-3.3-70b-versatile"
+
+
+def test_the_update_keeps_a_corrected_rate_and_touches_no_other_block():
+    updated = controller_module._updated_config(OLD_GROQ.format(rate_out=0.95))
+    assert '    model: "openai/gpt-oss-120b"   # picked by me' in updated
+    assert "    # my note about price" in updated
+    assert "usd_per_million_output_tokens: 0.95" in updated
+    assert updated.count("usd_per_million_input_tokens: 0.33") == 1
+    assert updated.count("usd_per_million_input_tokens: 0.59") == 1, "the local block was edited"
+
+
+def test_a_reasoning_depth_already_chosen_is_not_doubled():
+    text = OLD_GROQ.format(rate_out=0.79).replace(
+        "    max_tokens: 8000\n", '    reasoning_effort: "high"\n    max_tokens: 8000\n')
+    updated = controller_module._updated_config(text)
+    assert updated.count("reasoning_effort") == 1 and '"high"' in updated
+
+
+@pytest.mark.parametrize("text", [
+    "version: 1\nllm: {groq: {model: llama-3.3-70b-versatile}}\n",      # one-line style
+    "llm:\n  groq:\n    model: llama-3.3-70b-versatile\n",             # no version line
+    "version: 1\nllm:\n  groq:\n    model: other\n# llama-3.3-70b-versatile\n",
+    "version: 1\nllm: llama-3.3-70b-versatile\n",
+    "version: [1\n# llama-3.3-70b-versatile\n",                        # does not parse
+    "version: 1\n",
+])
+def test_a_config_that_cannot_be_edited_safely_is_left_alone(text):
+    assert controller_module._updated_config(text) is None
+
+
+def test_a_config_that_cannot_be_rewritten_still_starts(app, monkeypatch, caplog):
+    path, old = _install_old_config(app, monkeypatch)
+
+    def denied(*_a, **_k):
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(controller_module.shutil, "copy2", denied)
+    with caplog.at_level("WARNING"):
+        cfg = app.load_config(Brain.CLOUD)
+    assert cfg.get("llm.groq.model") == "llama-3.3-70b-versatile"
+    assert path.read_text(encoding="utf-8") == old
+    assert "could not update the installed config" in caplog.text
+
+
 def test_a_groq_key_makes_the_cloud_brain_reachable_and_the_app_ready(app, monkeypatch):
     _ffmpeg(monkeypatch, present=True)
+    asked = _groq_lists(monkeypatch, "openai/gpt-oss-120b")
     item = next(i for i in app.preflight(Brain.CLOUD) if i.name.startswith("analysis brain"))
     assert not item.ok and "Paste a Groq key" in item.detail
     assert app.is_ready(Brain.CLOUD) is False
@@ -689,12 +838,14 @@ def test_a_groq_key_makes_the_cloud_brain_reachable_and_the_app_ready(app, monke
     assert os.environ["GROQ_API_KEY"] == "gsk_live"
     item = next(i for i in app.preflight(Brain.CLOUD) if i.name == "analysis brain (cloud)")
     assert item.ok and item.detail == "ready: groq"
+    assert asked == ["Bearer gsk_live"]
     assert app.is_ready(Brain.CLOUD) is True
 
 
 def test_a_groq_key_alone_does_not_make_the_app_ready_without_ffmpeg(app, monkeypatch):
     """The mirror case: a reachable brain cannot paper over a missing ffmpeg."""
     _ffmpeg(monkeypatch, present=False)
+    _groq_lists(monkeypatch, "openai/gpt-oss-120b")
     app.set_groq_key("gsk_live")
     brain = next(i for i in app.preflight(Brain.CLOUD) if i.name == "analysis brain (cloud)")
     ffmpeg = next(i for i in app.preflight(Brain.CLOUD) if i.name == "ffmpeg")

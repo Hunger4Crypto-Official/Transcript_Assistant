@@ -6,6 +6,10 @@
 # =============================================================================
 
 version: 1
+# Which one-time updates this file has had. The app uses it to bring an older
+# installed copy up to date once (a model the provider has since retired, say)
+# and then leaves your edits alone. Do not change it by hand.
+revision: 2
 
 paths:
   # Drop audio or transcripts from any recorder or note app here.
@@ -138,7 +142,7 @@ asr:
 
   local:
     enabled: true
-    # pip install faster-whisper
+    # pip install -r requirements.txt
     model: "large-v3"
     device: "auto"          # auto | cpu | cuda
     compute_type: "auto"    # auto | int8 | float16
@@ -234,15 +238,23 @@ llm:
     enabled: true
     api_key_env: "GROQ_API_KEY"
     base_url: "https://api.groq.com/openai/v1"
-    model: "llama-3.3-70b-versatile"
+    # Has to be a model Groq currently serves: they retire them, and a retired
+    # one fails every analysis while the key still looks fine. `run.py doctor`
+    # and the app's readiness check ask Groq whether this one is still offered.
+    # Published shutdowns: console.groq.com/docs/deprecations
+    model: "openai/gpt-oss-120b"
+    # This is a reasoning model: low | medium | high. Its thinking shares
+    # max_tokens with the answer, and filling in a form from a transcript does
+    # not want much of it. Remove the line for a model that does not reason.
+    reasoning_effort: "low"
     max_tokens: 8000
     temperature: 0.0
     timeout_seconds: 180
     max_retries: 4
     is_cloud: true
-    # Verify at groq.com/pricing.
-    usd_per_million_input_tokens: 0.59
-    usd_per_million_output_tokens: 0.79
+    # Read from console.groq.com/docs/models on 2026-12-23. Verify there.
+    usd_per_million_input_tokens: 0.33
+    usd_per_million_output_tokens: 0.71
 
   local:
     enabled: false

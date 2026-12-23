@@ -24,7 +24,9 @@ the encrypted vault -- and those must have exactly one implementation.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import shutil
 import sys
 import urllib.error
@@ -34,8 +36,13 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+import yaml
+
 from ..config import Config
 from ..digest import DigestBuilder, DigestOptions
+from ..logging_setup import get
+
+log: logging.Logger = get("desktop")
 
 
 class Brain(str, Enum):
@@ -164,6 +171,78 @@ def default_base_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "PlaudBridge"
 
 
+# The one Groq model earlier versions shipped, shut down by Groq on 2026-08-16,
+# and what replaces it. Every installed copy of the config still names it.
+_CONFIG_REVISION = 2
+_RETIRED_GROQ = {
+    "model": "llama-3.3-70b-versatile",
+    "usd_per_million_input_tokens": 0.59,
+    "usd_per_million_output_tokens": 0.79,
+}
+_CURRENT_GROQ = {
+    "model": '"openai/gpt-oss-120b"',
+    "usd_per_million_input_tokens": "0.33",
+    "usd_per_million_output_tokens": "0.71",
+}
+
+
+def _parsed(text: str):
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+
+
+def _updated_config(text: str) -> str | None:
+    """
+    An installed pipeline.yaml with the retired Groq model replaced, or None.
+
+    None means leave the file alone: it has had this update, it never named the
+    retired model, or it is laid out in a way this cannot edit safely. Edited a
+    line at a time rather than parsed and rewritten, because the comments and
+    the ordering are the person's. A rate moves only if it is still the one that
+    shipped; a rate somebody corrected is theirs.
+    """
+    if _RETIRED_GROQ["model"] not in text:
+        return None     # the ordinary case, on every launch after the first
+    before = _parsed(text)
+    try:
+        groq = before["llm"]["groq"]
+        if int(before.get("revision", 1)) >= _CONFIG_REVISION or groq["model"] != _RETIRED_GROQ["model"]:
+            return None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+    section = block = ""
+    out: list[str] = []
+    for line in text.splitlines():
+        if top := re.match(r"([A-Za-z_]+):", line):
+            section, block = top.group(1), ""
+        elif nested := re.match(r" +([A-Za-z_]+):\s*(?:#.*)?$", line):
+            block = nested.group(1)
+        setting = re.match(r"( +)([A-Za-z_]+):\s*([^#]*?)(\s*#.*)?$", line)
+        if section == "llm" and block == "groq" and setting:
+            indent, key, _value, comment = setting.groups()
+            if key in _RETIRED_GROQ and groq.get(key) == _RETIRED_GROQ[key]:
+                out.append(f"{indent}{key}: {_CURRENT_GROQ[key]}{comment or ''}")
+                if key == "model" and "reasoning_effort" not in groq:
+                    out.append(f'{indent}reasoning_effort: "low"')
+                continue
+        out.append(line)
+        if section == "version" and top:
+            out.append(f"revision: {_CONFIG_REVISION}")
+    updated = "\n".join(out) + "\n"
+
+    # Trust the parser, not the regexes: the only differences allowed are the
+    # ones intended.
+    expected = {**before, "revision": _CONFIG_REVISION}
+    expected["llm"] = {**before["llm"], "groq": {"reasoning_effort": "low", **groq, **{
+        key: yaml.safe_load(_CURRENT_GROQ[key])
+        for key, old in _RETIRED_GROQ.items() if groq.get(key) == old
+    }}}
+    return updated if _parsed(updated) == expected else None
+
+
 def _bundled_config_template() -> Path:
     """
     The read-only config that ships inside the app.
@@ -195,9 +274,12 @@ class AppController:
 
         Copies rather than symlinks, so the person owns their profiles and an app
         update never silently rewrites the keywords they tuned. If a config is
-        already here, it is left exactly as it is.
+        already here, it is left as it is, with one exception: a setting that
+        shipped with the app and has since stopped working at the provider is
+        updated once, with the previous file kept beside it.
         """
         if (self.config_dir / "pipeline.yaml").exists():
+            self._update_installed_config()
             return
         if not (self._template_dir / "pipeline.yaml").exists():
             raise FileNotFoundError(
@@ -206,6 +288,24 @@ class AppController:
             )
         self.base_dir.mkdir(parents=True, exist_ok=True)
         shutil.copytree(self._template_dir, self.config_dir, dirs_exist_ok=True)
+
+    def _update_installed_config(self) -> None:
+        path = self.config_dir / "pipeline.yaml"
+        try:
+            text = path.read_text(encoding="utf-8")
+            updated = _updated_config(text)
+            if updated is None:
+                return
+            shutil.copy2(path, path.with_name("pipeline.yaml.before-update"))
+            tmp = path.with_name("pipeline.yaml.tmp")
+            tmp.write_text(updated, encoding="utf-8")
+            tmp.replace(path)
+        except (OSError, UnicodeDecodeError) as exc:
+            # The old file still loads, and the readiness check says what is
+            # wrong with it. Failing to improve it is not a reason to not start.
+            log.warning("could not update the installed config: %s", exc)
+            return
+        log.info("updated the installed config: llm.groq.model was retired by the provider")
 
     # ---- secrets --------------------------------------------------------
     def set_passphrase(self, passphrase: str) -> None:
@@ -272,14 +372,15 @@ class AppController:
         # A local ASR is required or father/husband recordings cannot run.
         from ..asr.registry import build_asr_chain
 
-        local_asr = False
+        local_asr, why_not = False, ""
         for provider in build_asr_chain(cfg, cfg.glossary):
-            ok, _ = provider.available()
-            if ok and not provider.is_cloud:
-                local_asr = True
+            ok, why = provider.available()
+            if not provider.is_cloud:
+                local_asr, why_not = local_asr or ok, why
         items.append(PreflightItem(
             local_asr, False, "local transcription",
-            "ready" if local_asr else "not installed (needed for private recordings)",
+            "ready" if local_asr
+            else f"not ready (needed for private recordings). {why_not}".strip(),
         ))
 
         # An analysis brain the chosen mode can actually reach.
@@ -308,15 +409,34 @@ class AppController:
         else:
             from ..llm.registry import build_llm_chain
 
-            reachable = []
+            # A key being set says nothing about whether the model behind it is
+            # still served, so the provider is asked, the same way offline asks
+            # Ollama. "Could not ask" is shown as exactly that and does not stop
+            # a run: being offline for a moment is not a configuration problem.
+            reachable, unasked, problems = [], [], []
             for provider in build_llm_chain(cfg):
-                ok, _ = provider.available()
-                if ok:
+                if not provider.available()[0]:
+                    continue
+                confirmed, detail = (
+                    provider.confirm_model() if provider.is_cloud else (True, ""))
+                if confirmed:
                     reachable.append(provider.name)
+                else:
+                    (unasked if confirmed is None else problems).append(detail)
             if reachable:
                 items.append(PreflightItem(
                     True, False, f"analysis brain ({brain.value})",
                     "ready: " + ", ".join(reachable),
+                ))
+            elif unasked:
+                items.append(PreflightItem(
+                    False, False, "analysis brain (cloud)",
+                    "; ".join(unasked) + ". Check the internet connection.",
+                ))
+            elif problems:
+                items.append(PreflightItem(
+                    False, True, "analysis brain (cloud)",
+                    "; ".join(problems) + " Or switch to offline.",
                 ))
             else:
                 items.append(PreflightItem(

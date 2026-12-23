@@ -128,7 +128,7 @@ def cmd_doctor(args) -> int:
             local_ok = True
     if not local_ok:
         rows.append((BAD, "asr:local",
-                     "required for father/husband profiles. pip install faster-whisper"))
+                     "required for father/husband profiles. pip install -r requirements.txt"))
         fatal = True
 
     # diarization
@@ -160,8 +160,14 @@ def cmd_doctor(args) -> int:
     any_llm = False
     for provider in build_llm_chain(cfg):
         ok, why = provider.available()
-        rows.append((OK if ok else WARN, f"llm:{provider.name}", why))
-        any_llm = any_llm or ok
+        confirmed: bool | None = ok
+        if ok and provider.is_cloud:
+            # A key says nothing about whether the model behind it still exists.
+            confirmed, why = provider.confirm_model()
+        rows.append((OK if confirmed else WARN, f"llm:{provider.name}", why))
+        # "Could not ask" leaves it usable as far as anybody knows; being told
+        # no does not.
+        any_llm = any_llm or (ok and confirmed is not False)
     if not any_llm:
         rows.append((BAD, "llm", "no usable LLM provider; analysis will fail"))
         fatal = True

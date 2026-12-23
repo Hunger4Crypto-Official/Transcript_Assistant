@@ -108,6 +108,15 @@ class LLMProvider(ABC):
     def available(self) -> tuple[bool, str]:
         """Return (usable, reason). Never raises."""
 
+    def confirm_model(self, timeout: int = 3) -> tuple[bool | None, str]:
+        """
+        Whether the provider still serves the configured model, asked live.
+
+        A provider with no way to ask leaves this alone, and what `available`
+        said stands. Never raises.
+        """
+        return True, "ready"
+
     @abstractmethod
     def complete(self, system: str, user: str, max_tokens: int | None = None) -> LLMResponse:
         """Single-turn completion."""
