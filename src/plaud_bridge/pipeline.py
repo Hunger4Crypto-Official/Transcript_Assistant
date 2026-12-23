@@ -633,7 +633,11 @@ class Pipeline:
             self.db.drop_artifact(rec.id, kind)
 
         qdir = self.cfg.path("quarantine") / rec.id
-        if rec.stage != Stage.QUARANTINED and qdir.is_dir():
+        if rec.stage == Stage.QUARANTINED:
+            # Held now, so what it taught when it was not must stop reaching
+            # prompts. The ledger is derived; a release puts it back.
+            self.memory.forget_recording(rec.id)
+        elif qdir.is_dir():
             shutil.rmtree(qdir, ignore_errors=True)
 
         if removed:

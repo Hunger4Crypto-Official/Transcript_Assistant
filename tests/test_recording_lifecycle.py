@@ -23,6 +23,7 @@ from plaud_bridge.config import Config
 from plaud_bridge.db import Database
 from plaud_bridge.episodes import Episode, restore_episodes
 from plaud_bridge.llm.base import LLMError
+from plaud_bridge.memory import MemoryStore
 from plaud_bridge.models import Recording, RouteMatch, RunStats, Segment, Stage, Transcript
 from plaud_bridge.pipeline import Pipeline
 from plaud_bridge.storage import Vault, VaultError
@@ -522,6 +523,7 @@ def test_a_finished_recording_the_gate_now_holds_loses_its_transcript(box):
         assert pipe.run().processed == 1
         rid = pipe.db.query()[0]["id"]
         old = files(cfg, rid)
+        assert rid in pipe.memory.ledger("insurance_agent").seen
     finally:
         pipe.close()
     drop(cfg, "call.txt", UNANNOUNCED)
@@ -529,6 +531,7 @@ def test_a_finished_recording_the_gate_now_holds_loses_its_transcript(box):
     assert rows(cfg)[0]["stage"] == "quarantined"
     assert set(files(cfg, rid)) == {"source"}
     assert not old["transcript"].exists() and not old["analysis"].exists()
+    assert rid not in MemoryStore(cfg).ledger("insurance_agent").seen, "memory still teaches it"
 
 
 def test_trouble_after_everything_is_stored_is_not_called_a_failed_recording(box, monkeypatch):
