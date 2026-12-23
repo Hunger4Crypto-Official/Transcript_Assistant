@@ -593,7 +593,9 @@ python run.py quarantine --forget-all      # bulk delete, through real forget
 
 `--release-all` never includes an explicit refusal. Someone who said "don't
 record this" is not a batch decision; those release one at a time with
-`release <id>`, or not at all.
+`release <id>`, or not at all. That applies to every profile, not only client
+calls: an objection in a family, coaching, or unfiled recording is held the same
+way. `COMPLIANCE.md` section 1 has the details.
 
 ## The clickable app
 

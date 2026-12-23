@@ -183,6 +183,9 @@ class RouteMatch:
     keyword_score: float = 0.0
     llm_score: float = 0.0
     evidence: list[str] = field(default_factory=list)
+    # Matched on keywords alone, below the profile's own threshold, because the
+    # routing model gave no answer. See router.route.
+    unconfirmed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

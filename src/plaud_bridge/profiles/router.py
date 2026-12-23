@@ -181,6 +181,7 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
             use_llm = False
 
     matches: list[RouteMatch] = []
+    unconfirmed: list[RouteMatch] = []
     for profile in profiles:
         kw = prescores[profile.id].score
         llm = llm_scores.get(profile.id, 0.0)
@@ -211,9 +212,28 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
                 )
             )
 
+        elif profile.require_consent and kw > 0 and not (use_llm and profile.id in llm_scores):
+            # Nobody ruled this out. The threshold assumes a model has weighed
+            # the content; on keywords alone an ordinary client call scores
+            # around 0.4 against a bar of 0.55, and dropping it here files the
+            # call under a profile that never asks about consent and keeps it
+            # for months instead of years. Which profile applies is a guess
+            # either way, so it is the guess that asks the question.
+            unconfirmed.append(
+                RouteMatch(
+                    profile_id=profile.id,
+                    confidence=round(confidence, 4),
+                    keyword_score=round(kw, 4),
+                    evidence=prescores[profile.id].hits[:4],
+                    unconfirmed=True,
+                )
+            )
+
     matches.sort(key=lambda m: -m.confidence)
     cap = int(cfg.get("routing.max_profiles_per_recording", 4))
-    matches = matches[:cap]
+    # Added after the cap, which exists to limit cost and must not be the thing
+    # that decides whether consent is checked.
+    matches = matches[:cap] + unconfirmed
 
     if not matches:
         fallback = cfg.get("routing.fallback_profile", "unfiled")

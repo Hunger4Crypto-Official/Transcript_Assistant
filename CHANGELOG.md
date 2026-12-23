@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased: consent, phone mode, and two engines that had stopped working
+
+**Behaviour changes. Expect more in the Held tab, on purpose.**
+
+- **An objection is honoured on every profile.** The check for "please don't
+  record this" ran only on the one profile that requires consent. It now runs on
+  Father, Husband, Sales Trainer, and Unfiled too, and holds the recording the
+  same way: not analysed, never released by a click. ADR-031.
+- **A reply is read as yes, no, or unclear.** "Absolutely not" and "of course
+  not" were taken for agreement because they contain an agreeing word; "no" and
+  "I do not consent" were taken for silence, which a click can release. A no is
+  now a refusal, an uncertain or conditional answer is not consent, "do you
+  mind?" is read the right way round, a yes to the next question no longer
+  counts, and a typographic apostrophe no longer hides a "don't".
+- **Fewer false refusals.** "I don't mind if you record" and "if you'd rather
+  not, just say so" were read as objections. They are not.
+- **A client call is not waved past the gate when no model can route it.** On
+  keywords alone an ordinary client call fell short of its profile's threshold
+  and was filed as Unfiled, where consent is never asked about. Any keyword of a
+  consent-requiring profile now applies that profile's rule until a model says
+  otherwise. This is the app's default setup (cloud brain, no local model), and
+  the sample set now shows the gate holding one recording in it.
+- **Phone mode asks the connection, not the caller, whether it is local.** The
+  page that carries the session key is served without the key only to a loopback
+  connection. A request with no Host header is refused.
+- **Local transcription works on a fresh install again.** faster-whisper does
+  not cap its audio library, and version 19 of it broke every file. It is capped
+  here, and the readiness checks now decode a moment of real audio instead of
+  only importing the package. A CI job installs `requirements.txt` fresh and
+  does the same with an mp3.
+- **The Groq analysis model was shut down by Groq on 2026-08-16.** The config
+  moves to `openai/gpt-oss-120b` with its published rates. An installed app
+  updates its own copy once and keeps the old file beside it. The app's
+  readiness check and `run.py doctor` now ask the provider whether the
+  configured model is still offered, instead of trusting that a key is enough.
+
 ## Unreleased — charts on every page, and two bugs found by looking
 
 The digest had the only charts in the product. Now every page that summarises

@@ -596,6 +596,35 @@ behaviour for no reason.
 
 ---
 
+## ADR-031: An objection is not a profile setting
+
+**Decision.** The check for somebody objecting to being recorded runs on every
+recording, before the profile's own consent rule and whatever that rule says. A
+hit quarantines, is stored to the encrypted standard, and follows the existing
+refusal rule: never released by a click, never released in bulk.
+
+**Why.** It used to run only where `require_consent` was true, which is one
+profile. So "please don't record this" was honoured from a client and ignored
+from a spouse, a trainee, and anybody in a recording the router could not place.
+Whether consent has to be captured on tape is a policy with reasonable
+exceptions. Whether a "no" is heard is not.
+
+**The cost, and how it is kept down.** Every household recording now passes
+through patterns written for client calls, and a false hit cannot be clicked
+away. So phrases that only sometimes mean "do not record me" ("turn it off", "I
+refuse") count only once recording has been mentioned in the opening window, and
+everyday uses of the word "record" are excluded and tested.
+
+**Also decided here.** A reply is read as yes, no, or unclear, against the
+question that was asked, and unclear is not consent. And when no routing model
+ruled on a consent-requiring profile, any of its keywords is enough to apply its
+rule, because the alternative was a client call filed where nobody asks.
+
+**Constraint.** Do not narrow the check to save a false positive without adding
+the phrase to `tests/test_consent_replies.py`, in both directions.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,
@@ -613,9 +642,12 @@ behaviour for no reason.
 4. **Consent detection is phrase matching.** It catches common phrasings, treats
    an objection anywhere in the window as decisive, and requires the
    announcement to come from `diarization.owner_label` when that speaker can be
-   identified at all. Novel phrasing produces a false quarantine, which is the
-   safe direction. Add patterns to `compliance/consent.py` if you find a gap —
-   `_ANNOUNCE`, `_AGREE`, and `_REFUSE` are all worth growing.
+   identified at all. Novel phrasing on a client call produces a false
+   quarantine, which is the safe direction. A novel way of *objecting* on a
+   profile that does not require consent is not caught, which is not. Add
+   patterns to `compliance/consent.py` if you find a gap: `_ANNOUNCE`,
+   `_YES_WORD`, `_PERMISSION`, and `_REFUSE` are all worth growing, and
+   `tests/test_consent_replies.py` is where each phrase gets pinned.
 
 5. **LLM cost is modelled from configured rates, not billed amounts.** The rates
    in `pipeline.yaml` are a guardrail, not an invoice, and they go stale. Verify

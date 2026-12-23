@@ -33,15 +33,29 @@ The consent detector scans the first 90 seconds for three things:
 1. **Nobody objecting.** An objection anywhere in the window ends the question
    immediately. Nothing said afterwards converts a refusal into consent — a
    client saying "hold on, I really don't want this recorded" followed by your
-   "yeah, of course" is a refusal, and it is quarantined.
+   "yeah, of course" is a refusal, and it is quarantined. **This one is checked
+   on every recording, whichever profile it lands in**; see below.
 2. **You** announcing the recording. When your speaker label can be identified
    (`diarization.owner_label`), the announcement has to be yours. The other
    party telling you *they* are recording is not you obtaining their consent.
    When speakers cannot be identified at all, the announcement is accepted and
    the verdict says it could not be attributed.
-3. **A different speaker** agreeing.
+3. **A different speaker** agreeing, clearly, to that question. The reply is read
+   against what was asked:
 
-All three are required. You agreeing with yourself does not count, and there is
+   | You asked | They said | Read as |
+   |---|---|---|
+   | "Is that okay?" | "Yes", "That's fine", "No problem" | consent |
+   | "Is that okay?" | "No", "Absolutely not", "I'd rather not" | **refusal** |
+   | "Is that okay?" | "I'm not sure", "I guess", "Yes, as long as..." | not consent |
+   | "Do you mind?" | "Not at all", "Go ahead" | consent |
+   | "Do you mind?" | a bare "Yes" or "No" | not consent |
+
+   An answer that is not clearly yes is never counted as yes, and a yes to your
+   *next* question is not an answer to this one. "Is that okay with you?" gets
+   you a cleaner recording than "do you mind?".
+
+All three are required on a profile that requires consent. You agreeing with yourself does not count, and there is
 a test that enforces that. If they are not all satisfied on a profile that
 requires consent, the recording is **quarantined**: not analysed, not indexed,
 copied to `data/quarantine/<id>/` with a `WHY.md` explaining what to do.
@@ -54,6 +68,35 @@ python run.py release <recording_id>
 ```
 
 The release is written to the audit log with `actor=human`.
+
+### An objection counts on every profile
+
+Requiring consent on tape is a policy each profile sets, and only Insurance
+Agent sets it. Listening to somebody who says "please don't record this" is not
+a policy. A spouse, a child, a trainee, or a stranger in a recording nothing
+could classify is as much a party as a client is, so the check for an objection
+runs on every recording: Father, Husband, Insurance Agent, Sales Trainer, and
+Unfiled alike. A hit is quarantined exactly as it is on a client call. It is not
+analysed, it is not remembered, their words are kept out of the plain-file index
+even on a profile that does not encrypt, `on_missing_consent: flag` does not
+wave it through, and the app has no button that releases it. The only way back
+is `run.py release <id>` on the command line, one recording at a time.
+
+Ordinary talk is not an objection. "Turn it off" and "I refuse" count only when
+somebody in the opening window has mentioned being recorded, because the first is
+also what a parent says about a television. If you find a family recording held
+by mistake, that is worth reporting as a bug rather than working around.
+
+### When nothing could classify the recording
+
+Routing needs a model that may see every profile's recordings, which in practice
+means a local one. Without it, routing runs on keywords, and an ordinary client
+call does not use enough of them to clear the bar. So when no model has ruled a
+consent-requiring profile out, **any** of its keywords is enough to hold the
+recording to that profile's rule: with consent on tape it is processed as a
+client call, and without it is held with "could not classify this with
+confidence" as the first reason. Expect more of your non-client recordings in
+the Held tab until a local model is running. Those can be released normally.
 
 ### What the software cannot check
 

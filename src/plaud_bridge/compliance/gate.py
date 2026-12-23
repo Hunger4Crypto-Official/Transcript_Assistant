@@ -10,7 +10,9 @@ is to answer three questions before any content reaches a model:
      The alternative is deciding, mid-file, that half a conversation is safe to
      ship to a third party, which is not a decision software should make.
 
-  2. Was consent obtained, if this profile requires it? If not, the recording
+  2. Did anybody object to being recorded? That is asked of every recording,
+     whichever profile it belongs to, and a yes quarantines it. Then, if the
+     profile requires consent on tape, was it obtained? If not, the recording
      is quarantined rather than analysed.
 
   3. Does processing have to stay local? If so, cloud providers are removed
@@ -113,19 +115,12 @@ class ComplianceGate:
                 log.error("blocked by static consent gate on profile %s", pid)
                 return verdict
 
-        # --- spoken consent ------------------------------------------------
-        needs_consent = any(
-            self.cfg.profile(pid).require_consent
-            for pid in profile_ids
-            if pid in self.cfg.profiles
-        )
-
-        if not needs_consent:
-            verdict.consent = ConsentStatus.NOT_REQUIRED
-        elif rec.transcript is None:
-            verdict.consent = ConsentStatus.NOT_DETECTED
-            verdict.reasons.append("no transcript available to check for consent")
-        else:
+        # --- objections, on every profile -----------------------------------
+        # Whether consent has to be RECORDED is a policy each profile sets.
+        # Whether somebody who said "don't record this" is listened to is not:
+        # a spouse, a trainee, or a stranger is as much a party as a client.
+        result = None
+        if rec.transcript is not None:
             result = detect_consent(
                 rec.transcript,
                 self.window,
@@ -137,9 +132,13 @@ class ComplianceGate:
                 # governs silence, not an objection. Letting a config flag wave a
                 # refusal through is exactly what the consent module warns against.
                 # The verbatim words go in consent_quote, which the index withholds
-                # for an encrypted recording; the reason carries none of them.
+                # for an encrypted recording; the reason carries none of them. So
+                # the recording is marked encrypted whatever its profile says: a
+                # person who objected should not find their own words copied into
+                # a plain file by a profile that keeps coaching notes in the clear.
                 verdict.consent = ConsentStatus.REFUSED
                 verdict.consent_quote = result.refusal_quote
+                verdict.encrypt_at_rest = True
                 verdict.allow = False
                 verdict.reasons.append(
                     "QUARANTINED. A party objected to being recorded in the opening "
@@ -149,32 +148,60 @@ class ComplianceGate:
                 )
                 log.warning("quarantined for an explicit recording refusal: %s",
                             rec.source_name)
-            elif result.complete:
-                verdict.consent = ConsentStatus.DETECTED
-                verdict.consent_quote = result.announce_quote
-                verdict.consent_timestamp = result.timestamp
-                verdict.reasons.append("consent announcement and agreement detected")
+                return verdict
+
+        # --- spoken consent, where the profile requires it -----------------
+        needs_consent = any(
+            self.cfg.profile(pid).require_consent
+            for pid in profile_ids
+            if pid in self.cfg.profiles
+        )
+
+        if not needs_consent:
+            verdict.consent = ConsentStatus.NOT_REQUIRED
+            return verdict
+
+        guessed = [
+            r.profile_id for r in rec.routes
+            if r.unconfirmed and r.profile_id in self.cfg.profiles
+            and self.cfg.profile(r.profile_id).require_consent
+        ]
+        if guessed:
+            verdict.reasons.append(
+                "could not classify this with confidence: the routing model gave no "
+                f"answer, and it uses the vocabulary of '{', '.join(guessed)}', so it "
+                "is held to the consent rule of that profile"
+            )
+
+        if result is None:
+            verdict.consent = ConsentStatus.NOT_DETECTED
+            verdict.reasons.append("no transcript available to check for consent")
+        elif result.complete:
+            verdict.consent = ConsentStatus.DETECTED
+            verdict.consent_quote = result.announce_quote
+            verdict.consent_timestamp = result.timestamp
+            verdict.reasons.append("consent announcement and agreement detected")
+        else:
+            verdict.consent = ConsentStatus.NOT_DETECTED
+            verdict.reasons.extend(result.notes)
+            if result.announced and not result.agreed:
+                verdict.reasons.append(
+                    "you announced the recording but no agreement was captured "
+                    "from the other party"
+                )
+            if self.on_missing == "quarantine":
+                verdict.allow = False
+                verdict.reasons.append(
+                    "QUARANTINED. compliance.on_missing_consent is 'quarantine'. "
+                    "Review the recording, confirm consent was actually obtained, "
+                    "then release it with: run.py release <recording_id>"
+                )
+                log.warning("quarantined for missing consent: %s", rec.source_name)
             else:
-                verdict.consent = ConsentStatus.NOT_DETECTED
-                verdict.reasons.extend(result.notes)
-                if result.announced and not result.agreed:
-                    verdict.reasons.append(
-                        "you announced the recording but no agreement was captured "
-                        "from the other party"
-                    )
-                if self.on_missing == "quarantine":
-                    verdict.allow = False
-                    verdict.reasons.append(
-                        "QUARANTINED. compliance.on_missing_consent is 'quarantine'. "
-                        "Review the recording, confirm consent was actually obtained, "
-                        "then release it with: run.py release <recording_id>"
-                    )
-                    log.warning("quarantined for missing consent: %s", rec.source_name)
-                else:
-                    verdict.warnings.append(
-                        "consent not detected; output is flagged rather than blocked "
-                        "because compliance.on_missing_consent is 'flag'"
-                    )
+                verdict.warnings.append(
+                    "consent not detected; output is flagged rather than blocked "
+                    "because compliance.on_missing_consent is 'flag'"
+                )
 
         return verdict
 
