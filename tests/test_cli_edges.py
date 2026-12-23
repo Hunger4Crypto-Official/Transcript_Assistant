@@ -533,9 +533,18 @@ def test_audit_writes_csv_with_one_row_per_entry(sandbox, tmp_path, capsys):
 # =========================================================================
 # release and the quarantine listing
 # =========================================================================
+def _delete_held_original(cfg, recording_id) -> None:
+    db = Database(cfg.path("database"))
+    try:
+        for art in db.artifacts_for(recording_id):
+            Path(art["path"]).unlink()
+    finally:
+        db.close()
+
+
 def test_release_refuses_a_folder_holding_only_the_explanation(held, capsys):
     cfg, quarantined = held
-    (cfg.path("quarantine") / quarantined / "unannounced.txt").unlink()
+    _delete_held_original(cfg, quarantined)
     assert cli(cfg, "release", quarantined, "--yes") == 1
     assert "no media to release" in capsys.readouterr().out
     assert not audit(cfg, action="quarantine_release")
@@ -546,16 +555,17 @@ def test_the_listing_marks_a_recording_that_was_already_released(held, capsys):
     assert cli(cfg, "release", quarantined, "--yes") == 0
     capsys.readouterr()
     assert cli(cfg, "quarantine") == 0
-    assert "(already released; re-run `run.py run --force` to process it)" in capsys.readouterr().out
+    assert "(already released; `run.py run` processes it)" in capsys.readouterr().out
 
 
 def test_the_listing_keeps_an_index_row_whose_folder_has_vanished(held, capsys):
     cfg, quarantined = held
     shutil.rmtree(cfg.path("quarantine") / quarantined)
+    _delete_held_original(cfg, quarantined)
     assert cli(cfg, "quarantine") == 0
     out = capsys.readouterr().out
     assert quarantined in out, "an index row whose folder vanished was silently dropped"
-    assert "(folder has no media; releasable never, forgettable always)" in out
+    assert "(the original is no longer stored; releasable never, forgettable always)" in out
 
 
 def test_the_listing_classifies_a_standing_consent_gate_that_is_off(tmp_path, monkeypatch,
@@ -572,6 +582,22 @@ def test_the_listing_classifies_a_standing_consent_gate_that_is_off(tmp_path, mo
     out = capsys.readouterr().out
     assert "Standing consent gate is off (1):" in out
     assert "profile 'father' has family_consent set to false" in out
+    # Releasing it would only be held again, so the listing says what would work.
+    assert "Not releasable yet: the family_consent flag in config/profiles/father.yaml" in out
+
+    rid = rows(cfg)[0]["id"]
+    assert cli(cfg, "quarantine", "--release-all", "--yes") == 0
+    assert "cannot be released while a standing consent flag is off" in capsys.readouterr().out
+    assert cli(cfg, "release", rid, "--yes") == 1
+    assert "not released: the family_consent flag" in capsys.readouterr().out
+    assert not list(cfg.path("inbox").iterdir()), "a blocked release still moved the file"
+
+    # With the flag on, the same release goes through, all the way.
+    profile.write_text(profile.read_text().replace(
+        "everyone_knows_device_records: false", "everyone_knows_device_records: true"))
+    assert cli(cfg, "release", rid, "--yes") == 0
+    assert cli(cfg, "run") == 0
+    assert rows(cfg)[0]["stage"] == "complete"
 
 
 def test_the_listing_reads_why_md_when_the_index_row_is_gone(held, capsys):

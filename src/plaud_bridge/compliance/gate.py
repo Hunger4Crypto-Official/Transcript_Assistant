@@ -38,7 +38,28 @@ class ComplianceGate:
         self.patterns = cfg.get("compliance.redact_patterns") or {}
         self.strictest_governs = bool(cfg.get("compliance.strictest_profile_governs", True))
 
-    def evaluate(self, rec: Recording) -> ComplianceVerdict:
+    def closed_standing_gates(self, profile_ids: list[str]) -> list[str]:
+        """
+        The matched profiles whose standing consent flag is switched off.
+
+        A release does not reach these. It is one person's word about one
+        recording, and the flag is a statement about everybody the profile
+        covers, so the two disagreeing is settled in the config, on purpose.
+        """
+        return [
+            pid for pid in profile_ids
+            if pid in self.cfg.profiles
+            and self.cfg.profile(pid).consent_gate_key
+            and not self.cfg.profile(pid).consent_gate_value
+        ]
+
+    def evaluate(self, rec: Recording, released: str | None = None) -> ComplianceVerdict:
+        """
+        `released` is the scope of a human release recorded against this exact
+        content, or None. "consent" stands in for consent the tape does not
+        hold. Only "refusal", which nothing but the command line can record,
+        stands against somebody heard objecting.
+        """
         verdict = ComplianceVerdict()
 
         if not self.enabled:
@@ -100,20 +121,18 @@ class ComplianceGate:
                 verdict.reasons.append("local-only processing required by profile policy")
 
         # --- static consent gates (family / spousal) ----------------------
-        for pid in profile_ids:
-            if pid not in self.cfg.profiles:
-                continue
-            profile = self.cfg.profile(pid)
-            if profile.consent_gate_key and not profile.consent_gate_value:
-                verdict.allow = False
-                verdict.consent = ConsentStatus.NOT_DETECTED
-                verdict.reasons.append(
-                    f"profile '{pid}' has {profile.consent_gate_key} set to false. "
-                    "Processing refused. If the people on this recording have not "
-                    "agreed to be recorded, the answer is not a config change."
-                )
-                log.error("blocked by static consent gate on profile %s", pid)
-                return verdict
+        closed = self.closed_standing_gates(profile_ids)
+        if closed:
+            pid = closed[0]
+            verdict.allow = False
+            verdict.consent = ConsentStatus.NOT_DETECTED
+            verdict.reasons.append(
+                f"profile '{pid}' has {self.cfg.profile(pid).consent_gate_key} set to false. "
+                "Processing refused. If the people on this recording have not "
+                "agreed to be recorded, the answer is not a config change."
+            )
+            log.error("blocked by static consent gate on profile %s", pid)
+            return verdict
 
         # --- objections, on every profile -----------------------------------
         # Whether consent has to be RECORDED is a policy each profile sets.
@@ -136,9 +155,16 @@ class ComplianceGate:
                 # the recording is marked encrypted whatever its profile says: a
                 # person who objected should not find their own words copied into
                 # a plain file by a profile that keeps coaching notes in the clear.
+                verdict.encrypt_at_rest = True
+                if released == "refusal":
+                    verdict.consent = ConsentStatus.ATTESTED
+                    verdict.reasons.append(
+                        "an objection was heard in the opening window; a person reviewed "
+                        "it and released this recording from the command line"
+                    )
+                    return verdict
                 verdict.consent = ConsentStatus.REFUSED
                 verdict.consent_quote = result.refusal_quote
-                verdict.encrypt_at_rest = True
                 verdict.allow = False
                 verdict.reasons.append(
                     "QUARANTINED. A party objected to being recorded in the opening "
@@ -181,6 +207,12 @@ class ComplianceGate:
             verdict.consent_quote = result.announce_quote
             verdict.consent_timestamp = result.timestamp
             verdict.reasons.append("consent announcement and agreement detected")
+        elif released:
+            verdict.consent = ConsentStatus.ATTESTED
+            verdict.reasons.append(
+                "no consent was detected on tape; a person reviewed this recording "
+                "and affirmed that it was obtained"
+            )
         else:
             verdict.consent = ConsentStatus.NOT_DETECTED
             verdict.reasons.extend(result.notes)

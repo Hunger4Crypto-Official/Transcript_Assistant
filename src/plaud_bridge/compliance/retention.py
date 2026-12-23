@@ -93,6 +93,23 @@ class RetentionSweeper:
             days = int(self.cfg.get("retention.default_transcript_days", 365))
         return created + timedelta(days=days) if days > 0 else None
 
+    def held_until(self, profile, now: datetime | None = None) -> datetime | None:
+        """
+        When a held original expires, unless somebody decides about it first.
+
+        Counted from the day it was held, not from when the conversation
+        happened. This is the only copy, and a person has to have had a chance
+        to listen to it: on the ordinary clock an old backlog would be due for
+        deletion the moment the gate held it. Never longer than the profile
+        keeps raw audio.
+        """
+        days = int(self.cfg.get("retention.held_days", 30))
+        if days <= 0:
+            return None
+        if profile.raw_audio_days > 0:
+            days = min(days, profile.raw_audio_days)
+        return (now or datetime.now(timezone.utc)) + timedelta(days=days)
+
     def plan(self, now: datetime | None = None, dry_run: bool = True) -> RetentionPlan:
         if not self.enabled:
             log.info("retention sweeping is disabled in config")

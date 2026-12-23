@@ -62,6 +62,10 @@ class ConsentStatus(str, Enum):
     NOT_DETECTED = "not_detected"
     NOT_REQUIRED = "not_required"
     WAIVED = "waived"
+    # Nothing on the tape says so, but a person reviewed the recording and
+    # affirmed it when they released it. Kept apart from DETECTED, because the
+    # software did not hear it.
+    ATTESTED = "attested"
     # A party actively objected to being recorded. Distinct from NOT_DETECTED
     # (nobody said anything either way): a refusal quarantines unconditionally,
     # and the stored status must be able to say which of the two happened.
@@ -190,6 +194,17 @@ class RouteMatch:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> RouteMatch:
+        return cls(
+            profile_id=str(d["profile_id"]),
+            confidence=float(d.get("confidence", 0.0)),
+            keyword_score=float(d.get("keyword_score", 0.0)),
+            llm_score=float(d.get("llm_score", 0.0)),
+            evidence=list(d.get("evidence") or []),
+            unconfirmed=bool(d.get("unconfirmed", False)),
+        )
+
 
 @dataclass
 class ComplianceVerdict:
@@ -224,6 +239,14 @@ class ComplianceVerdict:
         d["governing_sensitivity"] = self.governing_sensitivity.value
         return d
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ComplianceVerdict:
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        known["consent"] = ConsentStatus(d.get("consent", ConsentStatus.NOT_REQUIRED.value))
+        known["governing_sensitivity"] = Sensitivity(
+            d.get("governing_sensitivity", Sensitivity.LOW.value))
+        return cls(**known)
+
 
 @dataclass
 class ProfileAnalysis:
@@ -240,6 +263,10 @@ class ProfileAnalysis:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ProfileAnalysis:
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
 
 @dataclass
@@ -289,6 +316,38 @@ class Recording:
 
     def analysis_for(self, profile_id: str) -> ProfileAnalysis | None:
         return next((a for a in self.analyses if a.profile_id == profile_id), None)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Recording:
+        """
+        Rebuild a recording from its stored record, for re-analysis.
+
+        `episodes` is left empty: it is typed loosely here to keep this module
+        free of imports from the ones that depend on it, so the caller restores
+        it with `episodes.restore_episodes`.
+        """
+        def when(key: str) -> datetime | None:
+            return datetime.fromisoformat(d[key]) if d.get(key) else None
+
+        return cls(
+            id=str(d["id"]),
+            source_path=str(d.get("source_path", "")),
+            source_name=str(d.get("source_name", "")),
+            content_hash=str(d.get("content_hash", "")),
+            size_bytes=int(d.get("size_bytes", 0)),
+            kind=str(d.get("kind", "audio")),
+            recorded_at=when("recorded_at"),
+            ingested_at=when("ingested_at") or utc_now(),
+            stage=Stage(d.get("stage", Stage.INGESTED.value)),
+            duration_seconds=float(d.get("duration_seconds", 0.0)),
+            transcript=Transcript.from_dict(d["transcript"]) if d.get("transcript") else None,
+            routes=[RouteMatch.from_dict(r) for r in d.get("routes") or []],
+            compliance=ComplianceVerdict.from_dict(d.get("compliance") or {}),
+            analyses=[ProfileAnalysis.from_dict(a) for a in d.get("analyses") or []],
+            total_cost_usd=float(d.get("total_cost_usd", 0.0)),
+            errors=list(d.get("errors") or []),
+            artifact_paths=dict(d.get("artifact_paths") or {}),
+        )
 
     def to_dict(self, include_transcript: bool = True,
                 include_analysis_fields: bool = True) -> dict[str, Any]:
@@ -402,6 +461,9 @@ class RunStats:
     skipped: int = 0
     quarantined: int = 0
     failed: int = 0
+    # A subset of `processed`: stored and searchable, but at least one profile's
+    # analysis came back as an error.
+    analysis_failed: int = 0
     audio_seconds: float = 0.0
     cost_usd: float = 0.0
 
@@ -410,5 +472,6 @@ class RunStats:
         return (
             f"processed={self.processed} skipped={self.skipped} "
             f"quarantined={self.quarantined} failed={self.failed} "
+            f"analysis_failed={self.analysis_failed} "
             f"audio={mins:.1f}min cost=${self.cost_usd:.4f}"
         )

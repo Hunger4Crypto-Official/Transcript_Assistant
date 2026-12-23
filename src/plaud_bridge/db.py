@@ -101,6 +101,18 @@ CREATE TABLE IF NOT EXISTS artifacts (
 
 CREATE INDEX IF NOT EXISTS idx_artifacts_expiry ON artifacts(expires_at);
 
+-- A person's word that a held recording may be processed, kept against the
+-- content rather than the row so the gate can find it however the file comes
+-- back. No foreign key: a held folder can outlive its index row, and releasing
+-- it still has to mean something. `scope` is 'consent' or 'refusal'; only the
+-- second lets a recorded objection through, and only the command line writes it.
+CREATE TABLE IF NOT EXISTS releases (
+    content_hash TEXT PRIMARY KEY,
+    recording_id TEXT NOT NULL,
+    scope        TEXT NOT NULL,
+    at           TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     at           TEXT NOT NULL,
@@ -157,11 +169,38 @@ class Database:
         self._conn.close()
 
     # ---- writes -----------------------------------------------------------
-    def hash_exists(self, content_hash: str) -> str | None:
+    def by_hash(self, content_hash: str) -> dict[str, Any] | None:
+        """The id and stage of the recording holding this content, if any."""
         with self.tx() as cur:
-            cur.execute("SELECT id FROM recordings WHERE content_hash=?", (content_hash,))
+            cur.execute("SELECT id, stage FROM recordings WHERE content_hash=?",
+                        (content_hash,))
             row = cur.fetchone()
-            return row["id"] if row else None
+            return dict(row) if row else None
+
+    def record_release(self, content_hash: str, recording_id: str, scope: str) -> None:
+        with self.tx() as cur:
+            cur.execute(
+                """INSERT INTO releases(content_hash,recording_id,scope,at) VALUES (?,?,?,?)
+                   ON CONFLICT(content_hash) DO UPDATE SET
+                     recording_id=excluded.recording_id, scope=excluded.scope,
+                     at=excluded.at""",
+                (content_hash, recording_id, scope, datetime.now(timezone.utc).isoformat()),
+            )
+
+    def release_scope(self, content_hash: str) -> str | None:
+        with self.tx() as cur:
+            cur.execute("SELECT scope FROM releases WHERE content_hash=?", (content_hash,))
+            row = cur.fetchone()
+            return row["scope"] if row else None
+
+    def is_released(self, recording_id: str) -> bool:
+        with self.tx() as cur:
+            cur.execute("SELECT 1 FROM releases WHERE recording_id=?", (recording_id,))
+            return cur.fetchone() is not None
+
+    def clear_release(self, content_hash: str) -> None:
+        with self.tx() as cur:
+            cur.execute("DELETE FROM releases WHERE content_hash=?", (content_hash,))
 
     def upsert(self, rec: Recording) -> None:
         # The index is a plain file. A recording whose artifacts are encrypted
@@ -247,6 +286,16 @@ class Database:
                         a.error or None,
                     ),
                 )
+
+    def set_artifact_paths(self, recording_id: str, paths: dict[str, str]) -> None:
+        """Change where a recording's files are, and nothing else about it."""
+        payload = self.load(recording_id)
+        if payload is None:
+            return
+        payload["artifact_paths"] = paths
+        with self.tx() as cur:
+            cur.execute("UPDATE recordings SET payload_json=? WHERE id=?",
+                        (json.dumps(payload, ensure_ascii=False), recording_id))
 
     def record_artifact(self, recording_id: str, kind: str, path: str,
                         encrypted: bool, expires_at: datetime | None) -> None:
@@ -411,6 +460,12 @@ class Database:
             cur.execute("SELECT * FROM artifacts ORDER BY recording_id, kind")
             return [dict(r) for r in cur.fetchall()]
 
+    def artifacts_for(self, recording_id: str) -> list[dict[str, Any]]:
+        with self.tx() as cur:
+            cur.execute("SELECT * FROM artifacts WHERE recording_id=? ORDER BY kind",
+                        (recording_id,))
+            return [dict(r) for r in cur.fetchall()]
+
     def delete_recording(self, recording_id: str) -> None:
         """
         Remove a recording and everything the index knows about it.
@@ -421,7 +476,25 @@ class Database:
         record. A trail that forgets deletions is not a trail.
         """
         with self.tx() as cur:
+            # A release is somebody's word about THIS recording. It goes too, so
+            # the same file arriving again later is judged afresh.
+            cur.execute(
+                "DELETE FROM releases WHERE recording_id=? OR content_hash IN "
+                "(SELECT content_hash FROM recordings WHERE id=?)",
+                (recording_id, recording_id),
+            )
             cur.execute("DELETE FROM recordings WHERE id=?", (recording_id,))
+
+    def failed_analyses(self) -> list[str]:
+        """Finished recordings with at least one profile's analysis in error."""
+        with self.tx() as cur:
+            cur.execute(
+                "SELECT DISTINCT r.id, r.ingested_at FROM recordings r "
+                "JOIN analyses a ON a.recording_id = r.id "
+                "WHERE r.stage = 'complete' AND a.error IS NOT NULL "
+                "ORDER BY r.ingested_at"
+            )
+            return [r["id"] for r in cur.fetchall()]
 
     def drop_artifact(self, recording_id: str, kind: str) -> None:
         with self.tx() as cur:

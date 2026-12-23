@@ -457,6 +457,13 @@ ROUTES: dict[str, list[Check]] = {
         c("run", contains="processed=0"),
         c("run", "--force"),
     ],
+    # Nothing failed here, so the bare form has nothing to do and says so. Naming
+    # a recording redoes it whether or not it failed.
+    "reanalyse": [
+        c("reanalyse", contains="nothing to re-analyse", quick=True),
+        c("reanalyse", "{rec}", contains="re-analysed 1 of 1"),
+        c("reanalyse", "rec_does_not_exist", expect=(1,)),
+    ],
     "status": [c("status", contains="recordings", quick=True)],
     "digest": [
         c("digest", quick=True),
@@ -646,7 +653,9 @@ ROUTES: dict[str, list[Check]] = {
         c("quarantine", "--forget-all", expect=(1,), contains="nothing was changed"),
     ],
     "release": [
-        c("release", "{held}", "--yes", contains="released", quick=True),
+        c("release", "{held}", "--yes", contains="released ->", quick=True),
+        # The point of releasing: the next ordinary run processes it.
+        c("run", contains="processed=1 skipped=0 quarantined=0", quick=True),
         c("release", "rec_does_not_exist", "--yes", expect=(1,)),
     ],
     "watch": [
@@ -747,7 +756,7 @@ ROUTES: dict[str, list[Check]] = {
 # one already deleted what it wanted to read. `run` is first because every
 # other route needs what it produces.
 ROUTE_ORDER = (
-    "doctor", "run", "status", "profiles", "voices", "memory", "digest", "brief",
+    "doctor", "run", "reanalyse", "status", "profiles", "voices", "memory", "digest", "brief",
     "search", "open",
     "verify", "ask", "export", "audit", "followups", "insights", "people", "review",
     "backup", "restore",

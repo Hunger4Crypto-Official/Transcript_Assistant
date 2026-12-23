@@ -12,6 +12,8 @@ regression, not a formatting bug.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from _fixtures import CLIENT_CALL, build_sandbox, drop
@@ -67,6 +69,15 @@ def released_ids(cfg) -> set[str]:
         db.close()
 
 
+def held_files(cfg, recording_id) -> list[Path]:
+    db = Database(cfg.path("database"))
+    try:
+        return [Path(a["path"]) for a in db.artifacts_for(recording_id)
+                if Path(a["path"]).exists()]
+    finally:
+        db.close()
+
+
 def loaded(cfg, recording_id) -> dict | None:
     db = Database(cfg.path("database"))
     try:
@@ -116,9 +127,10 @@ def test_release_all_excludes_the_refusal_and_says_so(held, capsys):
     # Every release is audited through the existing release path; the refusal
     # never acquired one.
     assert released_ids(cfg) == {unannounced}
-    # The released media is back in the inbox; the refusal's stays in quarantine.
-    assert (cfg.path("inbox") / "client-unannounced.txt").exists()
-    assert (cfg.path("quarantine") / refused / "client-refused.txt").exists()
+    # The released media is back in the inbox; the refusal's stays where it is held.
+    assert (cfg.path("inbox") / "client-unannounced.txt").read_text() == NO_ANNOUNCEMENT
+    assert not (cfg.path("inbox") / "client-refused.txt").exists()
+    assert len(held_files(cfg, refused)) == 1 and held_files(cfg, unannounced) == []
 
 
 def test_release_all_does_not_release_the_same_recording_twice(held, capsys):

@@ -232,7 +232,8 @@ def test_reprocessing_purges_the_archived_original_but_keeps_the_file_in_hand(pi
     for p in (in_hand, stale, theirs):
         p.write_text("original")
 
-    pipe._purge_prior_artifacts(rec.id, keep=in_hand)
+    rec.artifact_paths = {}         # what the new run stored: nothing, as when archiving is off
+    pipe._retire(rec, pipe._prior_files(rec.id, "complete"), in_hand)
 
     assert in_hand.exists(), "the file being reprocessed was deleted from under the run"
     assert theirs.exists()
@@ -253,7 +254,8 @@ def test_a_prior_artifact_that_will_not_unlink_is_skipped_and_the_rest_still_go(
     pipe.db.record_artifact(rec.id, "transcript", str(stubborn), True, None)
     pipe.db.record_artifact(rec.id, "analysis", str(plain), False, None)
 
-    pipe._purge_prior_artifacts(rec.id)
+    rec.artifact_paths = {}
+    pipe._retire(rec, pipe._prior_files(rec.id, "complete"))
 
     assert stubborn.exists()
     assert not plain.exists()
@@ -277,6 +279,9 @@ def test_quarantine_still_writes_its_reasons_when_the_source_cannot_be_copied(pi
     assert not (qdir / "vanished.txt").exists()
     assert rec.stage == Stage.QUARANTINED
     assert pipe.db.audit_log(recording_id="rec_q", action="quarantine")
+    assert pipe.db.audit_log(recording_id="rec_q", action="held_original_not_stored"), (
+        "a held original that could not be stored has to be named somewhere")
+    assert "A readable copy is still at" in pipe.problems[0]
 
 
 def test_an_original_that_cannot_be_encrypted_is_left_in_the_inbox_and_said_so(

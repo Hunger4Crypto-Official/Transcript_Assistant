@@ -31,6 +31,7 @@ COVERED = {
     "export", "open", "audit", "release", "quarantine", "retention", "profiles",
     "new-profile", "voices", "review", "speakers", "followups", "ask",
     "memory", "backup", "restore", "insights", "people", "brief", "demo", "app",
+    "reanalyse",
 }
 
 
@@ -120,6 +121,7 @@ READ_ONLY = [
     ("search", "own occupation", "--content", "--scan-limit", "1"),
     ("search", "mortgage", "--content", "--per-recording", "1"),
     ("search", "anything", "--profile", "insurance_agent", "--days", "30", "--limit", "5"),
+    ("reanalyse",),          # nothing here has a failed analysis, so nothing is redone
     ("retention",),
     ("quarantine",),
     ("doctor",),

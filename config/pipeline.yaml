@@ -317,6 +317,10 @@ retention:
   raw_audio_days: 90
   # Per-profile overrides live in the profile files and win over this default.
   default_transcript_days: 365
+  # The original of a recording the consent gate is holding, counted from the
+  # day it was held. A profile that keeps raw audio for less than this wins.
+  # 0 keeps it until you release or forget it.
+  held_days: 30
 
 digest:
   default_window_days: 7

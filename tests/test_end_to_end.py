@@ -137,7 +137,8 @@ def test_forcing_a_quarantined_file_again_does_not_orphan_a_second_folder(sandbo
         first = {p.name for p in cfg.path("quarantine").iterdir()}
         assert len(first) == 1
 
-        # The file is still in the inbox, because quarantine does not archive it.
+        # Holding it moved the original out of the inbox, so it is dropped in again.
+        _drop(cfg, "client-no-consent.txt", no_consent)
         assert pipe.run(force=True).quarantined == 1
         assert {p.name for p in cfg.path("quarantine").iterdir()} == first
 
@@ -207,7 +208,8 @@ def test_force_reprocess_purges_a_prior_runs_files(sandbox):
     """
     Reprocessing can move a recording from the plaintext outbox into the vault,
     or send it to quarantine so it never persists at all, and the previous run's
-    files do not move themselves. A --force run clears them first; otherwise a
+    files do not move themselves. A --force run clears them once its own files
+    are saved; otherwise a
     re-encrypted recording leaves its old plaintext copy on disk, which is the
     exact thing the encryption existed to prevent.
     """

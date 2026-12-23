@@ -433,6 +433,11 @@ class Archive:
         if archive.is_dir():
             targets.extend(sorted(archive.glob(f"{recording_id}_*")))
 
+        # And anything in the inbox that IS this recording, whatever it is called.
+        # A held or failed one can still be there, or have been dropped in twice,
+        # and the next run would read it back in as though nothing was deleted.
+        targets.extend(self.inbox_copies(recording_id))
+
         # Drafts are plaintext markdown destined to leave the machine, and they
         # carry the recording's commitments plus its id -- in the filename when
         # a draft was built for one recording, and in a "traced to" footer for a
@@ -465,6 +470,34 @@ class Archive:
                 continue
             unique.append(path)
         return unique, refused
+
+    def inbox_copies(self, recording_id: str) -> list[Path]:
+        """Files in the inbox holding exactly this recording's content."""
+        payload = self.db.load(recording_id) or {}
+        quarantine = self.cfg.path("quarantine") / recording_id
+        wanted: set[tuple[int, str]] = set()
+        if payload.get("content_hash"):
+            wanted.add((int(payload.get("size_bytes") or 0), str(payload["content_hash"])))
+        elif quarantine.is_dir():
+            # A held folder with no index row. The held file is the only record
+            # of what it was.
+            wanted.update(
+                (p.stat().st_size, Vault.fingerprint(p))
+                for p in quarantine.iterdir() if p.is_file() and p.name != "WHY.md"
+            )
+        sizes = {size for size, _ in wanted}
+        inbox = self.cfg.path("inbox")
+        hits: list[Path] = []
+        for path in sorted(inbox.rglob("*")) if wanted and inbox.is_dir() else []:
+            try:
+                # Size first, so forgetting one recording does not hash them all.
+                if not path.is_file() or path.stat().st_size not in sizes:
+                    continue
+                if (path.stat().st_size, Vault.fingerprint(path)) in wanted:
+                    hits.append(path)
+            except OSError as exc:
+                log.warning("forget: could not read %s to compare it (%s)", path, exc)
+        return hits
 
     def _drafts_referencing(self, recording_id: str) -> list[Path]:
         drafts = self.cfg.path("outbox") / "drafts"
