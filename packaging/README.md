@@ -65,7 +65,7 @@ On a Windows machine with Python installed:
 
 ```bat
 pip install -r requirements.txt
-pip install faster-whisper pyinstaller pillow
+pip install pyinstaller pillow
 python packaging\make_icon.py
 pyinstaller packaging\PlaudBridge.spec --noconfirm
 ```
@@ -90,7 +90,10 @@ and reopens itself. Notes:
 - The check is one HTTPS request to GitHub at launch. To turn it off entirely,
   set `PLAUD_BRIDGE_NO_UPDATE_CHECK=1`.
 - Your data and tuned config live outside the app folder, so an update never
-  touches them.
+  touches them. One exception: a cloud model the provider has shut down is
+  replaced in your `config/pipeline.yaml` the first time a newer app opens it.
+  Only that model's own lines change, it happens once, and the previous file is
+  kept next to it as `pipeline.yaml.before-update`.
 
 ## The two "brains"
 

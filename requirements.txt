@@ -7,6 +7,10 @@ cryptography>=42.0        # encrypted vault. Without it, sensitive profiles refu
 # local LLM they will fail rather than fall back to a cloud provider. That is
 # the intended behaviour, not a bug.
 faster-whisper>=1.0.0
+# faster-whisper reads audio through PyAV without capping it, and PyAV 19 dropped
+# an argument it passes: every local transcription fails on open. Lift this when
+# faster-whisper supports it; the local-decode CI job says whether it does.
+av<19
 
 # --- optional: speaker labels -----------------------------------------------
 # Needs a HuggingFace token and acceptance of the model licence on the model

@@ -4,7 +4,7 @@ Local faster-whisper backend.
 This is the one that matters. Every maximum-sensitivity profile depends on it,
 so if it is not installed those recordings will not process at all, by design.
 
-    pip install faster-whisper
+    pip install -r requirements.txt
 
 On Apple Silicon, compute_type "int8" on CPU is usually the pragmatic default.
 On an NVIDIA box, device "cuda" with "float16" is dramatically faster.
@@ -12,6 +12,9 @@ On an NVIDIA box, device "cuda" with "float16" is dramatically faster.
 
 from __future__ import annotations
 
+import io
+import wave
+from functools import lru_cache
 from pathlib import Path
 
 from ..logging_setup import get
@@ -22,6 +25,30 @@ from .base import ASRError, ASRProvider, ASRResult
 log = get("asr.local")
 
 _MODEL_CACHE: dict[tuple[str, str, str], object] = {}
+
+
+@lru_cache(maxsize=4)
+def _decode_problem(decode) -> str:
+    """
+    Why the installed decoder cannot read audio, or "" when it can.
+
+    faster-whisper reads files through PyAV and does not cap its version, so a
+    new PyAV release can break every transcription while both packages still
+    import cleanly. Importing is therefore not evidence. A tenth of a second of
+    silence, decoded for real, is; it needs no model weights and is asked once.
+    """
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(16000)
+        out.writeframes(b"\x00\x00" * 1600)
+    buffer.seek(0)
+    try:
+        decode(buffer)
+    except Exception as exc:  # noqa: BLE001 - any failure here is the answer
+        return str(exc) or type(exc).__name__
+    return ""
 
 
 class LocalWhisperASR(ASRProvider):
@@ -39,11 +66,18 @@ class LocalWhisperASR(ASRProvider):
         if not self.cfg.get("asr.local.enabled", True):
             return False, "disabled in config"
         try:
-            import faster_whisper  # noqa: F401
+            import faster_whisper
         except ImportError:
             return False, (
-                "faster-whisper is not installed. Run: pip install faster-whisper. "
+                "faster-whisper is not installed. Run: pip install -r requirements.txt. "
                 "Local ASR is required for the father and husband profiles."
+            )
+        decode = getattr(faster_whisper, "decode_audio", None)
+        if decode is not None and (problem := _decode_problem(decode)):
+            return False, (
+                f"faster-whisper is installed but cannot decode audio ({problem}). "
+                "Its audio library is probably newer than it supports. "
+                "Run: pip install -r requirements.txt"
             )
         return True, "ready"
 

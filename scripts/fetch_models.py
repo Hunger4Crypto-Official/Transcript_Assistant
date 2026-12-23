@@ -55,7 +55,7 @@ def fetch_whisper(name: str, models_dir: Path) -> int:
         from faster_whisper import download_model
     except ImportError:
         print("   faster-whisper is not installed here. Run:")
-        print("     pip install faster-whisper")
+        print("     pip install -r requirements.txt")
         return 1
 
     dest.mkdir(parents=True, exist_ok=True)

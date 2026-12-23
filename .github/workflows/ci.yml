@@ -104,6 +104,23 @@ jobs:
           HUGGINGFACE_TOKEN: ""
         run: make coverage
 
+  local-decode:
+    name: local transcription can read audio
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Exactly what a person installs, resolved fresh. The suite uses a fake
+      # faster-whisper on purpose, so this is the one job that notices when a
+      # new release of something underneath the real one stops it reading audio.
+      # No model weights and no ffmpeg: decoding and voice detection only.
+      - run: pip install -r requirements.txt
+      - name: Decode a clip and run voice detection on it
+        run: python scripts/check_decode.py
+
   compliance-guards:
     name: compliance guards
     runs-on: ubuntu-latest
@@ -121,7 +138,7 @@ jobs:
       - name: Local-only locks and the end-to-end privacy guarantees
         run: |
           python -m pytest tests/test_config.py tests/test_end_to_end.py \
-            tests/test_compliance_gate_edges.py -q
+            tests/test_compliance_gate_edges.py tests/test_consent_replies.py -q
 
       - name: CODE_ENFORCED_LOCAL_ONLY still covers father and husband
         run: |

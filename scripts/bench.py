@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             return _fail("no local transcriber is usable -- "
                          + ("; ".join(problems) or "none configured in asr.providers")
-                         + ". Run: pip install faster-whisper", 4)
+                         + ". Run: pip install -r requirements.txt", 4)
 
         try:
             t0 = time.perf_counter()
