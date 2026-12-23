@@ -41,6 +41,7 @@ import yaml
 from ..config import Config
 from ..digest import DigestBuilder, DigestOptions
 from ..logging_setup import get
+from ..storage import VaultError
 
 log: logging.Logger = get("desktop")
 
@@ -49,7 +50,7 @@ class Brain(str, Enum):
     """Which providers the analysis is allowed to use."""
 
     OFFLINE = "offline"   # a local model only; nothing leaves the machine
-    CLOUD = "cloud"       # a free cloud key; work recordings only
+    CLOUD = "cloud"       # a free cloud key; only for profiles that permit cloud
 
     @property
     def label(self) -> str:
@@ -444,6 +445,9 @@ class AppController:
                     "no free cloud key set. Paste a Groq key, or switch to offline.",
                 ))
 
+            whole, detail = self._cloud_reach(cfg)
+            items.append(PreflightItem(whole, False, "private recordings", detail))
+
         # A passphrase, or the vault refuses to write anything sensitive.
         has_pass = bool(os.environ.get(PASSPHRASE_ENV, "").strip())
         items.append(PreflightItem(
@@ -454,6 +458,33 @@ class AppController:
 
     def is_ready(self, brain: Brain) -> bool:
         return not any(i.fatal and not i.ok for i in self.preflight(brain))
+
+    def _cloud_reach(self, cfg: Config) -> tuple[bool, str]:
+        """
+        Whether everything can be analysed with the cloud brain, and if not, what cannot.
+
+        Said before a run, because afterwards it looks like the app did nothing:
+        the recording is there, and its analysis is empty.
+        """
+        private = [p.name for p in cfg.profiles.values()
+                   if p.hard_local_only or not p.allow_cloud_llm]
+        if not private:
+            return True, "every profile may use the cloud key"
+        detail = ""
+        if cfg.get("llm.local.enabled"):
+            status, detail = probe_local_llm(
+                str(cfg.get("llm.local.base_url", "") or ""),
+                str(cfg.get("llm.local.model", "") or ""),
+            )
+            if status is LocalLLMStatus.READY:
+                return True, f"analysed on this machine. {detail}"
+        permitted = [p.name for p in cfg.profiles.values() if p.name not in private]
+        return False, (
+            f"the cloud key is only ever used for: {', '.join(permitted) or 'nothing'}. "
+            f"{', '.join(private)} recordings will be transcribed and stored, but not "
+            "analysed, until a local model is running. Then use Re-analyse in the Library, "
+            f"with Offline chosen here. {detail}"
+        ).strip()
 
     # ---- doing the work -------------------------------------------------
     def add_files(self, paths: list[Path | str]) -> list[Path]:
@@ -473,7 +504,8 @@ class AppController:
         return landed
 
     def process(self, brain: Brain,
-                progress: Callable[[str], None] | None = None) -> dict:
+                progress: Callable[[str], None] | None = None,
+                only: Path | None = None) -> dict:
         """
         Run everything waiting in the inbox through the real pipeline.
 
@@ -488,18 +520,69 @@ class AppController:
         pipe = Pipeline(cfg)
         try:
             say(f"Starting ({brain.label})...")
-            stats = pipe.run()
+            if brain is Brain.CLOUD:
+                whole, detail = self._cloud_reach(cfg)
+                if not whole:
+                    say(f"Note: {detail}")
+            stats = pipe.run(only=only)
+            for problem in pipe.problems:
+                say(problem)
+            if not (stats.processed or stats.quarantined or stats.failed or stats.skipped):
+                say("Nothing is waiting in the inbox. Pick a recording first.")
             say(
                 f"Done: {stats.processed} processed, "
-                f"{stats.quarantined} held for review, {stats.failed} failed."
+                f"{stats.quarantined} held for review, {stats.failed} failed"
+                + (f", {stats.analysis_failed} stored without an analysis."
+                   if stats.analysis_failed else ".")
             )
-            return {
-                "processed": stats.processed,
-                "quarantined": stats.quarantined,
-                "failed": stats.failed,
-                "skipped": getattr(stats, "skipped", 0),
-                "cost_usd": round(getattr(stats, "cost_usd", 0.0), 4),
-            }
+            return self._summary(stats)
+        finally:
+            pipe.close()
+
+    @staticmethod
+    def _summary(stats) -> dict:
+        return {
+            "processed": stats.processed,
+            "quarantined": stats.quarantined,
+            "failed": stats.failed,
+            "analysis_failed": stats.analysis_failed,
+            "skipped": stats.skipped,
+            "cost_usd": round(stats.cost_usd, 4),
+        }
+
+    def retry(self, recording_id: str, brain: Brain,
+              progress: Callable[[str], None] | None = None) -> dict:
+        """
+        Process one failed recording again.
+
+        A recording that fails is left in the inbox, so this finds it there by
+        its content rather than trusting a name that may since have been reused.
+        """
+        _cfg, db, archive, _vault = self._stores()
+        try:
+            waiting = archive.inbox_copies(recording_id)
+        finally:
+            db.close()
+        if not waiting:
+            raise FileNotFoundError(
+                "that recording's file is no longer in the inbox. Pick it again above.")
+        return self.process(brain, progress, only=waiting[0])
+
+    def reanalyse(self, brain: Brain, recording_id: str = "",
+                  progress: Callable[[str], None] | None = None) -> dict:
+        """Redo one recording's analysis from its transcript, or every failed one."""
+        from ..pipeline import Pipeline
+
+        say = progress or (lambda _msg: None)
+        pipe = Pipeline(self.load_config(brain))
+        try:
+            say(f"Re-analysing from the stored transcript ({brain.label})...")
+            stats = pipe.reanalyse([recording_id] if recording_id else None)
+            for problem in pipe.problems:
+                say(problem)
+            say(f"Done: {stats.processed} re-analysed, "
+                f"{stats.failed + stats.analysis_failed} still without a full analysis.")
+            return self._summary(stats)
         finally:
             pipe.close()
 
@@ -554,6 +637,7 @@ class AppController:
         cfg, db, _archive, _vault = self._stores()
         try:
             rows = db.query(limit=limit)
+            unanalysed = set(db.failed_analyses())
         finally:
             db.close()
         personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
@@ -569,6 +653,9 @@ class AppController:
                 "personal": profile in personal,
                 "stage": row["stage"],
                 "encrypted": bool(row["encrypted"]),
+                "analysis_failed": row["id"] in unanalysed,
+                "error": (json.loads(row["payload_json"]).get("errors") or [""])[-1]
+                         if row["stage"] == "failed" else "",
             })
         return out
 
@@ -685,6 +772,7 @@ class AppController:
                 "id": e["id"], "source": e["source"], "when": e["when"],
                 "klass": e["klass"], "reason": e["reason"],
                 "released": e["released"], "has_media": bool(e["media"]),
+                "blocked": e["blocked"],
             }
             for e in entries
         ]
@@ -713,10 +801,17 @@ class AppController:
                     "not released by a click. If consent truly was obtained, "
                     f"use the command line: run.py release {recording_id}"
                 )}
+            if entry["blocked"]:
+                return {"ok": False, "error": entry["blocked"]}
+            if entry["released"]:
+                return {"ok": False, "error": "already released; press Process to run it"}
             if not entry["media"]:
-                return {"ok": False, "error": "the quarantine folder has no media to release"}
+                return {"ok": False, "error": (
+                    "there is no media to release: the original is no longer stored")}
             released = _release_media(cfg, db, recording_id,
                                       detail="released after human review (app)")
+        except (VaultError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
         finally:
             db.close()
         return {"ok": True, "released": [p.name for p in released],
@@ -907,7 +1002,6 @@ class AppController:
     def backup(self) -> dict:
         """One encrypted file with everything worth keeping. Fail-closed."""
         from ..backup import BackupError, create_backup, default_backup_path
-        from ..storage import VaultError
 
         cfg = self.load_config(Brain.CLOUD)
         out = self.base_dir / "backups" / default_backup_path().name

@@ -30,6 +30,7 @@ import json
 import re
 import secrets
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -156,13 +157,25 @@ class AppServer:
         return dest
 
     def start_processing(self, brain: Brain) -> bool:
+        return self._start_job(
+            lambda: self.controller.process(brain, progress=self.job.log))
+
+    def start_retry(self, recording_id: str, brain: Brain) -> bool:
+        return self._start_job(
+            lambda: self.controller.retry(recording_id, brain, progress=self.job.log))
+
+    def start_reanalysis(self, recording_id: str, brain: Brain) -> bool:
+        return self._start_job(
+            lambda: self.controller.reanalyse(brain, recording_id, progress=self.job.log))
+
+    def _start_job(self, work: Callable[[], dict]) -> bool:
+        """One at a time, whichever kind: they all write to the same archive."""
         if not self.job.start():
             return False
 
         def worker() -> None:
             try:
-                summary = self.controller.process(brain, progress=self.job.log)
-                self.job.finish(summary, None)
+                self.job.finish(work(), None)
             except Exception as exc:  # noqa: BLE001 - surface it to the page, never crash the server
                 self.job.finish(None, str(exc))
 
@@ -525,12 +538,18 @@ class AppServer:
                         self._json(400, {"error": str(exc)})
                         return
                     self._json(200, {"saved": dest.name})
-                elif route == "/api/process":
+                elif route in ("/api/process", "/api/retry", "/api/reanalyse"):
                     try:
                         data = json.loads(body or b"{}")
                     except ValueError:
                         data = {}
-                    started = app.start_processing(self._brain(data.get("brain")))
+                    brain, rid = self._brain(data.get("brain")), str(data.get("id") or "")
+                    if route == "/api/process":
+                        started = app.start_processing(brain)
+                    elif route == "/api/retry":
+                        started = app.start_retry(rid, brain)
+                    else:
+                        started = app.start_reanalysis(rid, brain)
                     self._json(200 if started else 409,
                                {"started": started, "error": None if started else "already running"})
                 elif route == "/api/update/apply":
@@ -661,7 +680,7 @@ _PAGE = r"""<!doctype html>
   table.list td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   .badge { display:inline-block; font-size:.75rem; font-weight:700; padding:1px 8px;
     border-radius:99px; border:1px solid var(--line); color:var(--muted); }
-  .badge.refusal { color:#fff; background:var(--bad); border-color:transparent; }
+  .badge.refusal, .badge.failed { color:#fff; background:var(--bad); border-color:transparent; }
   .badge.no-announcement { color:#fff; background:var(--warn); border-color:transparent; }
   .badge.personal { color:#fff; background:#9f3a6d; border-color:transparent; }
   .badge.verified { color:#fff; background:var(--ok); border-color:transparent; }
@@ -1011,14 +1030,22 @@ $("files").addEventListener("change",e=>{
   const names=[...e.target.files].map(f=>f.name).join(", ");
   $("filelist").textContent=names?("selected: "+names):"";});
 async function run(){
+  /* Nothing picked is fine: a released or failed recording may be waiting. */
   const files=$("files").files;
-  if(!files.length){alert("Pick at least one recording first.");return;}
-  const log=$("log"); log.style.display="block"; log.textContent="Uploading...";
+  const log=$("log"); log.style.display="block"; log.textContent=files.length?"Uploading...":"Starting...";
   $("go").disabled=true; $("view").disabled=true;
   for(const f of files){
     await fetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Filename":f.name},body:f});}
-  await POST("/api/process",{brain:BRAIN});
-  POLL=setInterval(poll,1000); poll();}
+  await startJob("/api/process",{brain:BRAIN});}
+async function startJob(path,body){
+  showTab("home");
+  const log=$("log"); log.style.display="block"; log.textContent="Starting...";
+  $("go").disabled=true;
+  const j=await POST(path,body);
+  if(!j.started) alert(j.error||"could not start");
+  clearInterval(POLL); POLL=setInterval(poll,1000); poll();}
+function retryRec(e,id){e.stopPropagation(); startJob("/api/retry",{id:id,brain:BRAIN});}
+function reanalyse(e,id){e.stopPropagation(); startJob("/api/reanalyse",{id:id||"",brain:BRAIN});}
 async function poll(){
   const j=await GET("/api/status");
   const log=$("log"); log.textContent=j.lines.join("\n"); log.scrollTop=log.scrollHeight;
@@ -1058,12 +1085,23 @@ async function loadLibrary(){
       '<span class="detail">The samples are clearly labelled fiction; delete them any time from Held or with <code>forget</code>.</span>';
     return;}
   window._LIB=j.recordings;
-  let html='<table class="list"><tr><th>When</th><th>Recording</th><th>Profile</th><th>Min</th><th></th></tr>';
+  let html="";
+  if(j.recordings.some(r=>r.analysis_failed))
+    html+=`<div class="notice">Some recordings have a transcript but no analysis, because no model
+      they are allowed to use was reachable. Once one is, choose that brain in the Process tab.
+      <button class="small" onclick="reanalyse(event,'')">Re-analyse all of them</button></div>`;
+  html+='<table class="list"><tr><th>When</th><th>Recording</th><th>Profile</th><th>Min</th><th></th></tr>';
   j.recordings.forEach((r,i)=>{
-    html+=`<tr class="click" onclick="openMoment(${i})"><td>${esc(r.when)}</td><td>${esc(r.name)}</td>
+    let extra="";
+    if(r.stage==="failed") extra=` <span class="badge failed">failed</span>
+      <button class="small" onclick="retryRec(event,'${esc(r.id)}')">Retry</button>`;
+    else if(r.analysis_failed) extra=` <span class="badge failed">no analysis</span>
+      <button class="small" onclick="reanalyse(event,'${esc(r.id)}')">Re-analyse</button>`;
+    html+=`<tr class="click" onclick="openMoment(${i})"><td>${esc(r.when)}</td><td>${esc(r.name)}${
+        r.error?'<div class="detail">'+esc(r.error)+"</div>":""}</td>
       <td>${esc(r.profile)}${r.personal?' <span class="badge personal">personal</span>':""}</td>
       <td>${esc(r.minutes)}</td>
-      <td>${r.stage==="quarantined"?'<span class="badge">held</span>':(r.encrypted?'<span class="badge">encrypted</span>':"")}</td></tr>`;});
+      <td>${r.stage==="quarantined"?'<span class="badge">held</span>':(r.encrypted?'<span class="badge">encrypted</span>':"")}${extra}</td></tr>`;});
   el.innerHTML=html+"</table>";}
 function fmtStamp(s){s=Math.max(0,Math.floor(s||0));const m=Math.floor(s/60);
   return m+":"+String(s%60).padStart(2,"0");}
@@ -1278,8 +1316,9 @@ async function loadHeld(){
   for(const e of j.entries){
     const badge=`<span class="badge ${esc(e.klass)}">${esc(e.klass)}</span>`;
     let act="";
-    if(e.released) act='<span class="detail">released</span>';
+    if(e.released) act='<span class="detail">released; press Process</span>';
     else if(e.klass==="refusal") act='<span class="detail">not releasable here</span>';
+    else if(e.blocked) act=`<div class="detail">Not releasable yet: ${esc(e.blocked)}</div>`;
     else if(e.has_media) act=`<button class="small" onclick="heldAct('${esc(e.id)}','release')">Release</button>`;
     act+=` <button class="small danger" onclick="heldForget('${esc(e.id)}')">Forget</button>`;
     html+=`<tr><td>${esc(e.source)}<div class="detail">${esc(e.when)} · ${esc(e.id)}</div></td>
