@@ -9,6 +9,7 @@ way a browser would. The LLM is stubbed, so nothing leaves the machine.
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 import urllib.error
@@ -201,6 +202,86 @@ def test_phone_mode_admits_the_lan_host_with_the_token(tmp_path, monkeypatch):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def _get(address: str, port: int, path: str, *headers: str) -> bytes:
+    """A GET with exactly these headers, so the Host line can be a lie or absent."""
+    with socket.create_connection((address, port), timeout=10) as sock:
+        sock.sendall("\r\n".join([f"GET {path} HTTP/1.0", *headers, "", ""]).encode())
+        out = b""
+        while chunk := sock.recv(65536):
+            out += chunk
+    return out
+
+
+@pytest.fixture
+def phone_app(tmp_path, monkeypatch):
+    """Phone mode for real: bound to every interface, reached over the machine's own address."""
+    from plaud_bridge.desktop import launch
+
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-desktop-passphrase")
+    app, httpd, _url = launch.build(base_dir=tmp_path / "home", phone=True)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        yield app, httpd.server_address[1]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+FORGED_HOSTS = [("Host: 127.0.0.1",), ("Host: localhost",), ("Host: LOCALHOST:80",), ("Host:",), ()]
+
+
+@pytest.mark.parametrize("host", FORGED_HOSTS)
+def test_a_device_on_the_network_cannot_claim_to_be_this_machine(phone_app, monkeypatch, host):
+    """
+    The page carries the session token, so whoever is served it bare owns the
+    session. The peer address decides that; the header is only what they typed.
+    """
+    from plaud_bridge.desktop import launch, server
+
+    app, port = phone_app
+    address = launch._lan_ip()
+    if address == "127.0.0.1":
+        # No network on this box. The connection has to be loopback, so make
+        # the socket's answer about it the one a Wi-Fi client would produce.
+        monkeypatch.setattr(server, "_is_loopback", lambda _peer: False)
+    for path in ("/", "/index.html", "/?token=wrong", "/api/recordings", f"/?token={app.token}"):
+        reply = _get(address, port, path, *host)
+        assert reply.startswith(b"HTTP/1.0 403"), (path, host, reply[:80])
+        assert app.token.encode() not in reply
+
+
+def test_the_phone_link_still_opens_over_the_network(phone_app):
+    from plaud_bridge.desktop import launch
+
+    app, port = phone_app
+    address = name = launch._lan_ip()
+    if not app.lan_url:     # no network here: name one, and connect over loopback
+        name = "192.168.1.50"
+        app.enable_phone(name, port)
+    bare = _get(address, port, "/", f"Host: {name}:{port}")
+    assert bare.startswith(b"HTTP/1.0 403") and app.token.encode() not in bare
+    opened = _get(address, port, f"/?token={app.token}", f"Host: {name}:{port}")
+    assert opened.startswith(b"HTTP/1.0 200") and app.token.encode() in opened
+
+
+def test_a_request_that_names_no_host_is_refused_even_from_this_machine(server):
+    base, token = server
+    port = int(base.rsplit(":", 1)[1])
+    for host in ((), ("Host:",), ("Host:   ",)):
+        for path in ("/", f"/api/state?brain=cloud&token={token}"):
+            assert _get("127.0.0.1", port, path, *host).startswith(b"HTTP/1.0 403")
+
+
+@pytest.mark.parametrize("peer,local", [
+    ("127.0.0.1", True), ("127.8.8.8", True), ("::1", True), ("::ffff:127.0.0.1", True),
+    ("192.168.1.50", False), ("::ffff:192.168.1.50", False), ("not-an-address", False),
+])
+def test_what_counts_as_this_machine(peer, local):
+    from plaud_bridge.desktop.server import _is_loopback
+
+    assert _is_loopback(peer) is local
 
 
 def test_without_phone_mode_the_lan_host_stays_refused(server):

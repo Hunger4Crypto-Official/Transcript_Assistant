@@ -10,11 +10,13 @@ Three deliberate safety choices, because "a local web server" is a phrase that
 should make anyone handling private recordings nervous:
 
   - It binds to 127.0.0.1 only. It is not reachable from the network; another
-    machine cannot open it.
+    machine cannot open it. Phone mode, which is opt-in per launch, is the one
+    exception, and there the page itself needs the token: whether a caller is
+    this machine is read from the connection, never from anything they send.
   - Every action carries a random token minted at launch and embedded in the
     page. A request without it is refused, so a malicious website you happen to
     have open cannot quietly POST audio to your loopback port and drive the app.
-  - The Host header must be loopback. That closes the DNS-rebinding trick where a
+  - The Host header must be present and loopback. That closes the DNS-rebinding trick where a
     hostile page resolves its own domain to 127.0.0.1 to bypass the origin rules.
 
 The server owns no pipeline logic. It is a thin skin over `AppController`, which
@@ -23,6 +25,7 @@ is the same engine the CLI and the tests use.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import secrets
@@ -48,6 +51,15 @@ def _safe_name(raw: str) -> str:
     name = Path(raw.replace("\\", "/")).name.strip()
     name = name.replace("\x00", "")
     return name or "recording"
+
+
+def _is_loopback(address: str) -> bool:
+    """Whether a peer address, as the socket reports it, is this machine."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
 
 
 class _Job:
@@ -215,16 +227,25 @@ class AppServer:
                 pass
 
             # -- guards --
-            def _loopback_host(self) -> bool:
-                host_header = (self.headers.get("Host") or "").split(":")[0]
-                return host_header in ("127.0.0.1", "localhost", "")
+            def _host(self) -> str:
+                return (self.headers.get("Host") or "").strip().split(":")[0].lower()
+
+            def _from_this_machine(self) -> bool:
+                """
+                A loopback connection that also says it is one.
+
+                The peer address is the half that cannot be forged: the Host
+                header is whatever the caller typed, so on its own it let any
+                device on the Wi-Fi claim to be local. The header still has to
+                agree, because a page that rebinds its own domain to 127.0.0.1
+                connects from here with somebody else's name.
+                """
+                return (_is_loopback(self.client_address[0])
+                        and self._host() in ("127.0.0.1", "localhost"))
 
             def _host_allowed(self) -> bool:
                 """Loopback always; the LAN address only when phone mode is on."""
-                if self._loopback_host():
-                    return True
-                host_header = (self.headers.get("Host") or "").split(":")[0]
-                return host_header in app._extra_hosts
+                return self._from_this_machine() or self._host() in app._extra_hosts
 
             def _authed(self) -> bool:
                 token = self.headers.get("X-Token") or parse_qs(
@@ -265,11 +286,11 @@ class AppServer:
                         self._send(403, b"forbidden", "text/plain")
                         return
                     # The page embeds the token, so WHO gets the page is the
-                    # whole game. On loopback, serving it bare is fine -- only
-                    # local processes can connect. Over the LAN it must be
+                    # whole game. From this machine, serving it bare is fine --
+                    # only local processes can connect. Over the LAN it must be
                     # earned: the phone URL carries the token, and a bare GET
                     # from someone else on the Wi-Fi gets nothing.
-                    if not self._loopback_host() and not self._authed():
+                    if not self._from_this_machine() and not self._authed():
                         self._send(403, b"forbidden", "text/plain")
                         return
                     self._send(200, _PAGE.replace("__TOKEN__", app.token).encode("utf-8"),
