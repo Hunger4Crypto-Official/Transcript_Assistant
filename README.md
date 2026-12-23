@@ -130,6 +130,7 @@ Other commands:
 | `run.py review` | What the review cadence says is due right now |
 | `run.py review --reaffirm father` | Record a standing-consent reaffirmation |
 | `run.py release <id>` | Release a quarantined recording after review |
+| `run.py reanalyse` | Redo analyses that failed, from the stored transcripts |
 | `run.py retention` | Dry-run the expiry sweep |
 | `run.py retention --execute` | Actually delete expired artifacts |
 | `run.py profiles` | Show the routing table |
@@ -554,7 +555,8 @@ python run.py forget rec_1a2b3c4d
 ```
 
 Deletes one recording completely: vault artifacts, outbox files, the archived
-original, the quarantine folder, and the index entry. It shows you the exact
+original, any copy still in the inbox under whatever name, the quarantine folder,
+and the index entry. It shows you the exact
 file list and requires you to type `FORGET`.
 
 The audit log keeps a record that the deletion happened, by a human, at a time.
@@ -593,9 +595,29 @@ python run.py quarantine --forget-all      # bulk delete, through real forget
 
 `--release-all` never includes an explicit refusal. Someone who said "don't
 record this" is not a batch decision; those release one at a time with
-`release <id>`, or not at all. That applies to every profile, not only client
+`release <id>`, or not at all. What you release goes back to the inbox cleared:
+the next `run`, or Process in the app, takes it to the end. That applies to every profile, not only client
 calls: an objection in a family, coaching, or unfiled recording is held the same
 way. `COMPLIANCE.md` section 1 has the details.
+
+## When something fails
+
+A recording that fails (no passphrase, no model, a full disk) stays in the inbox
+and the next `run` tries it again. In the app it is marked **failed** in the
+Library, with the reason and a Retry button. `run --force` on a recording you
+already have replaces the old version only once the new one is saved.
+
+A recording can also be stored with **no analysis**, because no model it is
+allowed to use was reachable. That is what a free cloud key does with everything
+except Sales Trainer when there is no local model. The transcript is safe and
+searchable, the run says so and exits 2, and once a model is available:
+
+```bash
+python run.py reanalyse                    # every one that failed
+python run.py reanalyse <recording_id>     # or just this one
+```
+
+Nothing is transcribed again. The app has the same thing as a Re-analyse button.
 
 ## The clickable app
 
@@ -623,11 +645,13 @@ python scripts/bench.py one-recording.mp3 --backlog-hours 200
 python run.py watch --interval 300     # poll the inbox until you stop it
 ```
 
-Or hand it to your scheduler. `run` is idempotent — content-hash dedupe means a
-file already processed is skipped, so running it too often costs nothing:
+Or hand it to your scheduler. Content-hash dedupe means a file already processed
+is skipped, so running it too often costs nothing. Use `watch --once` rather than
+`run` here: it leaves a recording that failed alone for an hour before trying it
+again, where `run` tries every time you ask:
 
 ```cron
-*/15 * * * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge run
+*/15 * * * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge watch --once
 0    7 * * 1  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge digest --days 7 --format html --out data/outbox/week.html
 0    9 1 * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge review
 ```

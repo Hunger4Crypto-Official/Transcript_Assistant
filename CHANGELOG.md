@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased: recordings that did not go straight through
+
+**Behaviour changes.** ADR-032 has the reasoning.
+
+- **Releasing a held recording now works.** It was held again on the next run, for
+  ever, because the gate never heard about the release. A release is kept against
+  the recording's content; the next ordinary `run`, or Process with nothing
+  picked, finishes it, marked `attested`. It keeps its original date. Only
+  `release <id>` gets a recording past an objection, and nothing releases past a
+  family or spousal consent flag that is off: the command says so instead.
+- **Held originals are encrypted, private, and expire.** They were kept as two
+  readable copies, one in the inbox, neither indexed. Now the one original is
+  moved into the vault (or beside its `WHY.md` on a profile that does not
+  encrypt), plays in the Library, and expires after `retention.held_days` (new,
+  30) or the profile's raw audio window if shorter. Copies held by earlier
+  versions are put away on the next run.
+- **`forget` finds the recording in the inbox too,** by content, whatever the file
+  is called, so the next run has nothing to read back in.
+- **A recording that failed is tried again** instead of being skipped as "already
+  processed". The Library shows it as failed, with the reason and a Retry button.
+  `watch` waits an hour between attempts.
+- **`run --force` no longer deletes the old version first.** New files are saved,
+  then the old ones go. If the run fails, the previous version is kept.
+- **A failed analysis is reported as one.** The run summary counts
+  `analysis_failed` and exits 2, and **`run.py reanalyse`** (new), or Re-analyse
+  in the Library, redoes it from the stored transcript. The app says before a
+  cloud run which profiles the cloud key does not cover.
+- **`release` exits 1 with a sentence** when there is nothing it can usefully do.
+
 ## Unreleased: consent, phone mode, and two engines that had stopped working
 
 **Behaviour changes. Expect more in the Held tab, on purpose.**

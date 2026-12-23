@@ -625,6 +625,45 @@ the phrase to `tests/test_consent_replies.py`, in both directions.
 
 ---
 
+## ADR-032: Nothing that went wrong is a dead end, and nothing held is left out
+
+**Decision.** Four rules about recordings that did not go straight through.
+
+1. *A release is recorded against the content.* `release` writes a row keyed by
+   content hash, and the gate reads it. A release affirms consent the tape does
+   not hold. It does not outrank an objection: only `release <id>` on the command
+   line, run against a recording held for one, records that. It never opens a
+   standing consent flag (`family_consent`, `spousal_consent`), which is a
+   statement about everybody the profile covers. A release that did not get a
+   recording past the gate is spent, and forgetting the recording deletes it.
+2. *A held original is moved, not copied.* Into the vault when any matched
+   profile encrypts or somebody objected, otherwise beside its `WHY.md`. It is
+   an artifact like any other, so `verify`, `retention`, and `forget` see it.
+3. *Dedupe skips finished and held recordings, and nothing else.* A recording
+   that failed is tried again, under the same id. `watch` waits an hour between
+   attempts, because a file that can never succeed is paid for every time.
+4. *Replace after saving, never before.* A second run writes new files beside the
+   old ones and removes the old ones once the index points at the new. If it
+   fails, the previous version stands and the attempt's cost goes to `spend`.
+
+**Why.** Each of these was a place a recording got stuck. A release moved a file
+and the gate, which never heard about it, held it again. A forgotten passphrase
+stranded a recording behind "already processed". A model outage in the middle of
+a `--force` destroyed the transcript it was meant to improve. And the recordings
+nobody agreed to were the ones kept twice, readable, with no expiry.
+
+**A failed analysis is not a finished one.** It is stored, searchable, counted
+separately in the run summary, and exits 2. `reanalyse` redoes it from the stored
+transcript, asks the consent gate again first, and never replaces an answer with
+an error.
+
+**Constraint.** The held clock (`retention.held_days`) starts when the recording
+was held, not when the conversation happened as it does everywhere else: the held
+file is the only copy, and expiring it before anybody could listen would decide
+the question for them.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,

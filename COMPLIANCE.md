@@ -57,17 +57,32 @@ The consent detector scans the first 90 seconds for three things:
 
 All three are required on a profile that requires consent. You agreeing with yourself does not count, and there is
 a test that enforces that. If they are not all satisfied on a profile that
-requires consent, the recording is **quarantined**: not analysed, not indexed,
-copied to `data/quarantine/<id>/` with a `WHY.md` explaining what to do.
+requires consent, the recording is **quarantined**: not analysed, and not
+searchable. `data/quarantine/<id>/WHY.md` explains why and what to do.
+
+The original is moved out of the inbox, not copied. If any matched profile
+encrypts at rest, or somebody objected, it goes into the vault; otherwise it sits
+beside its `WHY.md`, readable only by your user account. Either way it plays in
+the app's Library, and it expires on its own clock (section 5) if nobody decides.
+If the vault is locked at that moment the original stays in the inbox, the run
+says so, and the next run with the passphrase set puts it away.
 
 To release one after you have listened and confirmed consent was actually
 obtained:
 
 ```bash
 python run.py release <recording_id>
+python run.py run
 ```
 
-The release is written to the audit log with `actor=human`.
+The release is written to the audit log with `actor=human`, and kept against the
+content of that recording, so the gate accepts it on this run and on any later
+one. The recording is then marked `attested` rather than `detected`: the software
+still did not hear it. Forgetting the recording forgets the release.
+
+A release does not override a consent flag that is switched off
+(`family_consent`, `spousal_consent`). Those speak for everybody the profile
+covers. The command says so instead of moving the file.
 
 ### An objection counts on every profile
 
@@ -80,7 +95,9 @@ Unfiled alike. A hit is quarantined exactly as it is on a client call. It is not
 analysed, it is not remembered, their words are kept out of the plain-file index
 even on a profile that does not encrypt, `on_missing_consent: flag` does not
 wave it through, and the app has no button that releases it. The only way back
-is `run.py release <id>` on the command line, one recording at a time.
+is `run.py release <id>` on the command line, one recording at a time. A release
+from the app or `--release-all` affirms consent and nothing more, so it does not
+carry a recording past an objection found when it is processed again.
 
 Ordinary talk is not an objection. "Turn it off" and "I refuse" count only when
 somebody in the opening window has mentioned being recorded, because the first is
@@ -219,6 +236,12 @@ imported transcript. For profiles that encrypt at rest it lives in the vault;
 for the rest it moves to `data/inbox/_processed/`. If you disable
 `ingest.archive_originals`, the file stays where you left it and nothing expires
 it — retention only sweeps what it has indexed.
+
+**The original of a held recording** is the exception to both rules above. It is
+kept for `retention.held_days` (30 by default) or the profile's raw audio window,
+whichever is shorter, counted from the day it was held. On the ordinary clock an
+old backlog would be due for deletion before you had listened to any of it. The
+`WHY.md` beside it carries the date.
 
 The Husband profile is deliberately short. A multi-year indexed archive of your
 marriage is an asset with no upside and real downside. If you disagree, change

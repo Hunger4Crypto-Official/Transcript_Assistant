@@ -97,8 +97,11 @@ and reopens itself. Notes:
 
 ## The two "brains"
 
-- **Free cloud key** — get a free key at groq.com, paste it in. Works for work
-  recordings.
+- **Free cloud key**: get a free key at groq.com, paste it in. It is only used
+  for the profiles that permit it, which as shipped is **Sales Trainer** and
+  nothing else. Insurance Agent, Father, Husband, and Unfiled recordings are
+  transcribed and stored, but get no analysis until a local model is running. The
+  app says so before the run; afterwards, use **Re-analyse** in the Library.
 - **Offline** — install [Ollama](https://ollama.com) and pull a model once; then
   nothing leaves your machine, and family/spousal recordings work too. (Those are
   forced offline and encrypted regardless of what you pick.)
