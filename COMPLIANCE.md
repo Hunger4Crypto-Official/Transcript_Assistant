@@ -279,8 +279,13 @@ Retention runs from when the conversation happened, not from when you processed
 it. Importing a three-year-old backlog does not reset the clock on any of it. The
 date is the one in the file's name if it has one, otherwise what the recorder wrote
 inside the file, otherwise the file's own date, which the app keeps when you pick a
-file. None may be later than the file itself. If all three are wrong, correct it
-in the app's Library: the expiry of everything stored for it moves with it.
+file. None may be later than the file itself. A day in the name that is more than
+three days before the recorder's own date, with no time of day beside it, is taken
+for something else, such as a birth date or a policy date, and the recorder's date
+is used. If the date is wrong, correct it in the app's Library: the expiry of
+everything stored for it moves with it. When a new recording's date already makes
+some of it due for deletion, the run says so, with the date and where it came from,
+so you can correct it before the next sweep.
 Recordings added through the app before this was fixed are dated the day you added
 them, and are worth checking.
 

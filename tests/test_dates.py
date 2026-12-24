@@ -60,6 +60,24 @@ def test_a_recording_cannot_be_newer_than_its_file():
     assert dates.recorded_when("2025-01-01.mp3", COPIED, recorder) == (recorder, dates.FROM_CONTAINER)
 
 
+@pytest.mark.parametrize("name", [
+    "Marcus DOB 2001-05-06 quote.m4a", "policy 2019-03-01 renewal.mp3", "20180704 claim.wav",
+])
+def test_a_day_in_the_name_long_before_the_recorder_ran_is_about_something_else(name):
+    recorder = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
+    assert dates.recorded_when(name, COPIED, recorder) == (recorder, dates.FROM_CONTAINER)
+    # Straight off the recorder, where the two dates are the same.
+    assert dates.recorded_when(name, COPIED, COPIED) == (COPIED, dates.FROM_FILE)
+
+
+def test_a_name_with_a_time_in_it_beats_a_converter_that_stamped_its_own_day():
+    converted = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
+    when, source = dates.recorded_when("Call 2023-03-01 14.02.10.mp3", COPIED, converted)
+    assert (when, source) == (datetime(2023, 3, 1, 19, 2, 10, tzinfo=UTC), dates.FROM_NAME)
+    # Saved a day or two after, under the day it was about.
+    assert dates.recorded_when("2026-12-18.mp3", COPIED, converted)[1] == dates.FROM_NAME
+
+
 def test_a_date_somebody_types():
     assert dates.parse_given("2023-03-01") == datetime(2023, 3, 1, 5, tzinfo=UTC)
     for bad, why in (("soon", "not a date"), ("2999-01-01", "future"), ("0001-06-01", "long ago")):
@@ -99,6 +117,40 @@ def test_the_name_dates_a_recording_whose_file_was_copied_today(sandbox):
     assert payload["date_source"] == dates.FROM_NAME
     due = {a["kind"]: a["expires_at"][:10] for a in artifacts}
     assert due["source"] == "2024-02-29", "the original's year runs from the call, not the copy"
+
+
+@pytest.mark.parametrize("name,lost", [
+    ("Marcus DOB 2001-05-06 quote.txt", "analysis, original, transcript"),
+    ("client 2023-03-01.txt", "original"),
+    ("client.txt", ""),
+])
+def test_a_new_recording_that_is_due_for_deletion_already_is_mentioned(sandbox, name, lost):
+    """Nothing but the name dates it, so it cannot be ruled out. It can be said."""
+    cfg, _ = sandbox
+    drop(cfg, name, CLIENT_CALL)
+    pipe = Pipeline(cfg)
+    try:
+        assert pipe.run().processed == 1
+        said = [p for p in pipe.problems if "retention --execute" in p]
+        assert len(said) == bool(lost)
+        if lost:
+            assert f"dated {name.split()[-2] if 'DOB' in name else '2023-03-01'}" in said[0]
+            assert "(from the file name)" in said[0] and f"its {lost} is already past" in said[0]
+            assert "correct it in the app's Library" in said[0]
+    finally:
+        pipe.close()
+
+
+def test_running_a_finished_one_again_does_not_repeat_it(sandbox):
+    cfg, _ = sandbox
+    said = []
+    for _ in range(2):
+        drop(cfg, "client 2023-03-01.txt", CLIENT_CALL)
+        pipe = Pipeline(cfg)
+        pipe.run(force=True)
+        said.append([p for p in pipe.problems if "retention --execute" in p])
+        pipe.close()
+    assert len(said[0]) == 1 and said[1] == []
 
 
 def test_a_corrected_date_survives_everything_that_runs_after_it(tmp_path, monkeypatch):

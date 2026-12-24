@@ -283,6 +283,8 @@ class Pipeline:
                 self._archive(rec, path)
             if prior:
                 self._retire(rec, prior, path)
+            if not prior or prior.stage != Stage.COMPLETE.value:
+                self._note_already_due(rec)
 
         except (AudioError, ASRError, PipelineError, VaultError) as exc:
             rec.stage = Stage.FAILED
@@ -591,6 +593,26 @@ class Pipeline:
         self.problems.append(
             f"{rec.source_name}: the transcript is stored, but the {names} analysis failed "
             f"({reason}). Once that is fixed: run.py reanalyse {rec.id}"
+        )
+
+    def _note_already_due(self, rec: Recording) -> None:
+        """
+        Say so when a new recording is old enough to be deleted already.
+
+        True of a real backlog, and just as true of a wrong date, which is why
+        the date and where it came from are in the sentence.
+        """
+        now = datetime.now(UTC).isoformat()
+        due = {"original" if a["kind"] in ("audio", "source") else a["kind"]
+               for a in self.db.artifacts_for(rec.id) if a["expires_at"] and a["expires_at"] <= now}
+        if not due:
+            return
+        when = (rec.recorded_at or rec.ingested_at).astimezone()
+        self.problems.append(
+            f"{rec.source_name} is dated {when:%Y-%m-%d} (from the {rec.date_source}), so its "
+            f"{', '.join(sorted(due))} is already past what {self._governing(rec).name} keeps, "
+            "and the next retention --execute deletes it. If the date is wrong, correct it in "
+            "the app's Library first."
         )
 
     def _prior_files(self, recording_id: str, stage: str) -> _Prior:

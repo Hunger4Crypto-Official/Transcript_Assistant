@@ -8,7 +8,9 @@ recording from 2023 dated today starts its retention again from nothing.
 
 One rule sorts the evidence out: a recording cannot have been made after the file
 that holds it. So a name or a container that claims a later date is wrong, and of
-two dates that are possible the earlier is the better one.
+two dates that are possible the earlier is usually the better one. The exception is
+a plain day in a name, long before the recorder says it ran: that is a birth date or
+a policy date, and taking it for the recording's would have it deleted years early.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ _IN_NAME = re.compile(
     r"(?:[ _T-]+(?:at[ _]+)?([01]\d|2[0-3])[-:._h]?([0-5]\d)(?:[-:._]?([0-5]\d))?(?!\d))?"
 )
 _SLACK = timedelta(days=1)      # clocks, time zones, and a recorder that rounds
+_ABOUT = timedelta(days=3)     # a call saved under the day before, not another year
 _EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
 
 
@@ -51,6 +54,12 @@ def from_name(name: str, file_date: datetime) -> datetime | None:
     return date.replace(hour=12).astimezone(UTC)
 
 
+def _has_time(name: str) -> bool:
+    """Whether the date in a name has a time of day, which only a recording needs."""
+    found = _IN_NAME.search(Path(name).stem)
+    return bool(found and found.group(5))
+
+
 def recorded_when(name: str, file_date: datetime,
                   container: datetime | None = None) -> tuple[datetime, str]:
     """The best date for a recording, and which piece of evidence it is."""
@@ -58,6 +67,10 @@ def recorded_when(name: str, file_date: datetime,
     if container and _EARLIEST <= container < file_date - timedelta(minutes=1):
         latest, source = container, FROM_CONTAINER
     named = from_name(name, latest)
+    # A recorder that agrees with the file's own date is still a second witness to it.
+    vouched = container and _EARLIEST <= container <= file_date + _SLACK
+    if named and vouched and latest - named > _ABOUT and not _has_time(name):
+        return latest, source
     if named and named <= latest + _SLACK:
         return named, FROM_NAME
     return latest, source
