@@ -213,6 +213,7 @@ _GRANTED = "permissiongiven"
 _THING = rf"(?:it|this|that|he|she|they|we|i|you|the \w+|my \w+|your \w+|the {_TALK})"
 _NOTHING_TO_DO_WITH_IT = [re.compile(p) for p in [
     r"\bthere (?:is|was|are|were|has been) (?:no|not (?:a|any)) (?!.*\ballowed)record\w*[^,.?!;]*",
+    r"\bnot (?:a|an|the|my|your|his|her)(?: (?!of\b)\w+){0,2} recordings?\b",
     r"\b(?:how|the way) i (?:sound|look|come across)\b[^,.?!;]*",
     r"\bhow (?:do|can|could|would|did|does|to)\b[^,.?!;]*",
     r"\b(?:i|we|they|he|she) (?:am|are|is|was|were) not (?:\w+ )?(?:allowed|permitted|supposed) to record\b",
@@ -880,12 +881,12 @@ def read_reply(reply: str, ask: Ask, names: frozenset[str] = frozenset()) -> str
             return DECLINES
         if kind == OKAY and _REPLY_NO.search(reply) and "heard" not in kinds:
             return DECLINES
-    asking = any(s.endswith("?") and not _is_business(s) for s in sentences(reply))
-    if agreed and not leftover and not asking and _is_plain_yes(kinds, kind, reply):
+    # A question mark is a leftover too: "yes?" is not a yes.
+    if agreed and not leftover and _is_plain_yes(kinds, kind, reply):
         return AGREES
     if kind == MIND and not leftover:
         # A bare no is the polite answer to "do you mind?". A bare yes may not be.
-        return UNSURE if "yes" in kinds else UNCLEAR
+        return UNSURE if agreed else UNCLEAR
     open_question = kind != TOLD and leftover.endswith("?")
     return UNSURE if open_question or "no" in kinds or _REPLY_OPEN.search(leftover) else UNCLEAR
 

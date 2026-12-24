@@ -378,6 +378,8 @@ DOUBTFUL = [
     (ASK, "Client: Do you have to?"),
     (ASK, "Client: Yes. Delete it after though."),
     (TOLD, "Client: Not at all."),
+    (MIND, "Client: Go ahead. No."),
+    ("Dana: I hate being recorded.", ASK, "Client: Yes."),
     # said unprompted, on any profile
     ("Client: I hate being recorded.",),
     ("Client: Being recorded makes me nervous.",),
@@ -438,6 +440,9 @@ UNCLEAR = [
     (ASK, "Sasson: Yes, great."),
     (ASK, "Client: Yes.", "Dana: What did he say?"),
     ("Client: I'm recording this too, is that okay?", "Sasson: Yes."),
+    ("Sasson: This call is being recorded. How are you?", "Client: Good. Can I record this?", "Sasson: Sure."),
+    (ASK, "Client: Yes.", "Dana: Good morning."),
+    (ASK, "Client: Yes? Okay."),
     ("Client: I hope you're recording this.", "Sasson: Yes."),
     # second round
     ("Sasson: I record these calls. Do you still work at the hospital?", "Client: Yes, I do."),
@@ -568,6 +573,8 @@ ORDINARY = [
     ("Kid: Do you want me to record the recital?", "Mom: No, dad has it."),
     ("Kid: I'm not allowed to watch tv.",),
     ("Mom: The doctor's office lost my records and I'm not happy.",),
+    # the banner on the app's own sample files
+    ("Speaker: [SAMPLE] This is fictional sample data created by `run.py demo`, not a real recording.",),
     # the office
     ("Priya: Can you watch a recording of my next call?", "Sasson: Not today."),
     ("Priya: I never listen to my own recordings.",),
