@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased: private words stay private after the gate, too
+
+**Before you upgrade: copy the `data` and `config` folders.** Opening an index
+converts it, and earlier versions cannot read it afterwards. README, "Upgrading an
+existing archive", has the steps. If a cron line says `plaud-bridge run`, change it
+to `watch --once`. ADR-034 has the reasoning for what follows.
+
+**Behaviour changes.**
+
+- **A recording that is private and something else is private everywhere.** A talk
+  filed under Husband and Sales Trainer stayed local while it was processed, and
+  then its Sales Trainer half was used like any coaching note: in the briefing for
+  the next coaching session, in the default brief and digest, and in drafts, all of
+  which may use the cloud. Every one of them now decides from all of a recording's
+  profiles. The digest and brief say how many they left out. Entries already in a
+  memory ledger are removed before it is next used for a cloud prompt.
+- **A recording no model could classify is not sent to the cloud.** With a cloud key
+  and no local model, a few everyday words were enough to file a family recording
+  as Sales Trainer, unencrypted, and send it. Now it stays local, and is encrypted
+  if it uses any word of a profile that encrypts. To have a coaching session
+  analysed in the cloud without a local model, name the file after the profile:
+  `sales_trainer-july.mp3`. The same goes for cloud transcription, where a file
+  named `next time.mp3` used to qualify.
+- **Requests to a local model go around the computer's proxy.** They used to follow
+  the system setting, which could hand a work proxy the whole transcript.
+- **Error messages no longer contain what was said.** A model that answered in prose
+  had the start of its answer stored in the index, the audit trail, and the log.
+  Stored ones are cleaned when the index is first opened. Old logs are yours to
+  delete.
+- **Deleting and playing take a recording's id and nothing else.** An empty id, or
+  one with a path or a wildcard in it, is refused.
+- **`reanalyse` holds a recording it finds an objection in**, instead of saying the
+  gate would and leaving it searchable. Whenever a second look ends in a hold, the
+  drafts, saved answers, and follow-up statuses made from the recording go too.
+- **One run at a time.** Two at once could mark a finished recording as failed. The
+  second now says another is in progress and exits 0.
+- **A scheduled `run` waits an hour before retrying a failure**, as `watch` does. In a
+  terminal it still tries at once.
+- **Held recordings show the day their original is deleted**, in `quarantine` and the
+  Held tab. Ones already held start a 30 day clock on the first run.
+- **The app's page needs its link.** Opening the bare address no longer works, because
+  every account on a computer shares it. Use the link in the app's own window.
+- **A damaged encrypted recording fails to play** instead of ending early.
+
 ## Unreleased: what is kept, for how long, and under which passphrase
 
 **Behaviour changes.** ADR-033 has the reasoning.

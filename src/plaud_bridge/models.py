@@ -9,6 +9,7 @@ Validation lives in config.py where it can produce useful error messages.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -22,6 +23,26 @@ def utc_now() -> datetime:
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:16]}"
+
+
+_RECORDING_ID = re.compile(r"rec_[A-Za-z0-9_-]{1,64}")
+
+
+def is_recording_id(value: str) -> bool:
+    """
+    Whether this could be one of our ids at all.
+
+    An id is used to build file names and search patterns, and it arrives from
+    the command line and from a web address. An empty one matches every file, and
+    one with `..` in it walks out of the data directory. Anything that finds or
+    deletes files by id asks this first.
+    """
+    return bool(_RECORDING_ID.fullmatch(value or ""))
+
+
+def names_recording(text: str, recording_id: str) -> bool:
+    """Whether `text` mentions exactly this recording, and not one whose id starts the same."""
+    return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(recording_id)}(?![A-Za-z0-9])", text))
 
 
 def format_stamp(seconds: float) -> str:
@@ -469,6 +490,8 @@ class RunStats:
     # A subset of `processed`: stored and searchable, but at least one profile's
     # analysis came back as an error.
     analysis_failed: int = 0
+    # Another process was already working on the archive, so this run did nothing.
+    busy: bool = False
     audio_seconds: float = 0.0
     cost_usd: float = 0.0
 

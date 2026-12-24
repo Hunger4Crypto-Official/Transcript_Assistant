@@ -36,8 +36,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..digest.html import REPORT_CSP
+from ..logging_setup import get
 from ..storage import VaultError
 from .controller import AppController, Brain
+
+log = get("desktop.server")
 
 # Extensions the picker will accept an upload for. Mirrors the pipeline's own
 # ingest lists; anything else is refused before it is written to the inbox.
@@ -309,12 +312,14 @@ class AppServer:
                         self._send(403, b"forbidden", "text/plain")
                         return
                     # The page embeds the token, so WHO gets the page is the
-                    # whole game. From this machine, serving it bare is fine --
-                    # only local processes can connect. Over the LAN it must be
-                    # earned: the phone URL carries the token, and a bare GET
-                    # from someone else on the Wi-Fi gets nothing.
-                    if not self._from_this_machine() and not self._authed():
-                        self._send(403, b"forbidden", "text/plain")
+                    # whole game, and the address does not say who: every
+                    # account signed in to this computer shares the loopback
+                    # one. The link the launcher opens and prints carries the
+                    # token, and so does the phone's.
+                    if not self._authed():
+                        self._send(403, b"Open Plaud Bridge with the link shown in its own window. "
+                                        b"This address alone is not enough, because other people "
+                                        b"may share this computer.", "text/plain")
                         return
                     self._send(200, _PAGE.replace("__TOKEN__", app.token).encode("utf-8"),
                                "text/html; charset=utf-8")
@@ -490,7 +495,19 @@ class AppServer:
                     self._json(500, {"error": str(exc)})
                     return
 
+                # An encrypted original has no length that can be trusted until
+                # its last chunk has been authenticated, and a response with no
+                # length ends when the connection does: a recording cut short by
+                # damage looked like one that had finished. Chunked, the end is
+                # said out loud, and a body that stops without it is a failure
+                # every player reports.
+                chunked = media["total"] is None and self.request_version == "HTTP/1.1"
+                if chunked:
+                    self.protocol_version = "HTTP/1.1"
                 self.send_response(206 if media["partial"] else 200)
+                if chunked:
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.send_header("Connection", "close")
                 self.send_header("Content-Type", media["content_type"])
                 self.send_header("Cache-Control", "no-store")
                 if media["partial"]:
@@ -508,20 +525,28 @@ class AppServer:
                     self.send_header(
                         "Accept-Ranges", "none" if media["encrypted"] else "bytes")
                 self.end_headers()
+                def put(data: bytes) -> None:
+                    if chunked:
+                        data = f"{len(data):X}\r\n".encode() + data + b"\r\n"
+                    self.wfile.write(data)
+
                 try:
                     if first:
-                        self.wfile.write(first)
+                        put(first)
                     for chunk in body:
-                        self.wfile.write(chunk)
+                        if chunk:
+                            put(chunk)
+                    if chunked:
+                        self.wfile.write(b"0\r\n\r\n")
                 except (BrokenPipeError, ConnectionResetError):
                     # The player stopped or sought; nothing is on disk and
                     # nothing needs cleaning up.
                     pass
-                except VaultError:
-                    # Tampering discovered mid-stream: the connection dies
-                    # visibly, which every player shows as a failed load.
-                    # Silent truncation is the one outcome never allowed.
-                    pass
+                except VaultError as exc:
+                    # Damage found mid-stream. Leaving out the closing chunk is
+                    # what makes it visible; a quietly shorter recording is the
+                    # one outcome never allowed.
+                    log.error("stopped playing %s partway: %s", recording_id, exc)
 
             def do_POST(self):  # noqa: N802
                 if not self._guard():

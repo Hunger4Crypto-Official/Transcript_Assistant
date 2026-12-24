@@ -70,9 +70,18 @@ def _req(base, path, *, token=None, method="GET", body=None, headers=None, host=
 # =========================================================================
 def test_the_page_loads_and_carries_the_token(server):
     base, token = server
-    status, body = _req(base, "/")
+    status, body = _req(base, f"/?token={token}")
     assert status == 200
     assert token.encode() in body, "the page did not receive its own token"
+
+
+def test_the_page_is_not_given_to_another_account_on_this_computer(server):
+    """Everybody signed in to a machine shares its loopback address, so that is not who they are."""
+    base, token = server
+    for path in ("/", "/index.html", "/?token=wrong"):
+        status, body = _req(base, path)
+        assert status == 403 and token.encode() not in body
+        assert b"the link shown in its own window" in body
 
 
 def test_an_api_call_without_the_token_is_refused(server):
@@ -84,7 +93,7 @@ def test_an_api_call_without_the_token_is_refused(server):
 def test_a_non_loopback_host_header_is_refused(server):
     base, token = server
     # The DNS-rebinding shape: a hostile page pointing its own domain at 127.0.0.1.
-    status, _ = _req(base, "/", host="evil.example.com")
+    status, _ = _req(base, f"/?token={token}", host="evil.example.com")
     assert status == 403
 
 
@@ -153,7 +162,7 @@ def test_launcher_build_stands_up_without_blocking(tmp_path, monkeypatch):
         assert app.token in url
         # It really is serving: the page loads.
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        status, body = _req(url.split("/?")[0], "/")
+        status, body = _req(url.split("/?")[0], "/?" + url.split("/?")[1])
         assert status == 200 and app.token.encode() in body
     finally:
         httpd.shutdown()

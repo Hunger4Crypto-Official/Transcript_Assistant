@@ -60,7 +60,7 @@ from .insights import InsightsError, recording_metrics, render_recording, render
 from .insights import trend as insights_trend
 from .logging_setup import setup
 from .memory import MemoryStore, carry_forward_brief, render_ledger
-from .models import format_stamp
+from .models import format_stamp, is_recording_id
 from .people import PeopleError, collect_people, person_detail, render_person, render_roster
 from .pipeline import Pipeline
 from .policy import is_personal, profile_ids
@@ -68,6 +68,9 @@ from .storage import Vault, VaultError
 from .voice import Voice
 
 OK, WARN, BAD = "  ok  ", " warn ", " FAIL "
+
+# How long an unattended run leaves a recording that failed before trying again.
+RETRY_WAIT = 3600.0
 
 
 def _confirm(prompt: str, expected: str) -> bool:
@@ -278,7 +281,12 @@ def cmd_run(args) -> int:
     cfg = _load(args)
     pipe = Pipeline(cfg)
     try:
-        stats = pipe.run(force=args.force, limit=args.limit)
+        # With nobody at a terminal this is a schedule, and the README used to
+        # recommend one every fifteen minutes. A recording that cannot succeed
+        # would be transcribed again on every one of them.
+        scheduled = not (sys.stdin and sys.stdin.isatty())
+        stats = pipe.run(force=args.force, limit=args.limit,
+                         retry_wait=RETRY_WAIT if scheduled else 0.0)
         print("\n" + stats.summary())
         if stats.quarantined:
             print(f"\n{stats.quarantined} recording(s) quarantined. See "
@@ -286,6 +294,9 @@ def cmd_run(args) -> int:
             print("Triage them together with `python run.py quarantine` "
                   "(then --release-all / --forget-all).")
         _print_problems(pipe.problems)
+        if pipe.waiting:
+            print(f"\n{len(pipe.waiting)} recording(s) failed within the last hour and were not "
+                  "tried again, because nobody is at a terminal. Run this in one to try now.")
         if stats.failed:
             print(f"{stats.failed} recording(s) failed. Check the log at "
                   f"{cfg.path('logs') / 'bridge.log'}")
@@ -356,6 +367,9 @@ def cmd_reanalyse(args) -> int:
         stats = pipe.reanalyse(ids)
         print(f"\nre-analysed {stats.processed} of {len(ids)} recording(s), "
               f"cost=${stats.cost_usd:.4f}")
+        if stats.quarantined:
+            print(f"{stats.quarantined} recording(s) are now held instead. "
+                  "See `python run.py quarantine`.")
         _print_problems(pipe.problems)
         return 2 if stats.failed or stats.analysis_failed else 0
     finally:
@@ -782,6 +796,10 @@ def cmd_verify(args) -> int:
 
 def cmd_forget(args) -> int:
     """Delete one recording and everything belonging to it."""
+    if not is_recording_id(args.recording_id):
+        print(f"'{args.recording_id}' is not a recording id. They look like rec_0123456789abcdef; "
+              "`run.py status` and `run.py search` list them. Nothing was deleted.")
+        return 1
     cfg = _load(args)
     db = Database(cfg.path("database"))
     try:
@@ -1001,9 +1019,9 @@ def cmd_watch(args) -> int:
         try:
             # Hourly, not every pass: a file that can never be processed would
             # otherwise be transcribed, and paid for, once a minute for ever.
-            stats = pipe.run(retry_wait=3600)
+            stats = pipe.run(retry_wait=RETRY_WAIT)
             runs += 1
-            if stats.processed or stats.quarantined or stats.failed:
+            if stats.processed or stats.quarantined or stats.failed or stats.busy:
                 print(f"[{datetime.now(timezone.utc):%H:%M:%S}] {stats.summary()}")
                 _print_problems(pipe.problems)
             if args.once or (args.max_runs and runs >= args.max_runs):
@@ -1366,8 +1384,11 @@ def _quarantine_entries(cfg, db) -> list[dict]:
 
         held = db.audit_log(recording_id=rid, action="quarantine", limit=1)
         when = (held[0]["at"] if held else payload.get("ingested_at") or "")[:16].replace("T", " ")
+        due = [a["expires_at"] for a in db.artifacts_for(rid)
+               if a["kind"] in ("audio", "source") and a["expires_at"]]
         entries.append({
             "id": rid,
+            "due": min(due)[:10] if due and media else "",
             "source": payload.get("source_name")
                       or next((p.name for p in media), "(unknown source)"),
             "when": when or "(unknown time)",
@@ -1389,6 +1410,8 @@ def _print_entry(entry: dict) -> None:
         note = "  (the original is no longer stored; releasable never, forgettable always)"
     print(f"  {entry['id']}  {entry['when']}  {entry['source']}{note}")
     print(f"      {entry['reason']}")
+    if entry["due"]:
+        print(f"      Due for deletion on {entry['due']} if nobody decides before then.")
     if entry["blocked"]:
         print(f"      Not releasable yet: {entry['blocked']}")
 

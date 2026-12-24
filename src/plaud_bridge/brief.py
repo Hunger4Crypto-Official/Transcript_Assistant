@@ -458,7 +458,7 @@ def _validate_receipts(raw: Any, haystacks: dict[str, str]) -> tuple[list[dict[s
             bad_quotes += 1
             log.warning(
                 "brief: dropped a receipt for %s whose quote was not in the "
-                "material sent for it: %.60s", rec_id, quote,
+                "material sent for it", rec_id,
             )
             continue
         kept.append({"recording_id": rec_id, "quote": quote})

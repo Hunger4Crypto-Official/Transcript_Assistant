@@ -35,9 +35,11 @@ from .correct import apply_corrections
 from .db import Database
 from .diarize import diarize
 from .episodes import restore_episodes, segment_episodes, transcript_for
+from .locking import run_lock, scratch_name
 from .logging_setup import get
 from .memory import MemoryStore, carry_forward_brief
 from .models import (
+    ConsentStatus,
     ProfileAnalysis,
     Recording,
     RouteMatch,
@@ -57,6 +59,12 @@ class PipelineError(RuntimeError):
     pass
 
 
+def _due_note(until: datetime | None) -> str:
+    """The line in WHY.md that says when a held original goes."""
+    return (f"\nThe original is due for deletion on {until:%Y-%m-%d} if nobody decides "
+            "before then. `python run.py retention` lists what is due.\n") if until else ""
+
+
 @dataclass
 class _Prior:
     """What an earlier run stored for the recording now being run again."""
@@ -70,6 +78,10 @@ class Pipeline:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.unsettled: list[Path] = []
+        self.unsupported: list[Path] = []
+        self.oversize: list[tuple[Path, float]] = []
+        # Failed recently, and not due another try yet. See retry_wait in _run.
+        self.waiting: list[Path] = []
         # One sentence per recording that did not come out the way it should
         # have, for whoever started the run. The log has the details.
         self.problems: list[str] = []
@@ -175,6 +187,8 @@ class Pipeline:
                 # The same held recording, dropped in again. A readable copy does
                 # not get to sit in the inbox because it arrived twice.
                 self._hold_original(self._indexed(existing["id"]), path)
+            elif existing["stage"] != Stage.COMPLETE.value:
+                self.waiting.append(path)
             return Recording(id=existing["id"], source_name=path.name,
                              content_hash=content_hash, stage=Stage(existing["stage"]))
 
@@ -202,7 +216,7 @@ class Pipeline:
         self.db.audit("ingest", f"{path.name} ({stat.st_size} bytes)", rec.id)
         log.info("processing %s (%s, %.1fMB)", path.name, kind, stat.st_size / 1_048_576)
 
-        work_dir = self.cfg.path("work") / rec.id
+        work_dir = self.cfg.path("work") / scratch_name(rec.id)
         stored = False
         try:
             if kind == "audio":
@@ -290,8 +304,12 @@ class Pipeline:
                 self._discard_attempt(rec)
                 # A released recording that fails is an ordinary failure, to be
                 # tried again. One still held stays held.
-                if prior and (prior.stage == Stage.COMPLETE.value
-                              or (prior.stage == Stage.QUARANTINED.value and not released)):
+                # Read again rather than remembered: something else may have
+                # finished it since this attempt began.
+                stages = {prior.stage if prior else "",
+                          (self.db.by_hash(rec.content_hash) or {}).get("stage", "")}
+                if Stage.COMPLETE.value in stages or (
+                        Stage.QUARANTINED.value in stages and not released):
                     self._keep_prior(rec)
                 else:
                     self.db.upsert(rec)
@@ -590,7 +608,7 @@ class Pipeline:
         Only files inside our own data directories are touched, and neither
         anything this run stored nor the file being processed is removed.
         """
-        from .archive import is_owned, owned_roots
+        from .archive import Archive, is_owned, owned_roots
 
         roots = owned_roots(self.cfg)
         keep = {Path(p).resolve() for p in rec.artifact_paths.values()}
@@ -614,9 +632,24 @@ class Pipeline:
 
         qdir = self.cfg.path("quarantine") / rec.id
         if rec.stage == Stage.QUARANTINED:
-            # Held now, so what it taught when it was not must stop reaching
-            # prompts. The ledger is derived; a release puts it back.
-            self.memory.forget_recording(rec.id)
+            # Held now, so everything made out of it when it was not has to go:
+            # drafts, saved answers, follow-up statuses, and what it taught. A
+            # release and another run make them again.
+            archive = Archive(self.cfg, self.db, self.vault)
+            failures = [archive.locked_out()] if archive.locked_out() else []
+            for path in archive.derived_files(rec.id) if not failures else []:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError as exc:
+                    failures.append(f"{path}: {exc}")
+            failures += archive.forget_derived(rec.id)
+            self.problems += [
+                f"{rec.source_name} is held now, but something made from it earlier could not "
+                f"be removed: {why}" for why in failures
+            ]
+            # An unencrypted recording kept its words in the index as well.
+            self.db.flush()
         elif qdir.is_dir():
             shutil.rmtree(qdir, ignore_errors=True)
 
@@ -768,8 +801,7 @@ class Pipeline:
             "2. If it was, release it: `python run.py release " + rec.id + "`\n"
             "3. If it was not, delete it: `python run.py forget " + rec.id + "`. That is "
             "the correct outcome, not an inconvenience.\n"
-            + (f"\nThe original is due for deletion on {until:%Y-%m-%d} if nobody decides "
-               "before then. `python run.py retention` lists what is due.\n" if until else ""),
+            + _due_note(until),
             encoding="utf-8",
         )
         log.warning("quarantined %s -> %s", rec.source_name, qdir)
@@ -811,7 +843,9 @@ class Pipeline:
         name = Path(rec.source_name or path.name).name
         qdir = self.cfg.path("quarantine") / rec.id
         try:
-            if rec.is_encrypted:
+            if path.suffix == ".enc" and path.is_relative_to(self.vault.root):
+                dest = path         # already in the vault, under this same id
+            elif rec.is_encrypted:
                 day = (rec.recorded_at or rec.ingested_at).strftime("%Y/%m/%d")
                 dest = self.vault.write_stream(
                     f"{day}/{rec.id}.source{Path(name).suffix.lower()}", path, rec.id
@@ -854,7 +888,14 @@ class Pipeline:
                 continue
             if row["encrypted"] and not self.vault.ready()[0]:
                 continue
-            self._hold_original(self._indexed(row["id"]), old)
+            held = self._indexed(row["id"])
+            why = old.parent / "WHY.md"
+            until = self.retention.held_until(self._governing(held))
+            if self._hold_original(held, old) and until and why.is_file():
+                # It never had a date before, and its own page is where
+                # COMPLIANCE.md says to look for one.
+                with why.open("a", encoding="utf-8") as fh:
+                    fh.write(_due_note(until))
 
     def _archive(self, rec: Recording, path: Path) -> None:
         """
@@ -933,6 +974,21 @@ class Pipeline:
     # =====================================================================
     def run(self, force: bool = False, limit: int | None = None,
             only: Path | None = None, retry_wait: float = 0.0) -> RunStats:
+        """Process the inbox, unless another process already is. See _run."""
+        with run_lock(self.cfg.path("work")) as alone:
+            if not alone:
+                return self._busy()
+            return self._run(force, limit, only, retry_wait)
+
+    def _busy(self) -> RunStats:
+        log.info("another run is in progress; leaving this one to it")
+        self.problems.append(
+            "Another run is already in progress, so this one did nothing. Try again when "
+            "it has finished.")
+        return RunStats(busy=True)
+
+    def _run(self, force: bool, limit: int | None, only: Path | None,
+             retry_wait: float) -> RunStats:
         """
         Process the inbox.
 
@@ -974,6 +1030,11 @@ class Pipeline:
         return stats
 
     def reanalyse(self, recording_ids: list[str] | None = None) -> RunStats:
+        """Redo analyses, unless another process is working. See _reanalyse."""
+        with run_lock(self.cfg.path("work")) as alone:
+            return self._reanalyse(recording_ids) if alone else self._busy()
+
+    def _reanalyse(self, recording_ids: list[str] | None) -> RunStats:
         """
         Run the analysis again from the stored transcript.
 
@@ -1031,7 +1092,19 @@ class Pipeline:
         # was missed then.
         self._gate(rec)
         if not rec.compliance.allow:
-            give_up("the consent gate would hold it today. " + rec.compliance.reasons[-1])
+            original = next((Path(p) for p in (rec.artifact_paths.get("audio"),
+                                               rec.artifact_paths.get("source"))
+                             if p and Path(p).is_file()), None)
+            if rec.compliance.consent is ConsentStatus.REFUSED and original:
+                self._hold_finished(rec, original, prior)
+                stats.quarantined += 1
+                return
+            # Without the original there would be nothing left to listen to, and
+            # a missing yes or a switched-off flag is not somebody objecting. So
+            # it stays, and the person is told that it does.
+            give_up("the consent gate would hold it today. " + rec.compliance.reasons[-1]
+                    + " It is still stored, searchable, and in memory. To delete it: "
+                    f"run.py forget {rec.id}")
             return
 
         wanted = {a.profile_id for a in before if a.error} or set(rec.profile_ids)
@@ -1071,6 +1144,24 @@ class Pipeline:
             stats.cost_usd += spent
             if spent and not stored:
                 self.db.record_spend("reanalyse", spent)
+
+    def _hold_finished(self, rec: Recording, original: Path, prior: _Prior) -> None:
+        """
+        Hold a finished recording that turns out to contain an objection.
+
+        It ends up exactly as if it had been held the first time: the original
+        kept, encrypted, with a date on it, and nothing made from it. If the
+        objection was misread, `release` and the next run make the rest again.
+        """
+        rec.analyses, rec.artifact_paths = [], {}
+        self._quarantine(rec, original)
+        self._retire(rec, prior)
+        self.problems.append(
+            f"{rec.source_name} is now held: a party objected to being recorded, which an "
+            "earlier version of this check had missed. Its transcript, analysis, and everything "
+            f"made from them are deleted; the original is kept until you decide. Listen to it, "
+            f"then run.py forget {rec.id}, or run.py release {rec.id} if it was misread."
+        )
 
     def close(self) -> None:
         self.db.close()

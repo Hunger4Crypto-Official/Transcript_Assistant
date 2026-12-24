@@ -198,6 +198,7 @@ class Database:
                 )
             elif int(row["value"]) < SCHEMA_VERSION:
                 self._repoint(cur, [self.path.parent])
+                self._unquote_errors(cur)
                 cur.execute("UPDATE meta SET value=? WHERE key='schema_version'",
                             (str(SCHEMA_VERSION),))
                 # Anything deleted before secure_delete was on is still in the
@@ -208,6 +209,36 @@ class Database:
         if due:
             self._compact()
 
+    @staticmethod
+    def _unquote_errors(cur: sqlite3.Cursor) -> None:
+        """
+        Take what a model said out of the error messages earlier versions kept.
+
+        A model that answered in prose had the start of its answer quoted in the
+        error, which was then stored here in the clear for recordings whose own
+        words are in the vault.
+        """
+        def clean(text: str) -> str:
+            return re.sub(r" ?First 400 chars: [^\n]*", "", text)
+
+        like = "%First 400 chars: %"
+        cur.execute("SELECT id, payload_json FROM recordings WHERE payload_json LIKE ?", (like,))
+        for row in cur.fetchall():
+            try:
+                payload = json.loads(row["payload_json"])
+            except ValueError:
+                continue
+            payload["errors"] = [clean(str(e)) for e in payload.get("errors") or []]
+            for analysis in payload.get("analyses") or []:
+                analysis["error"] = clean(str(analysis.get("error") or ""))
+            cur.execute("UPDATE recordings SET payload_json=? WHERE id=?",
+                        (json.dumps(payload, ensure_ascii=False), row["id"]))
+        for table, column in (("analyses", "error"), ("audit", "detail")):
+            cur.execute(f"SELECT rowid AS at, {column} FROM {table} WHERE {column} LIKE ?", (like,))
+            for row in cur.fetchall():
+                cur.execute(f"UPDATE {table} SET {column}=? WHERE rowid=?",
+                            (clean(row[column]), row["at"]))
+
     def _compact(self) -> None:
         """Rewrite the file without its free pages. Tried again next time if it cannot."""
         try:
@@ -215,11 +246,11 @@ class Database:
             self._conn.execute("VACUUM")
             with self.tx() as cur:
                 cur.execute("DELETE FROM meta WHERE key='compact_due'")
-            self._flush()
+            self.flush()
         except sqlite3.OperationalError as exc:
             log.warning("could not compact the index yet, will try again: %s", exc)
 
-    def _flush(self) -> None:
+    def flush(self) -> None:
         """Move what is in the write-ahead log into the database, and empty the log."""
         self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
@@ -464,7 +495,7 @@ class Database:
                                 "WHERE recording_id=?", (recording_id,))
             self._store_payload(recording_id, payload)
         self.drop_artifact(recording_id, kind)
-        self._flush()
+        self.flush()
 
     def swept_but_kept(self) -> list[dict[str, Any]]:
         """
@@ -683,7 +714,7 @@ class Database:
                 (recording_id, recording_id),
             )
             cur.execute("DELETE FROM recordings WHERE id=?", (recording_id,))
-        self._flush()
+        self.flush()
 
     def failed_analyses(self) -> list[str]:
         """Finished recordings with at least one profile's analysis in error."""

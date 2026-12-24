@@ -76,7 +76,7 @@ class GroqASR(ASRProvider):
                 max_retries=self.retries,
             )
         except HttpError as exc:
-            raise ASRError(f"groq transcription failed: {exc} :: {exc.body[:300]}") from exc
+            raise ASRError(f"groq transcription failed: {exc.explained}") from exc
 
         segments: list[Segment] = []
         for raw in data.get("segments") or []:

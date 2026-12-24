@@ -13,6 +13,7 @@ the LLM stubbed, nothing leaves the machine.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import socket
 import sys
@@ -476,8 +477,10 @@ def test_tampering_found_mid_stream_stops_the_body_and_never_troubles_the_server
                         lambda rid, start=None, end=None: _fake_stream(tampered()))
     errors = []
     monkeypatch.setattr(live.httpd, "handle_error", lambda req, addr: errors.append(addr))
-    status, body, _ = _req(live, "/api/media?id=x")
-    assert status == 200 and body == b"first-chunk"
+    # Cut off, not finished: a player has to be able to tell the two apart.
+    with pytest.raises(http.client.IncompleteRead) as cut:
+        _req(live, "/api/media?id=x")
+    assert cut.value.partial in (b"first-chunk", b"")
     assert errors == [], "the mid-stream vault error escaped the handler"
     status, _, _ = _req(live, "/api/status")
     assert status == 200
@@ -543,7 +546,7 @@ def test_quarantine_actions_refuse_unknown_actions_and_unknown_recordings(live):
     assert status == 400 and json.loads(body)["error"] == "no such quarantined recording"
     status, body, _ = _req(live, "/api/quarantine/act", method="POST",
                            body={"id": "rec_x", "action": "forget"})
-    assert status == 400 and json.loads(body)["error"] == "no such recording"
+    assert status == 400 and json.loads(body)["error"] == "no such held recording"
 
 
 def test_a_held_folder_with_nothing_to_release_says_so(app):
@@ -948,8 +951,10 @@ def test_the_worklist_and_the_roster_report_a_locked_vault_instead_of_guessing(a
 
 def test_forgetting_under_a_locked_vault_deletes_nothing_rather_than_half(app, monkeypatch):
     rid = _lock_after_a_marked_follow_up(app, monkeypatch)
-    result = app.quarantine_forget(rid)
-    assert result["ok"] is False and "vault is locked" in result["error"]
+    _cfg, db, archive, _vault = app._stores()
+    removed, failures = archive.forget(rid)
+    db.close()
+    assert removed == 0 and "vault is locked" in failures[0]
     assert [r["id"] for r in app.recent_recordings()] == [rid], "a locked forget half-deleted"
 
 

@@ -41,6 +41,7 @@ import yaml
 from ..archive import APP_DIGEST_TITLE, remove_app_digest
 from ..config import Config
 from ..digest import DigestBuilder, DigestOptions
+from ..http_util import open_url
 from ..logging_setup import get
 from ..storage import Vault, VaultError
 
@@ -111,7 +112,7 @@ def probe_local_llm(base_url: str, model: str,
     url = base_url.rstrip("/") + "/models"
     try:
         req = urllib.request.Request(url, method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_url(req, timeout, direct=True) as resp:
             body = resp.read()
     except urllib.error.HTTPError:
         # Something IS listening -- an HTTP error is a server talking. Treat it
@@ -544,7 +545,7 @@ class AppController:
             stats = pipe.run(only=only)
             for problem in pipe.problems:
                 say(problem)
-            if not (stats.processed or stats.quarantined or stats.failed or stats.skipped):
+            if not (stats.busy or stats.processed or stats.quarantined or stats.failed or stats.skipped):
                 say("Nothing is waiting in the inbox. Pick a recording first.")
             say(
                 f"Done: {stats.processed} processed, "
@@ -598,7 +599,8 @@ class AppController:
             for problem in pipe.problems:
                 say(problem)
             say(f"Done: {stats.processed} re-analysed, "
-                f"{stats.failed + stats.analysis_failed} still without a full analysis.")
+                f"{stats.failed + stats.analysis_failed} still without a full analysis"
+                + (f", {stats.quarantined} now held for review." if stats.quarantined else "."))
             return self._summary(stats)
         finally:
             pipe.close()
@@ -786,7 +788,7 @@ class AppController:
                 "id": e["id"], "source": e["source"], "when": e["when"],
                 "klass": e["klass"], "reason": e["reason"],
                 "released": e["released"], "has_media": bool(e["media"]),
-                "blocked": e["blocked"],
+                "blocked": e["blocked"], "due": e["due"],
             }
             for e in entries
         ]
@@ -833,12 +835,12 @@ class AppController:
 
     def quarantine_forget(self, recording_id: str) -> dict:
         """Delete one held recording permanently, through the real forget."""
+        from ..cli import _quarantine_entries
+
         cfg, db, archive, _vault = self._stores()
         try:
-            payload = db.load(recording_id)
-            qdir = cfg.path("quarantine") / recording_id
-            if payload is None and not qdir.is_dir():
-                return {"ok": False, "error": "no such recording"}
+            if recording_id not in {e["id"] for e in _quarantine_entries(cfg, db)}:
+                return {"ok": False, "error": "no such held recording"}
             removed, failures = archive.forget(recording_id)
         finally:
             db.close()

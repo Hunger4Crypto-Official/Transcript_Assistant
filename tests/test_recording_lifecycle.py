@@ -407,6 +407,7 @@ def test_a_recording_that_failed_is_tried_again_under_the_same_id(box, monkeypat
     assert failed["stage"] == "failed" and path.exists()
 
     monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", PASSPHRASE)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)    # a person, now
     assert cli(cfg, "run") == 0
     assert [(r["id"], r["stage"]) for r in rows(cfg)] == [(failed["id"], "complete")]
 

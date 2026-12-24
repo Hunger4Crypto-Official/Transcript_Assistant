@@ -30,11 +30,34 @@ USER_AGENT = "plaud-bridge"
 RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 
 
+def _stated_reason(body: str) -> str:
+    """The provider's own words for what went wrong, out of a JSON error body."""
+    try:
+        error = json.loads(body).get("error")
+    except (ValueError, AttributeError):
+        return ""
+    if isinstance(error, dict):
+        error = " ".join(str(error[k]) for k in ("type", "code", "message") if error.get(k))
+    return str(error or "")[:300]
+
+
 class HttpError(RuntimeError):
     def __init__(self, message: str, status: int | None = None, body: str = ""):
         super().__init__(message)
         self.status = status
         self.body = body[:2000]
+        self.reason = _stated_reason(body)
+
+    @property
+    def explained(self) -> str:
+        """
+        This error with the provider's own reason, and nothing else it sent back.
+
+        The body cannot be quoted whole. A provider that rejects a reply as bad
+        JSON sends the reply along with the error, and these messages end up in
+        the log, the index, and the audit trail.
+        """
+        return f"{self} :: {self.reason}" if self.reason else str(self)
 
     @property
     def retryable(self) -> bool:
@@ -47,9 +70,21 @@ def _sleep_backoff(attempt: int, base: float = 1.5, cap: float = 45.0) -> None:
     time.sleep(delay)
 
 
-def _request(req: urllib.request.Request, timeout: int) -> tuple[int, bytes]:
+# For a model on this machine or this network. The default opener obeys the
+# system's proxy settings, and on Windows and macOS those often apply to localhost
+# too: a work or VPN proxy was handed the whole transcript of a recording that
+# must not leave the machine, in readable HTTP.
+_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def open_url(req: urllib.request.Request, timeout: float, direct: bool = False):
+    """`urlopen`, or the same thing with no proxy in between."""
+    return (_direct.open if direct else urllib.request.urlopen)(req, timeout=timeout)
+
+
+def _request(req: urllib.request.Request, timeout: int, direct: bool = False) -> tuple[int, bytes]:
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_url(req, timeout, direct) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         body = b""
@@ -87,14 +122,15 @@ def get_json(url: str, headers: dict[str, str], timeout: int = 10) -> Any:
 
 
 def post_json(url: str, payload: dict[str, Any], headers: dict[str, str],
-              timeout: int = 180, max_retries: int = 4) -> dict[str, Any]:
+              timeout: int = 180, max_retries: int = 4, direct: bool = False) -> dict[str, Any]:
+    """`direct` goes around any proxy, for a provider that is not a cloud one."""
     data = json.dumps(payload).encode("utf-8")
     hdrs = {"Content-Type": "application/json", "User-Agent": USER_AGENT, **headers}
     last: HttpError | None = None
     for attempt in range(max_retries + 1):
         req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
         try:
-            _, body = _request(req, timeout)
+            _, body = _request(req, timeout, direct)
             return json.loads(body.decode("utf-8"))
         except HttpError as exc:
             last = exc

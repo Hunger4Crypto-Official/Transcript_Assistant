@@ -103,6 +103,7 @@ class OpenAICompatLLM(LLMProvider):
                 headers=headers,
                 timeout=self.timeout,
                 max_retries=self.retries,
+                direct=not self.is_cloud,
             )
         except HttpError as exc:
             # Not every server supports response_format, and not every model takes
@@ -115,11 +116,12 @@ class OpenAICompatLLM(LLMProvider):
                     data = post_json(
                         f"{self.base_url}/chat/completions", payload,
                         headers=headers, timeout=self.timeout, max_retries=1,
+                        direct=not self.is_cloud,
                     )
                 except HttpError as exc2:
-                    raise LLMError(f"{self.name} request failed: {exc2} :: {exc2.body[:300]}") from exc2
+                    raise LLMError(f"{self.name} request failed: {exc2.explained}") from exc2
             else:
-                raise LLMError(f"{self.name} request failed: {exc} :: {exc.body[:300]}") from exc
+                raise LLMError(f"{self.name} request failed: {exc.explained}") from exc
 
         choices = data.get("choices") or []
         # A reasoning model that spends its whole budget thinking answers with a

@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .archive import is_owned, owned_roots
+from .models import is_recording_id
 from .storage import Vault
 
 # Plaintext originals are read in chunks this size. Large enough that a long
@@ -110,9 +112,10 @@ def locate_original(cfg, db, recording_id: str) -> MediaInfo | None:
     a retention sweep took the audio, or the id is unknown. "The original was
     not kept" is an answer the app must be able to give, not paper over.
     """
+    payload = db.load(recording_id) if is_recording_id(recording_id) else None
+    if payload is None:
+        return None
     candidates: list[Path] = []
-
-    payload = db.load(recording_id) or {}
     paths = payload.get("artifact_paths") or {}
     # `audio` before `source`: for an audio recording they are the same file,
     # but if both somehow exist the actual audio is the one worth hearing.
@@ -128,8 +131,11 @@ def locate_original(cfg, db, recording_id: str) -> MediaInfo | None:
     if processed.is_dir():
         candidates.extend(sorted(processed.glob(f"{recording_id}_*")))
 
+    roots = owned_roots(cfg)
     for path in candidates:
-        if not path.is_file():
+        # The index is a file like any other. What it names is served only from
+        # inside our own directories, the same rule deletion follows.
+        if not path.is_file() or not is_owned(path, roots):
             continue
         encrypted = path.suffix == ".enc"
         return MediaInfo(

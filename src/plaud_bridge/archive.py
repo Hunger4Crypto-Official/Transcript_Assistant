@@ -20,7 +20,7 @@ from typing import Any
 
 from .diarize.voiceprint import STORE_RELATIVE as VOICEPRINT_STORE
 from .logging_setup import get
-from .models import Stage, format_stamp
+from .models import Stage, format_stamp, is_recording_id, names_recording
 from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
 from .storage.vault import CHECK_RELATIVE
@@ -442,6 +442,8 @@ class Archive:
     def _plan_forget(self, recording_id: str) -> tuple[list[Path], list[Path]]:
         """(targets, refused) — refused are paths outside our own directories."""
         targets: list[Path] = []
+        if not is_recording_id(recording_id):
+            return [], []
 
         payload = self.db.load(recording_id) or {}
         for value in payload.get("artifact_paths", {}).values():
@@ -542,11 +544,12 @@ class Archive:
         for path in sorted(drafts.iterdir()):
             if not path.is_file():
                 continue
-            if recording_id in path.name:
+            if names_recording(path.name, recording_id):
                 hits.append(path)
                 continue
             try:
-                if recording_id in path.read_text(encoding="utf-8", errors="ignore"):
+                if names_recording(path.read_text(encoding="utf-8", errors="ignore"),
+                                   recording_id):
                     hits.append(path)
             except OSError:
                 continue
@@ -656,6 +659,9 @@ class Archive:
         The audit entry is written BEFORE anything is removed, so a crash
         halfway through still leaves evidence that a deletion was attempted.
         """
+        if not is_recording_id(recording_id):
+            return 0, [f"'{recording_id}' is not a recording id. Nothing was deleted."]
+
         if why := self.locked_out():
             self.db.audit(
                 "forget_refused",

@@ -269,7 +269,7 @@ def test_the_page_script_is_valid_javascript(tmp_path):
 
 def test_the_page_carries_the_new_tabs(server):
     _controller, base, token = server
-    status, body, _ = _req(base, "/")
+    status, body, _ = _req(base, "/", token=token)
     assert status == 200
     for tab in (b">Brief<", b">People<", b">Insights<"):
         assert tab in body, f"the page is missing its {tab} tab"

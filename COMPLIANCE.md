@@ -115,6 +115,14 @@ client call, and without it is held with "could not classify this with
 confidence" as the first reason. Expect more of your non-client recordings in
 the Held tab until a local model is running. Those can be released normally.
 
+The same recording also **stays on this machine and is encrypted at rest** if it
+uses any word of a profile that asks for that, whatever profile it was filed
+under. A family argument that happens to say "close", "activity", and "training"
+matches Sales Trainer on words alone; it is filed there, and that no longer means
+it can be sent to a cloud model or left readable. Even with no such word in it, a
+match no model confirmed does not use the cloud, unless you named the file after a
+profile that permits it.
+
 ### What the software cannot check
 
 It tells you whether you **said the words**. It cannot tell you whether the
@@ -194,6 +202,11 @@ surface health and financial disclosures, and no BAA is in play at a standard
 developer API tier. If you obtain one and want to relax this, change it in
 `config/profiles/insurance_agent.yaml` and write down why in `GOVERNANCE.md`.
 
+Being local-only follows the words, not the first analysis. Where one of a
+recording's profiles is local-only, nothing built from it later reaches a cloud
+model: not the memory briefing for the next recording, a brief, a draft, or an
+answer. Local requests also go around any proxy the computer is set to use.
+
 When compliance requires local processing, cloud providers are **removed from
 the provider chain**, not deprioritised. If nothing local is available the run
 fails loudly. It does not fall back. A tool that quietly degrades its own
@@ -241,7 +254,9 @@ it — retention only sweeps what it has indexed.
 kept for `retention.held_days` (30 by default) or the profile's raw audio window,
 whichever is shorter, counted from the day it was held. On the ordinary clock an
 old backlog would be due for deletion before you had listened to any of it. The
-`WHY.md` beside it carries the date.
+`WHY.md` beside it carries the date, and so do `run.py quarantine` and the app's
+Held tab. Recordings an earlier version was already holding start their 30 days on
+the first run after the upgrade.
 
 The Husband profile is deliberately short. A multi-year indexed archive of your
 marriage is an asset with no upside and real downside. If you disagree, change

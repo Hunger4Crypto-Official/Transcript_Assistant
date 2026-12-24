@@ -822,7 +822,7 @@ def _validate_citations(raw: Any, used: list[Excerpt]) -> tuple[list[Citation], 
             dropped.append(f"{rec_id} (quote not in the excerpts)")
             log.warning(
                 "ask: dropped a citation for %s whose quote was in none of the "
-                "excerpts sent for it: %.60s", rec_id, quote,
+                "excerpts sent for it", rec_id,
             )
             continue
 

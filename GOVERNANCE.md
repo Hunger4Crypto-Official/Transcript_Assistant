@@ -99,7 +99,8 @@ policy every profile shares.
 - **Routing** runs local-only unless *every* routable profile permits a cloud
   LLM. In the shipped config only Sales Trainer does, so routing is local.
 - **ASR** is local unless the filename positively names a profile that permits
-  cloud ASR *and* no locked profile is implicated. Cloud is opt-in per file.
+  cloud ASR *and* no locked profile is implicated. Cloud is opt-in per file. See
+  ADR-034 for what counts as naming.
 
 **Trade-off.** Business calls get transcribed and routed locally unless you name
 the file for it. Slower, free, harmless. The reverse error is not harmless.
@@ -707,6 +708,44 @@ both go through those two, so a store that is in neither is a leak.
 
 ---
 
+## ADR-034: A recording keeps its strictest profile wherever its words go
+
+**Decision.** Five rules, all of them about what happens after the gate.
+
+1. *Every use of a stored recording looks at all of its profiles.* `policy.py` holds
+   the two questions, `stays_local` and `is_personal`, and memory, follow-ups,
+   drafts, briefs, digests, people, insights, search, and answers ask them there.
+   A private recording is not filed into the memory of a profile whose prompts may
+   use the cloud, and is taken out of one where an earlier version put it.
+2. *A match no model made never permits the cloud.* Routing without a local model is
+   keyword matching. Any keyword of a profile that forbids the cloud keeps the
+   recording local, and any keyword of one that encrypts encrypts it
+   (`Recording.routing_doubts`). With no such word it is still local, unless the
+   person named the file after a profile that permits the cloud.
+3. *An id is checked before it finds or deletes anything* (`models.is_recording_id`),
+   and nothing outside the data folders is played, the rule ADR-020 has for deleting.
+4. *An error message holds none of what was said.* Not what a model answered, not a
+   quote it invented, not the body a provider sent back.
+5. *One run at a time.* An operating system lock covers `run` and `reanalyse`; a
+   second process says so and stops.
+
+**Why.** The gate was right about the recording and nothing else asked it. A talk
+that was Husband and Sales Trainer had two analyses, and the second one was treated
+as coaching material by everything downstream: it went into the briefing for the
+next coaching session, which may use the cloud. Rule 2 is the same mistake one step
+earlier, in the app's default setup.
+
+**Trade-off.** A doubt does not govern. If it did, a coaching session that says
+"budget" would get Husband's fourteen days of audio. And with a cloud key alone,
+fewer coaching sessions are analysed until you name the file or run a local model.
+They are stored and searchable meanwhile, and the reason is in the record.
+
+**What naming a profile on the command line means.** `--profile insurance_agent`
+still shows that profile's own entries from a mixed recording, because you asked for
+them by name and are the only reader. A draft, which is meant to leave, does not.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,
@@ -780,6 +819,8 @@ both go through those two, so a store that is in neither is a leak.
 - [ ] If you added a stage that talks to a model, read
       `rec.compliance.force_local_processing`. Do not recompute locality from a
       profile you happen to be holding.
+- [ ] If you added something that reads stored recordings, decide locality and the
+      personal filter with `policy.py`, from the whole record.
 - [ ] If you relaxed a compliance control, write a new ADR here explaining why.
       Future you will want the reasoning, not just the diff.
 

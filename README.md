@@ -253,14 +253,22 @@ almost nothing goes out:
   any text to classify, and a filename like `REC0042.wav` says nothing about
   what is on the recording. So cloud ASR is opt-in per file: name the file after
   a profile that allows it (`sales_trainer-roleplay.mp3`) and it goes to Groq.
-  Everything else is transcribed locally. This is the expensive default on
-  purpose — a slow local transcription is recoverable, an upload is not.
+  Everything else is transcribed locally. It has to be the profile's own name:
+  its keywords are ordinary words, and "next time" is as likely in the name of a
+  family recording. This is the expensive default on purpose — a slow local
+  transcription is recoverable, an upload is not.
 - **Routing is local.** The routing call sees the whole transcript before
   anything is known about it, so it stays local unless every profile permits
   cloud. Change that by permitting cloud on your profiles, not by editing code.
 - **Analysis follows the governing profile**, not the profile being analysed. A
   recording that is Husband and Sales Trainer at once is analysed locally for
-  both, because Husband governs the whole file.
+  both, because Husband governs the whole file. The same goes for everything made
+  from it later: a memory briefing, a draft, a brief, an answer.
+- **A recording no model could classify stays local.** Without a local model,
+  routing runs on keywords, and four everyday words are enough for Sales Trainer.
+  So a match on words alone never uses the cloud. With only a cloud key, naming
+  the file after the profile (`sales_trainer-july.mp3`) is what sends its analysis
+  there; everything else is stored and searchable, and waits for a local model.
 
 The practical consequence: without a local LLM configured, the family profiles
 fail rather than falling back. `run.py doctor` tells you this before you find
@@ -582,6 +590,26 @@ control. Restoring needs the same passphrase; there is no backup of the backup's
 key, on purpose. Put the passphrase in your password manager and put `backup` in
 your scheduler next to `run`.
 
+## Upgrading an existing archive
+
+Make a copy first. Opening the index with a newer version can convert it, and an
+older version will then refuse to read it, so the copy is the only way back:
+
+1. Stop everything that uses it: `watch`, the scheduled job, and the app.
+2. Copy the whole `data` folder and the whole `config` folder somewhere safe,
+   **before** you pull. A `backup` made by the old version is not enough: before
+   this release it left out memory and `data/inbox/_processed`. One made by the
+   new version is not a way back either, because making it converts the index.
+3. Pull, `pip install -r requirements.txt`, and run `python run.py doctor`.
+4. If you have a cron line that says `plaud-bridge run`, change it to
+   `plaud-bridge watch --once`.
+
+Going back means the old code with that copy of both folders. Anything you
+processed after the upgrade is not in it. Delete the copy once you are settled:
+`forget` and the retention sweep cannot reach it. Old log files in `data/logs`
+can hold words from recordings, which this release no longer writes there, so
+delete those too.
+
 ## When the gate holds a batch of recordings
 
 Processing an old backlog means recordings from before you announced every
@@ -648,7 +676,9 @@ python run.py watch --interval 300     # poll the inbox until you stop it
 Or hand it to your scheduler. Content-hash dedupe means a file already processed
 is skipped, so running it too often costs nothing. Use `watch --once` rather than
 `run` here: it leaves a recording that failed alone for an hour before trying it
-again, where `run` tries every time you ask:
+again, where `run` in a terminal tries every time you ask. (A `run` that nobody is
+at a terminal for waits the hour too, so an older crontab does no harm.) Only one
+run works at a time; a second one says so and leaves the archive alone.
 
 ```cron
 */15 * * * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge watch --once
