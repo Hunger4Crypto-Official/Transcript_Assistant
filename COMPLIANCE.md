@@ -242,7 +242,13 @@ liability; transcripts are the asset. Ten years of transcripts costs you
 megabytes. Ten years of audio costs you a discovery request.
 
 Retention runs from when the conversation happened, not from when you processed
-it. Importing a three-year-old backlog does not reset the clock on any of it.
+it. Importing a three-year-old backlog does not reset the clock on any of it. The
+date is the one in the file's name if it has one, otherwise what the recorder wrote
+inside the file, otherwise the file's own date, which the app keeps when you pick a
+file. None may be later than the file itself. If all three are wrong, correct it
+in the app's Library: the expiry of everything stored for it moves with it.
+Recordings added through the app before this was fixed are dated the day you added
+them, and are worth checking.
 
 The original is swept on the `Raw audio` row above, whether it was audio or an
 imported transcript. For profiles that encrypt at rest it lives in the vault;

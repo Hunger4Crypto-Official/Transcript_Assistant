@@ -263,10 +263,16 @@ class Archive:
                 return payload
             return None
         try:
-            return json.loads(self.vault.read_text(Path(path), row["id"]))
+            record = json.loads(self.vault.read_text(Path(path), row["id"]))
         except (VaultError, ValueError, OSError) as exc:
             log.warning("archive: could not open %s (%s)", row["id"], exc)
             return None
+        # The vault copy is as it was written. A date corrected since is in the
+        # index, and is the right one.
+        for key in ("recorded_at", "date_source"):
+            if key in payload:
+                record[key] = payload[key]
+        return record
 
     def segments(self, row: dict[str, Any]) -> list[dict[str, Any]] | None:
         record = self.full_record(row)

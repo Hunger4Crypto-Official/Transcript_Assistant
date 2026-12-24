@@ -301,6 +301,8 @@ class Recording:
     size_bytes: int = 0
     kind: str = "audio"  # audio | text
     recorded_at: datetime | None = None
+    # What recorded_at was read from. See dates.py.
+    date_source: str = ""
     ingested_at: datetime = field(default_factory=utc_now)
     stage: Stage = Stage.INGESTED
     duration_seconds: float = 0.0
@@ -361,6 +363,7 @@ class Recording:
             size_bytes=int(d.get("size_bytes", 0)),
             kind=str(d.get("kind", "audio")),
             recorded_at=when("recorded_at"),
+            date_source=str(d.get("date_source") or ""),
             ingested_at=when("ingested_at") or utc_now(),
             stage=Stage(d.get("stage", Stage.INGESTED.value)),
             duration_seconds=float(d.get("duration_seconds", 0.0)),
@@ -454,6 +457,7 @@ class Recording:
             "size_bytes": self.size_bytes,
             "kind": self.kind,
             "recorded_at": self.recorded_at.isoformat() if self.recorded_at else None,
+            "date_source": self.date_source,
             "ingested_at": self.ingested_at.isoformat(),
             "stage": self.stage.value,
             "duration_seconds": self.duration_seconds,

@@ -18,6 +18,7 @@ import math
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..logging_setup import get
@@ -79,6 +80,23 @@ def probe_duration(path: Path, ffprobe: str = "ffprobe") -> float:
             "finite number of seconds. The file is corrupt or not really audio."
         )
     return seconds
+
+
+def probe_created(path: Path, ffprobe: str = "ffprobe") -> datetime | None:
+    """
+    When the recorder says it made this file, or None.
+
+    Never raises: a file with no such tag is ordinary, and this is asked before
+    anything has established that the file is even audio.
+    """
+    try:
+        proc = _run([ffprobe, "-v", "error", "-show_entries", "format_tags=creation_time",
+                     "-of", "json", str(path)], timeout=120)
+        value = json.loads(proc.stdout)["format"]["tags"]["creation_time"]
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (AudioError, KeyError, TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
 class AudioPreparer:

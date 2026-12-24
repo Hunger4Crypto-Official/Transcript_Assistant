@@ -134,6 +134,22 @@ def _files_under(root: Path) -> list[Path]:
     return [p for p in sorted(root.rglob("*")) if p.is_file()]
 
 
+def _has_recordings(db_path: Path) -> bool:
+    """
+    Whether there is anything in the index to lose.
+
+    The app creates an empty one the first time it opens, which on a new
+    computer is before anybody could have restored into it.
+    """
+    if not db_path.exists():
+        return False
+    db = Database(db_path)
+    try:
+        return db.count_recordings() > 0
+    finally:
+        db.close()
+
+
 def _require_ready(vault: Vault, doing: str) -> None:
     ok, why = vault.ready()
     if not ok:
@@ -354,7 +370,7 @@ def restore_backup(cfg, config_dir: Path, source: Path, force: bool = False) -> 
         for name in pieces:
             if name in _DIR_PIECES and _files_under(_piece_root(cfg, name)):
                 occupied.append(f"{name} -> {_piece_root(cfg, name)}")
-            elif name == "index" and db_dest.exists():
+            elif name == "index" and _has_recordings(db_dest):
                 occupied.append(f"index -> {db_dest}")
             elif name == "state":
                 for staged in _files_under(unpacked / "state"):

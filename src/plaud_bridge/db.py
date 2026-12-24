@@ -411,6 +411,7 @@ class Database:
                 ON CONFLICT(id) DO UPDATE SET
                     stage=excluded.stage,
                     duration_seconds=excluded.duration_seconds,
+                    recorded_at=excluded.recorded_at,
                     governing_profile=excluded.governing_profile,
                     sensitivity=excluded.sensitivity,
                     consent_status=excluded.consent_status,
@@ -467,6 +468,17 @@ class Database:
             return
         payload["artifact_paths"] = paths
         self._store_payload(recording_id, payload)
+
+    def set_recorded_at(self, recording_id: str, when: datetime, source: str) -> None:
+        """Change when a recording was made, and say where that came from."""
+        payload = self.load(recording_id)
+        if payload is None:
+            return
+        payload.update(recorded_at=when.isoformat(), date_source=source)
+        self._store_payload(recording_id, payload)
+        with self.tx() as cur:
+            cur.execute("UPDATE recordings SET recorded_at=? WHERE id=?",
+                        (when.isoformat(), recording_id))
 
     def _store_payload(self, recording_id: str, payload: dict[str, Any]) -> None:
         body = json.dumps(self._with_paths(payload, self._stored), ensure_ascii=False)
@@ -564,15 +576,11 @@ class Database:
             row = cur.fetchone()
             return self._with_paths(json.loads(row["payload_json"]), self._located) if row else None
 
-    def query(self, profile_id: str | None = None, since_days: int | None = None,
-              until: datetime | None = None, stage: str | None = None,
-              search: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
-        sql = [
-            "SELECT DISTINCT r.id, r.source_name, r.recorded_at, r.ingested_at,",
-            "       r.duration_seconds, r.stage, r.governing_profile, r.sensitivity,",
-            "       r.consent_status, r.encrypted, r.total_cost_usd, r.payload_json",
-            "FROM recordings r",
-        ]
+    @staticmethod
+    def _matching(profile_id: str | None, since_days: int | None, until: datetime | None,
+                  stage: str | None, search: str | None) -> tuple[list[str], list[Any]]:
+        """The FROM and WHERE that `query` and `count_recordings` share."""
+        sql = ["FROM recordings r"]
         params: list[Any] = []
         if profile_id:
             sql.append("JOIN routes rt ON rt.recording_id = r.id")
@@ -598,8 +606,22 @@ class Database:
             escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             sql.append("AND r.source_name LIKE ? ESCAPE '\\'")
             params.append(f"%{escaped}%")
-        sql.append("ORDER BY COALESCE(r.recorded_at, r.ingested_at) DESC LIMIT ?")
-        params.append(limit)
+        return sql, params
+
+    def query(self, profile_id: str | None = None, since_days: int | None = None,
+              until: datetime | None = None, stage: str | None = None,
+              search: str | None = None, limit: int = 200,
+              offset: int = 0) -> list[dict[str, Any]]:
+        matching, params = self._matching(profile_id, since_days, until, stage, search)
+        sql = [
+            "SELECT DISTINCT r.id, r.source_name, r.recorded_at, r.ingested_at,",
+            "       r.duration_seconds, r.stage, r.governing_profile, r.sensitivity,",
+            "       r.consent_status, r.encrypted, r.total_cost_usd, r.payload_json",
+            *matching,
+            # The id settles ties, or a page boundary could show one twice.
+            "ORDER BY COALESCE(r.recorded_at, r.ingested_at) DESC, r.id LIMIT ? OFFSET ?",
+        ]
+        params += [limit, offset]
 
         with self.tx() as cur:
             cur.execute(" ".join(sql), params)
@@ -612,6 +634,16 @@ class Database:
             row["payload_json"] = json.dumps(self._with_paths(payload, self._located),
                                              ensure_ascii=False)
         return rows
+
+    def row(self, recording_id: str) -> dict[str, Any] | None:
+        """One recording, in the shape `query` returns."""
+        payload = self.load(recording_id)
+        if payload is None:
+            return None
+        with self.tx() as cur:
+            cur.execute("SELECT * FROM recordings WHERE id=?", (recording_id,))
+            return {**dict(cur.fetchone()), "payload_json": json.dumps(payload,
+                                                                       ensure_ascii=False)}
 
     def audit_log(self, recording_id: str | None = None, action: str | None = None,
                   actor: str | None = None, since_days: int | None = None,
@@ -653,23 +685,12 @@ class Database:
     def _artifacts(self, cur: sqlite3.Cursor) -> list[dict[str, Any]]:
         return [{**dict(r), "path": self._located(r["path"])} for r in cur.fetchall()]
 
-    def count_recordings(self, profile_id: str | None = None,
-                         since_days: int | None = None) -> int:
+    def count_recordings(self, profile_id: str | None = None, since_days: int | None = None,
+                         stage: str | None = None, search: str | None = None) -> int:
         """How many rows a query would match, before any limit is applied."""
-        sql = ["SELECT COUNT(DISTINCT r.id) c FROM recordings r"]
-        params: list[Any] = []
-        if profile_id:
-            sql.append("JOIN routes rt ON rt.recording_id = r.id")
-        sql.append("WHERE 1=1")
-        if profile_id:
-            sql.append("AND rt.profile_id = ?")
-            params.append(profile_id)
-        if since_days is not None:
-            cutoff = (datetime.now(timezone.utc) - timedelta(days=since_days)).isoformat()
-            sql.append("AND COALESCE(r.recorded_at, r.ingested_at) >= ?")
-            params.append(cutoff)
+        matching, params = self._matching(profile_id, since_days, None, stage, search)
         with self.tx() as cur:
-            cur.execute(" ".join(sql), params)
+            cur.execute(" ".join(["SELECT COUNT(DISTINCT r.id) c", *matching]), params)
             return int(cur.fetchone()["c"])
 
     def count_audit_before(self, cutoff: datetime) -> int:

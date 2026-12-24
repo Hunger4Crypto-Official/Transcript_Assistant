@@ -23,26 +23,36 @@ the encrypted vault -- and those must have exactly one implementation.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import re
 import shutil
 import sys
+import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 
 import yaml
 
+from .. import hardware
 from ..archive import APP_DIGEST_TITLE, remove_app_digest
 from ..config import Config
+from ..dates import FROM_PERSON, parse_given
 from ..digest import DigestBuilder, DigestOptions
 from ..http_util import open_url
+from ..locking import run_lock
 from ..logging_setup import get
+from ..memory import MemoryStore
+from ..policy import is_personal, profile_ids
 from ..storage import Vault, VaultError
 
 log: logging.Logger = get("desktop")
@@ -109,17 +119,11 @@ def probe_local_llm(base_url: str, model: str,
     waiting on, and a dead route must come back as a red line in a couple of
     seconds, never as a hung UI.
     """
-    url = base_url.rstrip("/") + "/models"
-    try:
-        req = urllib.request.Request(url, method="GET")
-        with open_url(req, timeout, direct=True) as resp:
-            body = resp.read()
-    except urllib.error.HTTPError:
-        # Something IS listening -- an HTTP error is a server talking. Treat it
-        # as "up, model unconfirmed": the pull command is still the likely fix,
-        # and "install Ollama" would be flatly wrong advice here.
-        body = b""
-    except (TimeoutError, OSError):
+    # An HTTP error is a server talking, so it counts as "up, model unconfirmed":
+    # the pull command is still the likely fix, and "install Ollama" would be
+    # flatly wrong advice.
+    listed = _listed_models(base_url, timeout)
+    if listed is None:
         # Connection refused, no route, or nothing answered in time: for the
         # person's purposes the server does not exist.
         return (
@@ -127,13 +131,6 @@ def probe_local_llm(base_url: str, model: str,
             "Ollama is not installed or not running -- install from ollama.com, "
             f"then run: ollama pull {model}",
         )
-
-    try:
-        payload = json.loads(body.decode("utf-8"))
-        entries = payload.get("data", []) if isinstance(payload, dict) else []
-        listed = [str(e.get("id", "")) for e in entries if isinstance(e, dict)]
-    except ValueError:
-        listed = []
 
     if any(_same_model(model, name) for name in listed):
         return LocalLLMStatus.READY, f"ready: local model '{model}' is loaded"
@@ -187,6 +184,58 @@ _CURRENT_GROQ = {
     "usd_per_million_input_tokens": "0.33",
     "usd_per_million_output_tokens": "0.71",
 }
+
+
+def _replace_text(path: Path, text: str) -> None:
+    """Write a file so that it is always whole, old or new."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _sized(model: str, advice: str) -> str:
+    """The advice to fetch a model, or to pick another when this computer cannot run it."""
+    machine = hardware.detect()
+    tier = hardware.too_big(model, machine)
+    if tier is None:
+        return advice
+    for fetch in (f", then run: ollama pull {model}", f" -- run: ollama pull {model}"):
+        advice = advice.replace(fetch, ".")
+    return (f"{advice} The configured model, {model}, needs about {tier.ram_gb} GB of memory, and "
+            f"this computer has {machine.describe()}. Choose a smaller one under Local models.")
+
+
+def _seen(plan) -> str:
+    """A name for exactly this retention plan. Another plan has another one."""
+    body = [[i.recording_id, i.kind, i.expires_at] for i in plan.leftovers + plan.items]
+    return hashlib.sha256(json.dumps([body, sorted(plan.derived), plan.audit_rows]).encode()
+                          ).hexdigest()
+
+
+def _listed_models(base_url: str, timeout: float = 2.0) -> list[str] | None:
+    """The models a local server says it has, or None when nothing is answering."""
+    try:
+        req = urllib.request.Request(base_url.rstrip("/") + "/models", method="GET")
+        with open_url(req, timeout, direct=True) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError:
+        return []           # something is listening, and does not keep a list
+    except (OSError, ValueError):
+        return None
+    try:
+        payload = json.loads(body.decode("utf-8"))
+        entries = payload.get("data") if isinstance(payload, dict) else None
+        return sorted(str(e["id"]) for e in entries or [] if isinstance(e, dict) and e.get("id"))
+    except ValueError:
+        return []
+
+
+def scratch_file(cfg: Config) -> Path:
+    """A new empty file in the work folder, which is on the same disk as the inbox."""
+    cfg.path("work").mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix="upload-", dir=cfg.path("work"))
+    os.close(handle)
+    return Path(name)
 
 
 def _parsed(text: str):
@@ -269,6 +318,7 @@ class AppController:
         self.base_dir = Path(base_dir).expanduser() if base_dir else default_base_dir()
         self.config_dir = self.base_dir / "config"
         self._template_dir = Path(template_dir) if template_dir else _bundled_config_template()
+        self._inbox_lock = threading.Lock()
 
     # ---- first run ------------------------------------------------------
     def ensure_installed(self) -> None:
@@ -300,9 +350,7 @@ class AppController:
             if updated is None:
                 return
             shutil.copy2(path, path.with_name("pipeline.yaml.before-update"))
-            tmp = path.with_name("pipeline.yaml.tmp")
-            tmp.write_text(updated, encoding="utf-8")
-            tmp.replace(path)
+            _replace_text(path, updated)
         except (OSError, UnicodeDecodeError) as exc:
             # The old file still loads, and the readiness check says what is
             # wrong with it. Failing to improve it is not a reason to not start.
@@ -317,6 +365,16 @@ class AppController:
 
     def set_groq_key(self, key: str) -> None:
         os.environ[GROQ_KEY_ENV] = (key or "").strip()
+
+    def secrets_set(self) -> dict[str, bool]:
+        """Which of the two this session holds. Never what they are."""
+        return {"passphrase": bool(os.environ.get(PASSPHRASE_ENV, "").strip()),
+                "groq_key": bool(os.environ.get(GROQ_KEY_ENV, "").strip())}
+
+    def lock(self) -> None:
+        """Forget both, until somebody types them again."""
+        self.set_passphrase("")
+        self.set_groq_key("")
 
     # ---- config with a chosen brain ------------------------------------
     def load_config(self, brain: Brain) -> Config:
@@ -387,6 +445,18 @@ class AppController:
             else f"not ready (needed for private recordings). {why_not}".strip(),
         ))
 
+        from ..diarize.engine import _available as speaker_labels
+
+        separates, why_one_voice = speaker_labels(cfg)
+        items.append(PreflightItem(
+            separates, False, "speaker labels",
+            "ready" if separates else
+            "not available, so everybody in an audio recording is one voice. A client call is "
+            "then held for you to listen to and release, because the app cannot tell who agreed. "
+            + ("This app does not include them; its guide says how to add them."
+               if getattr(sys, "frozen", False) else f"({why_one_voice})"),
+        ))
+
         # An analysis brain the chosen mode can actually reach.
         if brain is Brain.OFFLINE:
             # For offline, config alone cannot answer "will this run": the
@@ -398,7 +468,7 @@ class AppController:
             if base_url and model:
                 status, detail = probe_local_llm(base_url, model)
                 if status is not LocalLLMStatus.READY:
-                    detail += " Or switch to the free cloud key."
+                    detail = _sized(model, detail) + " Or switch to the free cloud key."
                 items.append(PreflightItem(
                     status is LocalLLMStatus.READY, True,
                     "analysis brain (offline)", detail,
@@ -496,9 +566,12 @@ class AppController:
             )
             if status is LocalLLMStatus.READY:
                 return True, f"analysed on this machine. {detail}"
+            detail = _sized(str(cfg.get("llm.local.model", "") or ""), detail)
         permitted = [p.name for p in cfg.profiles.values() if p.name not in private]
         return False, (
-            f"the cloud key is only ever used for: {', '.join(permitted) or 'nothing'}. "
+            f"the cloud key is only ever used for: {', '.join(permitted) or 'nothing'}, and "
+            "only when the file is named after that profile, because without a local model "
+            "nothing can confirm what a recording is. "
             f"{', '.join(private)} recordings will be transcribed and stored, but not "
             "analysed, until a local model is running. Then use Re-analyse in the Library, "
             f"with Offline chosen here. {detail}"
@@ -509,17 +582,62 @@ class AppController:
         """Copy the audio a person picked into the inbox. Returns what landed."""
         cfg = self.load_config(Brain.CLOUD)  # brain is irrelevant to where files go
         inbox = cfg.path("inbox")
-        inbox.mkdir(parents=True, exist_ok=True)
         landed: list[Path] = []
         for raw in paths:
             src = Path(raw)
             if not src.is_file():
                 continue
-            dest = inbox / src.name
-            if src.resolve() != dest.resolve():
-                shutil.copy2(src, dest)
-            landed.append(dest)
+            if src.resolve().parent == inbox.resolve():
+                landed.append(src)      # already where it is going
+                continue
+            tmp = scratch_file(cfg)
+            shutil.copy2(src, tmp)
+            taken = self.take_in(src.name, tmp)
+            if taken["saved"]:
+                landed.append(inbox / taken["saved"])
         return landed
+
+    def take_in(self, name: str, tmp: Path, modified: float | None = None) -> dict:
+        """
+        Move one uploaded file into the inbox, and say what became of it.
+
+        Never over another file: phone recorders reuse names, and the second
+        "Recording.m4a" used to replace the first. `modified` is the file's own
+        date, in seconds, which an upload would otherwise lose. `tmp` is gone
+        afterwards, whichever way this went.
+        """
+        from ..db import Database
+
+        cfg = self.load_config(Brain.CLOUD)
+        inbox = cfg.path("inbox")
+        try:
+            if modified is not None and 0 < modified <= time.time() + 86_400:
+                os.utime(tmp, (modified, modified))
+            content = Vault.fingerprint(tmp)
+            db = Database(cfg.path("database"))
+            try:
+                known = db.by_hash(content)
+            finally:
+                db.close()
+            # A failed one is wanted: its original may be what went missing.
+            if known and known["stage"] in ("complete", "quarantined"):
+                return {"saved": "", "known": known["id"], "name": name, "note": (
+                    "already in the Library" if known["stage"] == "complete"
+                    else "already here, held for review")}
+            with self._inbox_lock:
+                dest, copy = inbox / name, 1
+                while dest.exists():
+                    if Vault.fingerprint(dest) == content:
+                        return {"saved": dest.name, "known": "", "name": name,
+                                "note": "already waiting"}
+                    copy += 1
+                    dest = inbox / f"{Path(name).stem} ({copy}){Path(name).suffix}"
+                os.replace(tmp, dest)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return {"saved": dest.name, "known": "", "name": name, "note": (
+            f"saved as {dest.name}, because another file has that name"
+            if dest.name != name else "added")}
 
     def process(self, brain: Brain,
                 progress: Callable[[str], None] | None = None,
@@ -648,32 +766,240 @@ class AppController:
         vault = Vault.for_config(cfg)
         return cfg, db, Archive(cfg, db, vault), vault
 
-    def recent_recordings(self, limit: int = 50) -> list[dict]:
-        """The library view: what is in the archive, newest first."""
+    def recordings(self, *, limit: int = 50, offset: int = 0, name: str = "",
+                   profile: str = "", stage: str = "") -> dict:
+        """
+        One page of the library, newest first, and how many there are in all.
+
+        The count is the point. The page used to stop at fifty without a word,
+        which made everything older unreachable and looked like all there was.
+        """
         cfg, db, _archive, _vault = self._stores()
         try:
-            rows = db.query(limit=limit)
+            chosen = {"profile_id": profile or None, "stage": stage or None,
+                      "search": name or None}
+            rows = db.query(limit=limit, offset=offset, **chosen)
+            total = db.count_recordings(**chosen)
             unanalysed = set(db.failed_analyses())
         finally:
             db.close()
-        personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
-        out = []
-        for row in rows:
-            profile = row["governing_profile"] or "unfiled"
-            out.append({
-                "id": row["id"],
-                "name": row["source_name"],
-                "when": ((row["recorded_at"] or row["ingested_at"] or "")[:16]).replace("T", " "),
-                "minutes": round(float(row["duration_seconds"] or 0) / 60.0, 1),
-                "profile": profile,
-                "personal": profile in personal,
-                "stage": row["stage"],
-                "encrypted": bool(row["encrypted"]),
-                "analysis_failed": row["id"] in unanalysed,
-                "error": (json.loads(row["payload_json"]).get("errors") or [""])[-1]
-                         if row["stage"] == "failed" else "",
-            })
-        return out
+        return {
+            "recordings": [self._library_row(cfg, row, unanalysed) for row in rows],
+            "total": total, "offset": offset,
+            "profiles": [{"id": p.id, "name": p.name} for p in cfg.profiles.values()],
+        }
+
+    def recent_recordings(self, limit: int = 50) -> list[dict]:
+        """The first page of the library, without the count."""
+        return self.recordings(limit=limit)["recordings"]
+
+    def recording(self, recording_id: str) -> dict | None:
+        """One library row, for opening the player from somewhere else."""
+        cfg, db, _archive, _vault = self._stores()
+        try:
+            row = db.row(recording_id)
+            unanalysed = set(db.failed_analyses())
+        finally:
+            db.close()
+        return self._library_row(cfg, row, unanalysed) if row else None
+
+    @staticmethod
+    def _library_row(cfg: Config, row: dict, unanalysed: set[str]) -> dict:
+        payload = json.loads(row["payload_json"])
+        when = row["recorded_at"] or row["ingested_at"] or ""
+        return {
+            "id": row["id"],
+            "name": row["source_name"],
+            "when": when[:16].replace("T", " "),
+            # The day where this computer is, which is the one a person corrects.
+            "day": datetime.fromisoformat(when).astimezone().date().isoformat() if when else "",
+            "date_source": payload.get("date_source") or "",
+            "minutes": round(float(row["duration_seconds"] or 0) / 60.0, 1),
+            "profile": row["governing_profile"] or "unfiled",
+            "personal": is_personal(cfg, profile_ids(payload, row)),
+            "stage": row["stage"],
+            "encrypted": bool(row["encrypted"]),
+            "analysis_failed": row["id"] in unanalysed,
+            "error": (payload.get("errors") or [""])[-1] if row["stage"] == "failed" else "",
+        }
+
+    def _alone(self, cfg: Config, work: Callable[[], dict]) -> dict:
+        """Do something that changes the archive, unless a run is using it."""
+        with run_lock(cfg.path("work")) as alone:
+            if not alone:
+                return {"ok": False, "error": (
+                    "recordings are being processed right now. Try again when that has finished.")}
+            return work()
+
+    def set_date(self, recording_id: str, day: str) -> dict:
+        """
+        Correct when a recording was made, and everything counted from it.
+
+        How long it is kept runs from this date, so the answer says what a
+        correction has just made due. Nothing is deleted here.
+        """
+        try:
+            when = parse_given(day)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if "T" not in day and " " not in day.strip():
+            when += timedelta(hours=12)     # noon, so no time zone makes it another day
+        cfg, db, archive, vault = self._stores()
+
+        def work() -> dict:
+            payload = db.load(recording_id)
+            if payload is None:
+                return {"ok": False, "error": "no such recording"}
+            db.set_recorded_at(recording_id, when, FROM_PERSON)
+            db.audit("date_corrected", f"{payload.get('recorded_at')} -> {when.isoformat()}",
+                     recording_id, actor="human")
+            overdue = []
+            if payload.get("stage") == "complete":
+                overdue = self._recount(cfg, db, recording_id, when)
+                record = archive.full_record(db.row(recording_id))
+                store = MemoryStore(cfg, vault)
+                if record and store.forget_recording(recording_id):
+                    store.update_from_record(record)
+            return {"ok": True, "error": "", "note": (
+                f"Its {' and '.join(overdue)} is now past how long this profile keeps it, and "
+                "will be on the list the next time you clear out what has expired."
+            ) if overdue else ""}
+
+        try:
+            return self._alone(cfg, work)
+        finally:
+            db.close()
+
+    @staticmethod
+    def _recount(cfg: Config, db, recording_id: str, when: datetime) -> list[str]:
+        """Start each artifact's retention from `when`. Returns the kinds now overdue."""
+        from ..compliance import RetentionSweeper
+
+        sweeper = RetentionSweeper(cfg, db)
+        governing = (db.row(recording_id) or {}).get("governing_profile") or "unfiled"
+        overdue = []
+        for art in db.artifacts_for(recording_id):
+            until = sweeper.expires_at(art["kind"], cfg.profile(governing), when)
+            db.record_artifact(recording_id, art["kind"], art["path"],
+                               bool(art["encrypted"]), until)
+            if until and until <= datetime.now(timezone.utc):
+                overdue.append({"audio": "original", "source": "original"}.get(
+                    art["kind"], art["kind"]))
+        return overdue
+
+    def forget_plan(self, recording_id: str) -> dict:
+        """What deleting one recording would remove. Changes nothing."""
+        _cfg, db, archive, _vault = self._stores()
+        try:
+            payload = db.load(recording_id)
+            if payload is None:
+                return {"ok": False, "error": "no such recording"}
+            return {"ok": True, "error": "", "name": payload.get("source_name", ""),
+                    "files": len(archive.plan_forget(recording_id)),
+                    "quoted_in": [p.name for p in archive.derived_files(recording_id)]}
+        finally:
+            db.close()
+
+    def forget(self, recording_id: str) -> dict:
+        """Delete one recording permanently, the way `forget` does."""
+        cfg, db, archive, _vault = self._stores()
+
+        def work() -> dict:
+            if db.load(recording_id) is None:
+                return {"ok": False, "error": "no such recording"}
+            removed, failures = archive.forget(recording_id)
+            return {"ok": not failures, "removed": removed, "error": "; ".join(failures[:3])}
+
+        try:
+            return self._alone(cfg, work)
+        finally:
+            db.close()
+
+    # ---- what has expired -----------------------------------------------
+    def retention(self) -> dict:
+        """
+        What the stated windows say is due, for somebody to look at first.
+
+        `seen` stands for this exact list. The sweep is only run against it, so
+        nothing is deleted that was not on the screen when somebody agreed.
+        """
+        from ..compliance import RetentionSweeper
+
+        cfg, db, _archive, _vault = self._stores()
+        try:
+            plan = RetentionSweeper(cfg, db).plan()
+            names = {i.recording_id: (db.load(i.recording_id) or {}).get("source_name", "")
+                     for i in plan.items + plan.leftovers}
+        finally:
+            db.close()
+        return {
+            "items": [{"id": i.recording_id, "name": names[i.recording_id],
+                       "kind": {"audio": "original", "source": "original"}.get(i.kind, i.kind),
+                       "expired": i.expires_at[:10]} for i in plan.items],
+            "unfinished": len({i.recording_id for i in plan.leftovers}),
+            "words": len(plan.losing_words),
+            "quoted_in": [Path(p).name for p in plan.derived],
+            "audit_rows": plan.audit_rows,
+            "size_mb": round(plan.total_bytes / 1_048_576, 1),
+            "locked": plan.locked, "empty": plan.empty, "seen": _seen(plan),
+        }
+
+    def sweep(self, seen: str) -> dict:
+        """Delete what `retention` listed, and only if that is still the list."""
+        from ..compliance import RetentionSweeper
+
+        cfg, db, _archive, _vault = self._stores()
+
+        def work() -> dict:
+            sweeper = RetentionSweeper(cfg, db)
+            plan = sweeper.plan(dry_run=False)
+            if _seen(plan) != seen:
+                return {"ok": False, "error": (
+                    "the list has changed since you looked at it. Nothing was deleted. "
+                    "Look again, then confirm.")}
+            removed = sweeper.execute(plan)
+            return {"ok": not sweeper.problems, "removed": removed,
+                    "error": " ".join(sweeper.problems)}
+
+        try:
+            return self._alone(cfg, work)
+        finally:
+            db.close()
+
+    # ---- the local models -----------------------------------------------
+    def models(self) -> dict:
+        """What this computer can run, what it already has, and what is configured."""
+        cfg = self.load_config(Brain.OFFLINE)
+        machine = hardware.detect()
+        base_url = str(cfg.get("llm.local.base_url", "") or "")
+        have = _listed_models(base_url)
+        best = machine.recommended()
+        return {
+            "machine": machine.describe(),
+            "ollama": have is not None,
+            "installed": have or [],
+            "model": str(cfg.get("llm.local.model", "") or ""),
+            "whisper": str(cfg.get("asr.local.model", "") or ""),
+            "small": bool(machine.ram_gb) and not machine.runs(best),
+            "tiers": [{
+                "id": t.id, "label": t.label, "model": t.model, "whisper": t.whisper,
+                "download_gb": t.download_gb, "ram_gb": t.ram_gb, "vram_gb": t.vram_gb,
+                "fits": machine.runs(t), "recommended": t is best,
+                "installed": any(_same_model(t.model, name) for name in have or []),
+            } for t in hardware.TIERS],
+        }
+
+    def choose_models(self, model: str, whisper: str) -> dict:
+        """Write the local models into this install's config, keeping the old file."""
+        self.ensure_installed()
+        path = self.config_dir / "pipeline.yaml"
+        try:
+            updated = hardware.with_models(path.read_text(encoding="utf-8"), model, whisper)
+            shutil.copy2(path, path.with_name("pipeline.yaml.before-models"))
+            _replace_text(path, updated)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "error": ""}
 
     def search(self, query: str) -> dict:
         """
@@ -739,13 +1065,14 @@ class AppController:
             "unopened": len(answer.unopened),
         }
 
-    def followups(self, status: str | None = "open") -> dict:
+    def followups(self, status: str | None = "open", include_personal: bool = False) -> dict:
         """The worklist: commitments still owed, oldest first."""
         from ..followups import FollowUpError, collect
 
         cfg, db, archive, vault = self._stores()
         try:
-            items = collect(cfg, db, archive, status=status, vault=vault)
+            items = collect(cfg, db, archive, status=status, vault=vault,
+                            include_personal=include_personal)
         except FollowUpError as exc:
             return {"items": [], "error": str(exc)}
         finally:
@@ -756,6 +1083,7 @@ class AppController:
                 "profile": item.profile_id, "age_days": item.age_days,
                 "due": item.due, "status": item.status,
                 "counterparty": item.counterparty, "source": item.source_name,
+                "recording_id": item.recording_id, "stamp": item.stamp,
             }
             for item in items
         ], "error": ""}
@@ -766,7 +1094,7 @@ class AppController:
 
         cfg, db, archive, vault = self._stores()
         try:
-            items = collect(cfg, db, archive, vault=vault)
+            items = collect(cfg, db, archive, vault=vault, include_personal=True)
             match = set_status(cfg, vault, followup_id, status, items=items)
         except FollowUpError as exc:
             return {"ok": False, "error": str(exc)}
@@ -935,13 +1263,15 @@ class AppController:
             return render_person(person_detail(roster, name), fmt="html")
         return render_roster(roster, fmt="html")
 
-    def followups_html(self, status: str | None = "open") -> str:
+    def followups_html(self, status: str | None = "open",
+                       include_personal: bool = False) -> str:
         """The worklist with its aging charts."""
         from ..followups import collect, render
 
         cfg, db, archive, vault = self._stores()
         try:
-            items = collect(cfg, db, archive, status=status, vault=vault)
+            items = collect(cfg, db, archive, status=status, vault=vault,
+                            include_personal=include_personal)
         finally:
             db.close()
         return render(items, fmt="html")
@@ -1031,3 +1361,45 @@ class AppController:
             "counts": dict(report.counts),
             "size_mb": round(out.stat().st_size / 1_048_576, 1) if out.exists() else 0.0,
         }
+
+    def backups(self) -> list[dict]:
+        """The backup files in the app's own folder, newest first."""
+        folder = self.base_dir / "backups"
+        found = sorted(folder.glob("*.pbb"), reverse=True) if folder.is_dir() else []
+        return [{"name": p.name, "size_mb": round(p.stat().st_size / 1_048_576, 1)}
+                for p in found]
+
+    def restore(self, source: Path, replace: bool = False) -> dict:
+        """
+        Bring everything back from a backup file.
+
+        Without `replace` it only fills an empty archive, and says what it would
+        have overwritten otherwise. The passphrase in use has to be the one the
+        backup was made with, and a wrong one changes nothing.
+        """
+        from ..backup import BackupError, restore_backup
+
+        cfg = self.load_config(Brain.CLOUD)
+
+        def work() -> dict:
+            try:
+                report = restore_backup(cfg, self.config_dir, source, force=replace)
+            except (BackupError, VaultError) as exc:
+                said = str(exc).replace("Pass --force to replace", "Tick the box to replace")
+                return {"ok": False, "error": said, "occupied": "would overwrite" in said}
+            notes = []
+            if report.config_skipped:
+                notes.append("Your settings on this computer were kept.")
+            if "memory" not in report.restored:
+                notes.append("This backup is from a version that left out what was learned "
+                             "across recordings.")
+            return {"ok": True, "error": "", "restored": report.restored,
+                    "note": " ".join(notes)}
+
+        return self._alone(cfg, work)
+
+    def restore_named(self, name: str, replace: bool = False) -> dict:
+        """Restore one of the files `backups` lists."""
+        if name not in {b["name"] for b in self.backups()}:
+            return {"ok": False, "error": "no such backup"}
+        return self.restore(self.base_dir / "backups" / name, replace)

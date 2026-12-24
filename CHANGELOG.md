@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased: the app, without a terminal
+
+ADR-035 has the reasoning.
+
+- **Uploads lose nothing.** Two files with one name are two recordings, where the
+  second used to replace the first. Names with curly quotes or emoji arrive, where
+  they used to leave the page stuck on "Uploading". Every file is listed as taken,
+  skipped, or not taken, with the reason. One already in the Library is not copied
+  in again.
+- **A recording is dated when it was made.** The app used to date everything the day
+  it was added, which started its retention again. A picked file now keeps its date;
+  a date in the file name, or one the recorder wrote inside the file, comes first.
+  This applies to files dropped in the inbox too. The Library shows where the date
+  came from and can correct it. **Check recordings you added through the app before
+  this**: they carry the day you added them.
+- **Setup shows the key box straight away,** says when a passphrase or key is
+  already set, and saves only what you type. An empty box used to wipe both. **Lock**
+  is now its own button.
+- **The Library goes past fifty.** It shows how many there are, loads the rest, and
+  filters by name, profile, and state. Search hits, citations, follow-ups, and the
+  recordings on a person's page open the player at that moment.
+- **Delete, clear out, restore.** One recording from the Library; what has expired,
+  and a backup, from Tools. Each shows what it will do and asks for a typed word.
+- **Local models are suggested by how much memory the computer has.** The readiness
+  list no longer tells a laptop to download a 43 GB model.
+  `scripts/bench.py --extraction` scores the ones you have.
+- **`plaud-bridge.exe` ships beside the app**: the whole command line, over the same
+  recordings. Messages in the packaged app name it instead of `run.py`.
+- **The readiness list says when voices cannot be told apart** and what that means
+  for client calls. The Windows build does not include that model.
+- **The app works from a keyboard and with a screen reader.** Every field has a
+  label, rows open with real buttons, tabs use the arrow keys, and progress is
+  announced. Text on buttons and badges passes WCAG AA in light and dark.
+- **Follow-ups can include personal ones,** as the other tabs already could.
+
 ## Unreleased: private words stay private after the gate, too
 
 **Before you upgrade: copy the `data` and `config` folders.** Opening an index

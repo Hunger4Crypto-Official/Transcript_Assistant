@@ -746,6 +746,41 @@ them by name and are the only reader. A draft, which is meant to leave, does not
 
 ---
 
+## ADR-035: The packaged app can do what the command line can, except separate voices
+
+**Decision.** The Windows build ships two programs over one folder: the window, and
+`plaud-bridge.exe`, which is `cli.main` pointed at the app's own archive. The window
+gains the actions that a person who never opens a terminal cannot do without:
+deleting a recording, clearing out what has expired, restoring a backup, correcting
+a date, choosing a local model. It does not gain a way to release an objection.
+
+**Decision.** Speaker labels (pyannote) are not in the build, and the app does not
+download them.
+
+1. The model is gated. Each person has to accept its licence on Hugging Face under
+   their own account and use their own token, so a build that carried the weights
+   would be passing on something it has no right to, and a download button would
+   fail for everybody who had not done that first.
+2. It needs PyTorch, which is a few gigabytes. Every update would fetch it again.
+3. Without it nothing unsafe happens. A recording in one voice cannot show that the
+   other party agreed, so an audio client call is held, and a person listens to the
+   opening and releases it. That is slower, and it is the safe direction.
+
+The readiness list says so in the app, before the first recording rather than after.
+`packaging/README.md` says how to add them, by running the source over the same
+folder.
+
+**What a delete needs.** The page shows what will go and asks for a typed word, and
+the server checks the word again. A sweep runs only against the exact list that was
+shown: if something else has expired since, it stops. All of them take the run lock,
+so nothing is deleted from under a recording being processed.
+
+**Why the models are suggested and not switched.** The shipped 70B model runs on few
+home computers, and no smaller one is as good. Which way to lean is the owner's to
+decide, so the app says what fits and changes the config only when asked.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,
@@ -805,6 +840,11 @@ them by name and are the only reader. A draft, which is meant to leave, does not
 11. **Crosstalk defeats identification the same way it defeats diarization.** A
    cluster containing two overlapping voices embeds to something that is neither
    of them, which the margin guard will usually reject. Usually.
+
+12. **The model tiers are sized, not scored.** The memory each needs follows from
+   its download size. How well each extracts has not been measured here, because no
+   local model runs where this is developed. `scripts/bench.py --extraction` does it
+   on your machine, on three short samples.
 
 ---
 

@@ -259,9 +259,13 @@ def test_apply_settings_with_none_leaves_each_secret_exactly_as_it_was(app, monk
     srv.apply_settings("only-the-passphrase-changes", None)
     assert os.environ["PLAUD_BRIDGE_PASSPHRASE"] == "only-the-passphrase-changes"
     assert os.environ["GROQ_API_KEY"] == "keep-me"
-    srv.apply_settings(None, "")
-    assert os.environ["GROQ_API_KEY"] == "", "an explicit empty key must clear it"
+    # An empty box is what the page shows for a secret that is already set, so a
+    # Save with one in it is not somebody asking to forget it.
+    srv.apply_settings("", "  ")
+    assert os.environ["GROQ_API_KEY"] == "keep-me"
     assert os.environ["PLAUD_BRIDGE_PASSPHRASE"] == "only-the-passphrase-changes"
+    assert srv.lock() == {"ok": True, "error": ""}
+    assert srv.controller.secrets_set() == {"passphrase": False, "groq_key": False}
 
 
 # =========================================================================
@@ -951,10 +955,8 @@ def test_the_worklist_and_the_roster_report_a_locked_vault_instead_of_guessing(a
 
 def test_forgetting_under_a_locked_vault_deletes_nothing_rather_than_half(app, monkeypatch):
     rid = _lock_after_a_marked_follow_up(app, monkeypatch)
-    _cfg, db, archive, _vault = app._stores()
-    removed, failures = archive.forget(rid)
-    db.close()
-    assert removed == 0 and "vault is locked" in failures[0]
+    result = app.forget(rid)
+    assert result["ok"] is False and "vault is locked" in result["error"]
     assert [r["id"] for r in app.recent_recordings()] == [rid], "a locked forget half-deleted"
 
 

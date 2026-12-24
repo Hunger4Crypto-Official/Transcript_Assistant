@@ -41,6 +41,19 @@ def no_outside_network(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", loopback_only)
 
 
+@pytest.fixture(autouse=True)
+def a_large_computer(monkeypatch):
+    """
+    The same machine everywhere.
+
+    What the readiness checks advise depends on how much memory there is, and a
+    test that reads the real figure passes on one computer and fails on the next.
+    """
+    from plaud_bridge import hardware
+
+    monkeypatch.setattr(hardware, "detect", lambda: hardware.Hardware(ram_gb=128.0))
+
+
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
     """The shipped config, redirected at a temp dir, with a stubbed LLM."""

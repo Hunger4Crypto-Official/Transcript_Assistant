@@ -29,9 +29,11 @@ from .asr import transcribe
 from .asr.base import ASRError
 from .asr.confidence import Assessment, assess, prompt_warning
 from .audio import AudioError, AudioPreparer
+from .audio.prepare import probe_created
 from .compliance import ComplianceGate, RetentionSweeper
 from .config import Config
 from .correct import apply_corrections
+from .dates import FROM_PERSON, recorded_when
 from .db import Database
 from .diarize import diarize
 from .episodes import restore_episodes, segment_episodes, transcript_for
@@ -199,8 +201,11 @@ class Pipeline:
             content_hash=content_hash,
             size_bytes=stat.st_size,
             kind=kind,
-            recorded_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc),
         )
+        file_date = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+        rec.recorded_at, rec.date_source = recorded_when(
+            path.name, file_date,
+            probe_created(path, self.audio.ffprobe) if kind == "audio" else None)
         prior: _Prior | None = None
         if existing:
             # Running it again does not make it a different file. A fresh id here
@@ -210,6 +215,11 @@ class Pipeline:
             # survived belonged to a recording no index knew about, which is the
             # one state nothing can clean up.
             rec.id = existing["id"]
+            earlier = self.db.load(rec.id) or {}
+            if earlier.get("date_source") == FROM_PERSON and earlier.get("recorded_at"):
+                # Somebody corrected it. The file has not learned anything since.
+                rec.recorded_at = datetime.fromisoformat(earlier["recorded_at"])
+                rec.date_source = FROM_PERSON
             # What the earlier run stored is noted now and removed only once this
             # one has stored something to replace it. See _retire.
             prior = self._prior_files(rec.id, existing["stage"])

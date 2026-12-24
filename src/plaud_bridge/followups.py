@@ -120,6 +120,7 @@ class FollowUp:
     mentions: int = 1
     recording_ids: list[str] = field(default_factory=list)
     source_name: str = ""
+    stamp: str = ""               # where in `recording_id` it was said, when known
     # Every profile of the recordings this came from, and whether any of them
     # has to stay on this machine. `profile_id` alone cannot say: it names the
     # analysis, and the same conversation may belong to a private profile too.
@@ -155,6 +156,7 @@ class FollowUp:
             "mentions": self.mentions,
             "recording_ids": list(self.recording_ids),
             "source_name": self.source_name,
+            "stamp": self.stamp,
             "profile_ids": list(self.profile_ids),
             "local_only": self.local_only,
             "age_days": self.age_days,
@@ -340,8 +342,9 @@ def _to_followup(raw: Any, profile_id: str, field_key: str, row: dict[str, Any],
     if not text or text.lower().strip(".") in _EMPTY_ANSWERS:
         return None
 
-    counterparty, due = "", ""
+    counterparty, due, stamp = "", "", ""
     if isinstance(raw, dict):
+        stamp = _first_string(raw, ("timestamp", "time"))
         counterparty = _first_string(raw, _WHO_KEYS)
         due = _first_string(raw, _WHEN_KEYS)
 
@@ -358,6 +361,7 @@ def _to_followup(raw: Any, profile_id: str, field_key: str, row: dict[str, Any],
         mentions=1,
         recording_ids=[row["id"]],
         source_name=row["source_name"],
+        stamp=stamp,
     )
 
 
@@ -405,6 +409,7 @@ def _merge(merged: dict[str, FollowUp], item: FollowUp) -> None:
         existing.first_seen = item.first_seen
         existing.recording_id = item.recording_id
         existing.source_name = item.source_name
+        existing.stamp = item.stamp
     if item.last_seen > existing.last_seen:
         existing.last_seen = item.last_seen
     existing.counterparty = existing.counterparty or item.counterparty
@@ -889,7 +894,7 @@ def draft(target: list[FollowUp] | FollowUp | str, cfg, *, db=None, archive=None
             counterparty=counterparty, due=due, first_seen=item.first_seen,
             last_seen=item.last_seen, status=item.status, mentions=item.mentions,
             recording_ids=list(item.recording_ids), source_name=item.source_name,
-            profile_ids=list(item.profile_ids), local_only=item.local_only,
+            profile_ids=list(item.profile_ids), local_only=item.local_only, stamp=item.stamp,
         ))
 
     local_only = draft_local_only(cfg, redacted)

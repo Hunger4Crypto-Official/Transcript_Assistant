@@ -199,7 +199,7 @@ def test_the_readiness_line_about_private_recordings_follows_the_policy(app, mon
 
     item = line()
     assert not item.ok and not item.fatal
-    assert "only ever used for: Sales Trainer." in item.detail
+    assert "only ever used for: Sales Trainer, and only when the file is named after" in item.detail
     for name in ("Insurance Agent", "Father", "Husband"):
         assert name in item.detail
     assert line(Brain.OFFLINE) is None

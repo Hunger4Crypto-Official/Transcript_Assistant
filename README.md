@@ -255,7 +255,7 @@ almost nothing goes out:
   a profile that allows it (`sales_trainer-roleplay.mp3`) and it goes to Groq.
   Everything else is transcribed locally. It has to be the profile's own name:
   its keywords are ordinary words, and "next time" is as likely in the name of a
-  family recording. This is the expensive default on purpose — a slow local
+  family recording. This is the expensive default on purpose: a slow local
   transcription is recoverable, an upload is not.
 - **Routing is local.** The routing call sees the whole transcript before
   anything is known about it, so it stays local unless every profile permits
@@ -655,15 +655,45 @@ Process, Open digest. The Library doubles as a player: click a recording and
 the original audio streams straight out of the vault (decrypted in flight,
 never written to disk in the clear) with the transcript following the
 playhead. Brief, People, and Insights tabs put the memo, the roster, and the
-talk-time numbers a click away. `packaging/README.md` covers building the
-double-click Windows `PlaudBridge.exe`. The HTML digest opens with charts
-either way: minutes per section, activity across the window, and spend.
+talk-time numbers a click away. A search hit, a citation, or a follow-up opens
+the recording at that moment. `packaging/README.md` covers building the
+double-click Windows `PlaudBridge.exe`, and the command line that ships beside
+it. The HTML digest opens with charts either way: minutes per section, activity
+across the window, and spend.
 
-Before committing a big backlog to local processing, measure this machine:
+Files you pick keep the date they had. The Library shows where each recording's
+date came from and lets you correct it, because how long it is kept counts from
+there. The Library deletes one recording; the Tools tab restores a backup and
+clears out what has expired. Each of those shows what will go and asks you to type
+a word first. Releasing a recording somebody objected to is not in the app at all.
+
+### A local model that fits this computer
+
+Every profile but Sales Trainer is analysed on your own machine or not at all, so
+the model has to fit in it. **Local models** in the app's Process tab reads how much
+memory there is and suggests one of these:
+
+| | Analysis (Ollama) | Download | Transcription (Whisper) | Needs |
+|---|---|---|---|---|
+| Small | `llama3.1:8b` | 4.9 GB | `small` | 8 GB of memory, or a 6 GB graphics card |
+| Medium | `qwen2.5:14b` | 9 GB | `large-v3-turbo` | 24 GB, or a 12 GB card |
+| Large | `llama3.3:70b` | 43 GB | `large-v3` | 64 GB, or 48 GB of graphics memory |
+
+The shipped config names the large one. Without the app, set `llm.local.model` and
+`asr.local.model` in `config/pipeline.yaml`. Smaller models miss more; what they
+invent is still dropped, because every quote is checked against the transcript.
+Ollama reads only as much of a prompt as its context length allows, so for long
+recordings start it with `OLLAMA_CONTEXT_LENGTH=16384` or more, memory permitting.
+
+Measure before committing a big backlog to it:
 
 ```bash
-python scripts/bench.py one-recording.mp3 --backlog-hours 200
+python scripts/bench.py one-recording.mp3 --backlog-hours 200   # how long it takes
+python scripts/bench.py --extraction                            # how good the model is
 ```
+
+The second runs the fictional samples through each suggested model you have and
+counts what it filed correctly, found, and made up.
 
 ---
 
