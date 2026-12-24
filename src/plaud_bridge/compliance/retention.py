@@ -9,6 +9,10 @@ Two design choices worth stating plainly:
 2. Raw audio expires far sooner than transcripts. Audio is the liability;
    transcripts are the asset. Keeping ten years of transcripts costs you
    megabytes. Keeping ten years of audio costs you a discovery request.
+
+When a transcript or an analysis goes, so does every copy of what it said: see
+`RetentionSweeper.execute`. That needs the passphrase, because memory and saved
+answers are encrypted, and without it those recordings are left whole.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ..db import holds_words
 from ..logging_setup import get
 
 log = get("retention")
@@ -30,6 +35,9 @@ class RetentionItem:
     expires_at: str
     exists: bool
     size_bytes: int = 0
+    # Whether what was said goes with it: a transcript, an analysis, or the
+    # original of a held recording, which is all a held recording ever was.
+    words: bool = False
 
 
 @dataclass
@@ -38,6 +46,12 @@ class RetentionPlan:
     dry_run: bool = True
     audit_rows: int = 0
     audit_cutoff: datetime | None = None
+    # Swept by an earlier version, which deleted the files and kept the words.
+    leftovers: list[RetentionItem] = field(default_factory=list)
+    # Drafts and saved answers that quote a recording whose words are going.
+    derived: list[str] = field(default_factory=list)
+    # Why the words cannot be reached, when the vault will not open.
+    locked: str = ""
 
     @property
     def total_bytes(self) -> int:
@@ -45,7 +59,11 @@ class RetentionPlan:
 
     @property
     def empty(self) -> bool:
-        return not self.items and not self.audit_rows
+        return not self.items and not self.audit_rows and not self.leftovers
+
+    @property
+    def losing_words(self) -> set[str]:
+        return _losing_words(self.leftovers + self.items)
 
     def render(self) -> str:
         if self.empty:
@@ -66,16 +84,41 @@ class RetentionPlan:
             state = "" if item.exists else "  [already gone]"
             lines.append(f"  {item.kind:12s} {item.recording_id}  expired {item.expires_at[:10]}{state}")
             lines.append(f"               {item.path}")
+        if self.leftovers:
+            lines.append(
+                f"  {len(_losing_words(self.leftovers))} recording(s) were swept before, by a "
+                "version that kept a copy of what was said. That goes now."
+            )
+        if self.losing_words:
+            lines += ["", f"  For {len(self.losing_words)} of these recordings, the words in the "
+                          "index, in memory, and in the follow-up statuses go too."]
+            lines += [f"  {'quoted in':12s} {path}" for path in self.derived]
+        if self.locked:
+            lines += ["", "  " + _left_locked(len(self.losing_words), self.locked)]
         if self.dry_run:
             lines.append("")
             lines.append("Re-run with --execute to delete these.")
         return "\n".join(lines)
 
 
+def _losing_words(items: list[RetentionItem]) -> set[str]:
+    return {i.recording_id for i in items if i.words}
+
+
+def _left_locked(count: int, why: str) -> str:
+    return (
+        f"{count} recording(s) were left as they are, because what they said is also in "
+        "memory or in saved answers, and those cannot be opened. Set the passphrase and "
+        f"run this again. ({why})"
+    )
+
+
 class RetentionSweeper:
     def __init__(self, cfg, db):
         self.cfg = cfg
         self.db = db
+        self.problems: list[str] = []
+        self._cached = None
         self.enabled = bool(cfg.get("retention.enabled", True))
 
     def expires_at(self, kind: str, profile, created: datetime | None = None) -> datetime | None:
@@ -128,8 +171,16 @@ class RetentionSweeper:
                     expires_at=row["expires_at"],
                     exists=exists,
                     size_bytes=path.stat().st_size if exists else 0,
+                    words=holds_words(row["kind"], row["stage"]),
                 )
             )
+        plan.leftovers = self._leftovers()
+        if plan.losing_words:
+            plan.locked = self._archive().locked_out()
+            plan.derived = sorted({
+                str(path) for rid in plan.losing_words
+                for path in self._archive().derived_files(rid)
+            })
 
         cutoff = self.audit_cutoff(now)
         plan.audit_cutoff = cutoff
@@ -137,6 +188,15 @@ class RetentionSweeper:
         return plan
 
     def execute(self, plan: RetentionPlan) -> int:
+        """
+        Delete what the plan lists. Returns how many files went.
+
+        A recording is swept whole or left for next time. When its words expire,
+        so does everything made out of them: the copy in the index, its entries
+        in memory, its follow-up statuses, and the drafts and saved answers that
+        quote it. Those go first, so a sweep that is interrupted finds the
+        recording still listed and does it again. `problems` says what was left.
+        """
         # The flag on the plan is the plan's own answer to "may this delete
         # things", and it has to be honoured here rather than trusted to every
         # caller. One caller forgetting the check is a caller that silently
@@ -147,40 +207,8 @@ class RetentionSweeper:
                 "dry_run=False if you actually mean to delete these artifacts."
             )
 
-        from ..archive import is_owned, owned_roots
-
-        roots = owned_roots(self.cfg)
-        removed = 0
-        for item in plan.items:
-            path = Path(item.path)
-            if path.exists():
-                # The index is a file, and a file can be restored from a backup,
-                # hand-edited, or written when the paths meant something else.
-                # An expiry sweep that unlinks whatever it is told to is how a
-                # tool deletes something that was never its business.
-                if not is_owned(path, roots):
-                    log.error(
-                        "refusing to delete %s: outside every configured data "
-                        "directory. Left alone; fix the index.", path,
-                    )
-                    self.db.audit(
-                        "retention_refused",
-                        f"kind={item.kind} path outside the data directory: {path}",
-                        item.recording_id,
-                    )
-                    continue
-                try:
-                    path.unlink()
-                    removed += 1
-                except OSError as exc:
-                    log.error("could not delete %s: %s", path, exc)
-                    continue
-            self.db.drop_artifact(item.recording_id, item.kind)
-            self.db.audit(
-                "retention_delete",
-                f"kind={item.kind} expired={item.expires_at}",
-                item.recording_id,
-            )
+        self.problems = []
+        removed = self._sweep(plan.leftovers + plan.items)
 
         if plan.audit_rows:
             deleted = self.db.delete_audit_before(plan.audit_cutoff)
@@ -188,6 +216,100 @@ class RetentionSweeper:
 
         log.info("retention sweep removed %d artifact(s)", removed)
         return removed
+
+    def _sweep(self, items: list[RetentionItem]) -> int:
+        wordy = _losing_words(items)
+        locked = self._archive().locked_out() if wordy else ""
+        if locked:
+            self.problems.append(_left_locked(len(wordy), locked))
+
+        removed = 0
+        cleared: dict[str, bool] = {}
+        for item in items:
+            if item.recording_id in wordy:
+                if item.recording_id not in cleared:
+                    cleared[item.recording_id] = (
+                        not locked and self._clear_derived(item.recording_id))
+                if not cleared[item.recording_id]:
+                    continue
+            path = Path(item.path)
+            if path.exists():
+                if not self._unlink(path, item.kind, item.recording_id):
+                    continue
+                removed += 1
+            self.db.expire(item.recording_id, item.kind)
+            self.db.audit(
+                "retention_delete",
+                f"kind={item.kind} " + (f"expired={item.expires_at}" if item.expires_at
+                                        else "finished an earlier sweep"),
+                item.recording_id,
+            )
+        return removed
+
+    def _archive(self):
+        """One archive per sweeper, so each saved answer is opened once."""
+        if self._cached is None:
+            from ..archive import Archive
+
+            self._cached = Archive(self.cfg, self.db)
+        return self._cached
+
+    def _unlink(self, path: Path, kind: str, recording_id: str) -> bool:
+        from ..archive import is_owned
+
+        # The index is a file, and a file can be restored from a backup,
+        # hand-edited, or written when the paths meant something else. An expiry
+        # sweep that unlinks whatever it is told to is how a tool deletes
+        # something that was never its business.
+        if not is_owned(path, self._archive().roots):
+            log.error(
+                "refusing to delete %s: outside every configured data "
+                "directory. Left alone; fix the index.", path,
+            )
+            self.db.audit("retention_refused",
+                          f"kind={kind} path outside the data directory: {path}", recording_id)
+            self.problems.append(f"{path} was not deleted: it is outside the data directories.")
+            return False
+        try:
+            path.unlink()
+        except OSError as exc:
+            log.error("could not delete %s: %s", path, exc)
+            self.problems.append(f"could not delete {path}: {exc}")
+            return False
+        return True
+
+    def _clear_derived(self, recording_id: str) -> bool:
+        """Remove what was made out of a recording's words. False leaves it for next time."""
+        from ..archive import remove_app_digest
+
+        archive = self._archive()
+        remove_app_digest(self.cfg)
+        for path in archive.derived_files(recording_id):
+            if not self._unlink(path, "derived", recording_id):
+                return False
+        failures = archive.forget_derived(recording_id)
+        self.problems += failures
+        return not failures
+
+    def finish_earlier_sweeps(self) -> None:
+        """
+        Complete the sweeps an earlier version left half done.
+
+        They deleted the files and kept the words in the index and in memory.
+        Somebody approved those deletions when they ran them, so this asks
+        nobody again. Quiet when the vault is locked: `retention` says it, and
+        this runs on every pass of `watch`.
+        """
+        items = self._leftovers()
+        if items and not self._archive().locked_out():
+            self._sweep(items)
+
+    def _leftovers(self) -> list[RetentionItem]:
+        return [
+            RetentionItem(recording_id=row["id"], kind=row["kind"], path=row["path"],
+                          expires_at="", exists=False, words=True)
+            for row in self.db.swept_but_kept() if holds_words(row["kind"], row["stage"])
+        ]
 
     # ---- audit trail ----------------------------------------------------
     def audit_cutoff(self, now: datetime | None = None) -> datetime:

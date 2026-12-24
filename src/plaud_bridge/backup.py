@@ -9,8 +9,9 @@ a backup must be safe to sit on an external drive or in a cloud folder that
 this tool does not control.
 
 That rule decides the format. Everything worth keeping -- the vault, the SQLite
-index, the sidecar state beside it, the outbox, the quarantine, and the config
-directory with its hand-tuned profiles -- goes into one tar, and the tar is
+index, the sidecar state beside it, the outbox, the quarantine, the memory
+ledgers, the kept originals of unencrypted recordings, and the config directory
+with its hand-tuned profiles -- goes into one tar, and the tar is
 encrypted with the vault's own streaming cipher before it touches the output
 path. The vault files inside are already ciphertext, but the index and the
 outbox hold work-profile content in the clear, so an unencrypted bundle would
@@ -18,11 +19,13 @@ quietly demote everything in it to the sensitivity of whatever folder it lands
 in. There is no plaintext fallback: no passphrase, no backup, said out loud --
 the same fail-closed stance as the vault itself.
 
-What is deliberately left out: data/inbox (transient input the pipeline
-consumes), data/work (scratch), and the logs. None of them can be brought back
-by a restore in any meaningful sense, and the inbox may hold raw audio the
-governing profile would never allow in an unencrypted-at-rest copy -- which the
-backup, once decrypted on some other machine, effectively is.
+What is deliberately left out: files still waiting in data/inbox (transient
+input the pipeline has not judged yet), data/work (scratch), and the logs. None
+of them can be brought back by a restore in any meaningful sense, and a waiting
+file may be raw audio the governing profile would never allow in an
+unencrypted-at-rest copy -- which the backup, once decrypted on some other
+machine, effectively is. data/inbox/_processed is different: those are originals
+the index points at, and an archive restored without them is missing files.
 
 Restore is the mirror image, with the failure mode inverted: a wrong passphrase
 or a tampered file must produce the vault's honest error and change NOTHING.
@@ -30,6 +33,10 @@ So the file is decrypted, unpacked, and checked against its manifest entirely
 in a temp directory, and only a bundle that survived all of that is moved into
 place. The half-restored archive this ordering prevents is worse than no
 restore at all, because it looks like a whole one.
+
+The folder restored into need not be the one the backup was made from. The index
+is pointed at its files where they landed, which for a new machine is the whole
+point of having a backup.
 """
 
 from __future__ import annotations
@@ -47,6 +54,7 @@ from . import __version__
 from .archive import remove_app_digest
 from .db import Database
 from .logging_setup import get
+from .memory import _memory_dir
 from .storage import Vault
 
 log = get("backup")
@@ -58,7 +66,7 @@ log = get("backup")
 BACKUP_AAD = "backup"
 
 FORMAT = "plaud-bridge-backup"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2      # 2: memory and originals
 MANIFEST_NAME = "manifest.json"
 
 # SQLite's shadow files. Never copied raw: the snapshot below folds the WAL
@@ -66,8 +74,17 @@ MANIFEST_NAME = "manifest.json"
 # SQLite gets handed someone else's uncommitted pages.
 _DB_SHADOWS = ("-wal", "-shm", "-journal")
 
-# The directory pieces whose destination is simply cfg.path(<name>).
-_DIR_PIECES = ("vault", "outbox", "quarantine")
+_DIR_PIECES = ("vault", "outbox", "quarantine", "memory", "originals")
+
+
+def _piece_root(cfg, name: str) -> Path:
+    """Where a directory piece lives on this machine."""
+    if name == "memory":
+        return _memory_dir(cfg)
+    if name == "originals":
+        return cfg.path("inbox") / "_processed"
+    return cfg.path(name)
+
 
 _KNOWN_PIECES = frozenset(_DIR_PIECES) | {"config", "index", "state"}
 
@@ -176,7 +193,7 @@ def create_backup(cfg, config_dir: Path, out: Path,
         remove_app_digest(cfg)
         members: list[tuple[str, Path, str]] = []
         for name in _DIR_PIECES:
-            root = cfg.path(name)
+            root = _piece_root(cfg, name)
             members += [(name, p, f"{name}/{p.relative_to(root)}") for p in _files_under(root)]
         root = Path(config_dir)
         members += [("config", p, f"config/{p.relative_to(root)}") for p in _files_under(root)]
@@ -335,8 +352,8 @@ def restore_backup(cfg, config_dir: Path, source: Path, force: bool = False) -> 
         # reached -- and handled below instead.
         occupied: list[str] = []
         for name in pieces:
-            if name in _DIR_PIECES and _files_under(cfg.path(name)):
-                occupied.append(f"{name} -> {cfg.path(name)}")
+            if name in _DIR_PIECES and _files_under(_piece_root(cfg, name)):
+                occupied.append(f"{name} -> {_piece_root(cfg, name)}")
             elif name == "index" and db_dest.exists():
                 occupied.append(f"index -> {db_dest}")
             elif name == "state":
@@ -354,7 +371,7 @@ def restore_backup(cfg, config_dir: Path, source: Path, force: bool = False) -> 
         for name in pieces:
             src_root = unpacked / name
             if name in _DIR_PIECES:
-                dest = cfg.path(name)
+                dest = _piece_root(cfg, name)
                 if _files_under(dest):
                     report.replaced.append(str(dest))
                 if dest.exists():
@@ -401,6 +418,7 @@ def restore_backup(cfg, config_dir: Path, source: Path, force: bool = False) -> 
     if db_dest.exists():
         db = Database(db_dest)
         try:
+            db.relocate([*(_piece_root(cfg, name) for name in _DIR_PIECES), db_dest.parent])
             db.audit(
                 "restore",
                 f"restored {', '.join(sorted(report.restored))} from {source.name}"

@@ -956,7 +956,7 @@ _PAGE = r"""<!doctype html>
   <div id="tab-tools" hidden>
     <div class="card">
       <label>Back up everything</label>
-      <p class="detail">One encrypted file: vault, index, outbox, quarantine, and your tuned
+      <p class="detail">One encrypted file: vault, index, memory, outbox, quarantine, and your tuned
       config. Safe on an external drive or a cloud folder. Restoring needs your passphrase
       &mdash; there is no recovery without it.</p>
       <div class="row">

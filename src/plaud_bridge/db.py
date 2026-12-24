@@ -4,11 +4,19 @@ SQLite index.
 The filesystem holds the artifacts; this holds the index that makes them
 searchable and filterable. Plain sqlite3, no ORM. Schema migrations are
 explicit and versioned so a five-year-old database still opens.
+
+File paths are kept relative to the folder this database is in, so the whole
+data directory can be moved, or restored on another machine, and still open.
+Everything read back through this class has absolute paths in it.
+
+Deleted content is overwritten rather than only unlinked (`secure_delete`):
+this file is what a retention sweep and `forget` are judged by.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -21,7 +29,20 @@ from .models import Recording
 
 log = get("db")
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2      # 2: artifact paths are relative
+
+# The artifacts that hold what was said, as opposed to the original file.
+WORDS = frozenset({"transcript", "analysis", "markdown"})
+
+
+def holds_words(kind: str, stage: str) -> bool:
+    """
+    Whether deleting this artifact is deleting what was said.
+
+    The original of a held recording counts. It was never analysed, so the
+    original is all there is, along with whatever the gate read out of it.
+    """
+    return kind in WORDS or stage == "quarantined"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -127,6 +148,28 @@ CREATE INDEX IF NOT EXISTS idx_audit_rec ON audit(recording_id);
 """
 
 
+def _drop_transcript(payload: dict[str, Any]) -> None:
+    """Every field `Recording.to_dict` withholds for an encrypted recording, and the names."""
+    transcript = payload.get("transcript")
+    if transcript:
+        transcript.pop("segments_withheld", None)
+        transcript.update(segments=[], speakers=[], expired=True)
+        (transcript.get("confidence_report") or {}).pop("worst", None)
+    (payload.get("compliance") or {}).pop("consent_quote", None)
+    routes = list(payload.get("routes") or [])
+    for episode in payload.get("episodes") or []:
+        episode["speakers"] = []
+        routes += episode.get("routes") or []
+    for route in routes:
+        route.pop("evidence", None)
+
+
+def _drop_analyses(payload: dict[str, Any]) -> None:
+    for analysis in payload.get("analyses") or []:
+        analysis.pop("fields_withheld", None)
+        analysis.update(fields={}, error="", expired=True)
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -135,6 +178,7 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.execute("PRAGMA journal_mode = WAL")
+        self._conn.execute("PRAGMA secure_delete = ON")
         self._migrate()
 
     def _migrate(self) -> None:
@@ -152,6 +196,105 @@ class Database:
                     f"database schema v{row['value']} is newer than this code "
                     f"(v{SCHEMA_VERSION}). Upgrade plaud-bridge."
                 )
+            elif int(row["value"]) < SCHEMA_VERSION:
+                self._repoint(cur, [self.path.parent])
+                cur.execute("UPDATE meta SET value=? WHERE key='schema_version'",
+                            (str(SCHEMA_VERSION),))
+                # Anything deleted before secure_delete was on is still in the
+                # file's free pages.
+                cur.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('compact_due','1')")
+            cur.execute("SELECT 1 FROM meta WHERE key='compact_due'")
+            due = cur.fetchone() is not None
+        if due:
+            self._compact()
+
+    def _compact(self) -> None:
+        """Rewrite the file without its free pages. Tried again next time if it cannot."""
+        try:
+            self._conn.execute("PRAGMA temp_store = MEMORY")    # not a readable copy on disk
+            self._conn.execute("VACUUM")
+            with self.tx() as cur:
+                cur.execute("DELETE FROM meta WHERE key='compact_due'")
+            self._flush()
+        except sqlite3.OperationalError as exc:
+            log.warning("could not compact the index yet, will try again: %s", exc)
+
+    def _flush(self) -> None:
+        """Move what is in the write-ahead log into the database, and empty the log."""
+        self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    # ---- where the files are ----------------------------------------------
+    def _stored(self, value: str) -> str:
+        """A path as this file keeps it: relative to our own folder when it is inside."""
+        for base in (self.path.parent, self.path.parent.resolve()):
+            try:
+                return Path(value).relative_to(base).as_posix()
+            except ValueError:
+                continue
+        return value
+
+    def _located(self, value: str) -> str:
+        """A stored path as an absolute one. An absolute path comes back unchanged."""
+        if not value or Path(value).is_absolute():
+            return value
+        return str(self.path.parent / value)
+
+    def _with_paths(self, payload: dict[str, Any], change) -> dict[str, Any]:
+        paths = payload.get("artifact_paths")
+        if paths:
+            payload["artifact_paths"] = {k: change(str(v)) for k, v in paths.items()}
+        return payload
+
+    def relocate(self, roots: list[Path]) -> int:
+        """
+        Point the index at its files under `roots`, and return how many moved.
+
+        For a restore. What the backup recorded is where things were on the
+        machine it was made on, which says nothing about where they are now.
+        """
+        with self.tx() as cur:
+            return self._repoint(cur, roots)
+
+    def _repoint(self, cur: sqlite3.Cursor, roots: list[Path]) -> int:
+        moved = 0
+
+        def now_at(value: str, recording_id: str) -> str:
+            # Split on both separators: the other machine may have been Windows.
+            parts = [p for p in re.split(r"[\\/]+", value) if p and not p.endswith(":")]
+            for start in range(len(parts) if ".." not in parts else 0):
+                tail = parts[start:]
+                # Every file this tool stores carries its recording's id, in its
+                # name or its folder. Without it a match would be a guess.
+                if not any(recording_id in part for part in tail):
+                    break
+                for root in roots:
+                    if root.joinpath(*tail).is_file():
+                        return self._stored(str(root.joinpath(*tail)))
+            return self._stored(value)
+
+        cur.execute("SELECT recording_id, kind, path FROM artifacts")
+        for row in cur.fetchall():
+            path = now_at(row["path"], row["recording_id"])
+            if path != row["path"]:
+                moved += 1
+                cur.execute("UPDATE artifacts SET path=? WHERE recording_id=? AND kind=?",
+                            (path, row["recording_id"], row["kind"]))
+        cur.execute("SELECT id FROM recordings")
+        for recording_id in [r["id"] for r in cur.fetchall()]:
+            cur.execute("SELECT payload_json FROM recordings WHERE id=?", (recording_id,))
+            before = cur.fetchone()["payload_json"]
+            try:
+                payload = json.loads(before)
+            except ValueError:
+                continue        # `verify` and `search` already say what they cannot read
+            def change(value: str, rid: str = recording_id) -> str:
+                return now_at(value, rid)
+
+            after = json.dumps(self._with_paths(payload, change), ensure_ascii=False)
+            if after != before:
+                cur.execute("UPDATE recordings SET payload_json=? WHERE id=?",
+                            (after, recording_id))
+        return moved
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Cursor]:
@@ -207,11 +350,10 @@ class Database:
         # must not leave its transcript or its extracted quotes sitting here in
         # the clear; the vault copy is the one that keeps the words.
         encrypted = rec.is_encrypted
-        payload = rec.to_json(
-            indent=None,
+        payload = json.dumps(self._with_paths(rec.to_dict(
             include_transcript=not encrypted,
             include_analysis_fields=not encrypted,
-        )
+        ), self._stored), ensure_ascii=False)
         try:
             self._upsert(rec, payload, encrypted)
         except sqlite3.IntegrityError as exc:
@@ -293,9 +435,53 @@ class Database:
         if payload is None:
             return
         payload["artifact_paths"] = paths
+        self._store_payload(recording_id, payload)
+
+    def _store_payload(self, recording_id: str, payload: dict[str, Any]) -> None:
+        body = json.dumps(self._with_paths(payload, self._stored), ensure_ascii=False)
         with self.tx() as cur:
-            cur.execute("UPDATE recordings SET payload_json=? WHERE id=?",
-                        (json.dumps(payload, ensure_ascii=False), recording_id))
+            cur.execute("UPDATE recordings SET payload_json=? WHERE id=?", (body, recording_id))
+
+    def expire(self, recording_id: str, kind: str) -> None:
+        """
+        Forget one kind of artifact, and whatever the index copied out of it.
+
+        An unencrypted recording keeps its words in this file too, so deleting
+        only the transcript left the whole conversation here and searchable.
+        For a held recording the original is all there ever was, and the words
+        read from it go with it.
+        """
+        payload = self.load(recording_id)
+        if payload is not None:
+            (payload.get("artifact_paths") or {}).pop(kind, None)
+            held = payload.get("stage") == "quarantined"
+            if held or kind == "transcript":
+                _drop_transcript(payload)
+            if held or kind == "analysis":
+                _drop_analyses(payload)
+                with self.tx() as cur:
+                    cur.execute("UPDATE analyses SET fields_json='{}', error=NULL "
+                                "WHERE recording_id=?", (recording_id,))
+            self._store_payload(recording_id, payload)
+        self.drop_artifact(recording_id, kind)
+        self._flush()
+
+    def swept_but_kept(self) -> list[dict[str, Any]]:
+        """
+        Files that were swept while the index kept the rest: id, stage, kind, path.
+
+        The path is still listed, there is no artifact row, and nothing is on
+        disk. Only a sweep by an earlier version leaves that.
+        """
+        with self.tx() as cur:
+            cur.execute(
+                "SELECT r.id, r.stage, j.key kind, j.value path FROM recordings r, "
+                "json_each(CASE WHEN json_valid(r.payload_json) THEN r.payload_json "
+                "ELSE '{}' END, '$.artifact_paths') j "
+                "WHERE NOT EXISTS (SELECT 1 FROM artifacts a "
+                "WHERE a.recording_id = r.id AND a.kind = j.key) ORDER BY r.id, j.key"
+            )
+            return [r for r in self._artifacts(cur) if not Path(r["path"]).exists()]
 
     def record_artifact(self, recording_id: str, kind: str, path: str,
                         encrypted: bool, expires_at: datetime | None) -> None:
@@ -309,7 +495,7 @@ class Database:
                 (
                     recording_id,
                     kind,
-                    path,
+                    self._stored(path),
                     1 if encrypted else 0,
                     datetime.now(timezone.utc).isoformat(),
                     expires_at.isoformat() if expires_at else None,
@@ -345,7 +531,7 @@ class Database:
         with self.tx() as cur:
             cur.execute("SELECT payload_json FROM recordings WHERE id=?", (recording_id,))
             row = cur.fetchone()
-            return json.loads(row["payload_json"]) if row else None
+            return self._with_paths(json.loads(row["payload_json"]), self._located) if row else None
 
     def query(self, profile_id: str | None = None, since_days: int | None = None,
               until: datetime | None = None, stage: str | None = None,
@@ -386,7 +572,15 @@ class Database:
 
         with self.tx() as cur:
             cur.execute(" ".join(sql), params)
-            return [dict(r) for r in cur.fetchall()]
+            rows = [dict(r) for r in cur.fetchall()]
+        for row in rows:
+            try:
+                payload = json.loads(row["payload_json"])
+            except ValueError:
+                continue        # the caller says so; it has to parse this too
+            row["payload_json"] = json.dumps(self._with_paths(payload, self._located),
+                                             ensure_ascii=False)
+        return rows
 
     def audit_log(self, recording_id: str | None = None, action: str | None = None,
                   actor: str | None = None, since_days: int | None = None,
@@ -418,10 +612,15 @@ class Database:
         now = now or datetime.now(timezone.utc)
         with self.tx() as cur:
             cur.execute(
-                "SELECT * FROM artifacts WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                "SELECT a.*, r.stage FROM artifacts a JOIN recordings r ON r.id = a.recording_id "
+                "WHERE a.expires_at IS NOT NULL AND a.expires_at <= ? "
+                "ORDER BY a.recording_id, a.kind",
                 (now.isoformat(),),
             )
-            return [dict(r) for r in cur.fetchall()]
+            return self._artifacts(cur)
+
+    def _artifacts(self, cur: sqlite3.Cursor) -> list[dict[str, Any]]:
+        return [{**dict(r), "path": self._located(r["path"])} for r in cur.fetchall()]
 
     def count_recordings(self, profile_id: str | None = None,
                          since_days: int | None = None) -> int:
@@ -458,13 +657,13 @@ class Database:
     def all_artifacts(self) -> list[dict[str, Any]]:
         with self.tx() as cur:
             cur.execute("SELECT * FROM artifacts ORDER BY recording_id, kind")
-            return [dict(r) for r in cur.fetchall()]
+            return self._artifacts(cur)
 
     def artifacts_for(self, recording_id: str) -> list[dict[str, Any]]:
         with self.tx() as cur:
             cur.execute("SELECT * FROM artifacts WHERE recording_id=? ORDER BY kind",
                         (recording_id,))
-            return [dict(r) for r in cur.fetchall()]
+            return self._artifacts(cur)
 
     def delete_recording(self, recording_id: str) -> None:
         """
@@ -484,6 +683,7 @@ class Database:
                 (recording_id, recording_id),
             )
             cur.execute("DELETE FROM recordings WHERE id=?", (recording_id,))
+        self._flush()
 
     def failed_analyses(self) -> list[str]:
         """Finished recordings with at least one profile's analysis in error."""

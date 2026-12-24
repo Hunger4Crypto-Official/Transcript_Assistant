@@ -218,6 +218,9 @@ class Archive:
         self.db = db
         self.vault = vault or Vault.for_config(cfg)
         self.roots = owned_roots(cfg)
+        # What each saved answer cites. Opening one costs a key derivation, and
+        # a sweep asks about every recording it clears.
+        self._cited: dict[Path, set] = {}
 
     # =====================================================================
     # Reading
@@ -557,6 +560,10 @@ class Archive:
             return []
         hits: list[Path] = []
         for path in sorted(ask_dir.glob("*.enc")):
+            if path in self._cited:
+                if recording_id in self._cited[path]:
+                    hits.append(path)
+                continue
             try:
                 # save_answer writes these with an empty AAD (no recording id
                 # is bound, because an answer can cite several); read them the
@@ -569,13 +576,24 @@ class Archive:
                 continue
             cited = set(payload.get("recordings_used") or [])
             cited.update(c.get("recording_id") for c in payload.get("citations") or [])
+            self._cited[path] = cited
             if recording_id in cited:
                 hits.append(path)
         return hits
 
-    def _derived_stores_present(self, recording_id: str) -> bool:
+    def locked_out(self) -> str:
         """
-        Whether any ENCRYPTED store that could hold this recording lives on disk.
+        Why a recording's words cannot be removed completely right now, or "".
+
+        Said by `forget` and by the retention sweep, which both have to reach
+        what was derived from a recording and cannot open it without the key.
+        """
+        vault_ok, why = self.vault.ready()
+        return why if not vault_ok and self._derived_stores_present() else ""
+
+    def _derived_stores_present(self) -> bool:
+        """
+        Whether any ENCRYPTED store that could hold a recording's words is on disk.
 
         These are the stores `forget` cannot purge without the passphrase: the
         memory ledgers, the saved answers, and the follow-up state file. Their
@@ -606,6 +624,23 @@ class Archive:
             pass
         return False
 
+    def forget_derived(self, recording_id: str) -> list[str]:
+        """Take one recording out of memory and the follow-up statuses. Returns problems."""
+        failures: list[str] = []
+        try:
+            from .followups import forget_recording as forget_followups
+            forget_followups(self.cfg, self.vault, recording_id)
+        except Exception as exc:  # noqa: BLE001 - a convenience store, not the record
+            failures.append(f"follow-up state: {exc}")
+        try:
+            from .memory import MemoryStore
+            store = MemoryStore(self.cfg, self.vault)
+            store.forget_recording(recording_id)
+            failures.extend(store.problems)
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"memory ledgers: {exc}")
+        return failures
+
     def forget(self, recording_id: str) -> tuple[int, list[str]]:
         """
         Delete a recording and everything belonging to it.
@@ -623,8 +658,7 @@ class Archive:
         The audit entry is written BEFORE anything is removed, so a crash
         halfway through still leaves evidence that a deletion was attempted.
         """
-        vault_ok, why = self.vault.ready()
-        if not vault_ok and self._derived_stores_present(recording_id):
+        if why := self.locked_out():
             self.db.audit(
                 "forget_refused",
                 f"vault locked ({why}); refused to half-delete", recording_id, actor="human",
@@ -667,18 +701,7 @@ class Archive:
 
         # Encrypted derived stores. The vault is ready (guarded above), so these
         # can be purged now rather than left to leak the words the files carried.
-        try:
-            from .followups import forget_recording as forget_followups
-            forget_followups(self.cfg, self.vault, recording_id)
-        except Exception as exc:  # noqa: BLE001 - a convenience store, not the record
-            failures.append(f"follow-up state: {exc}")
-        try:
-            from .memory import MemoryStore
-            store = MemoryStore(self.cfg, self.vault)
-            store.forget_recording(recording_id)
-            failures.extend(store.problems)
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"memory ledgers: {exc}")
+        failures += self.forget_derived(recording_id)
 
         self.db.delete_recording(recording_id)
         self.db.audit("forget_complete", f"removed {removed} file(s)", recording_id, actor="human")

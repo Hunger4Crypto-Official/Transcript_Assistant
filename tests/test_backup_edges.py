@@ -34,6 +34,7 @@ from plaud_bridge.backup import (
 )
 from plaud_bridge.db import Database
 from plaud_bridge.followups import FollowUp, _load_state, set_status, stable_id
+from plaud_bridge.memory import MemoryStore
 from plaud_bridge.pipeline import Pipeline
 from plaud_bridge.storage import Vault
 
@@ -260,8 +261,8 @@ def _with_state(tmp_path, monkeypatch):
 
 
 def _wipe_except(cfg, keep: Path | None) -> None:
-    for name in ("vault", "outbox", "quarantine"):
-        shutil.rmtree(cfg.path(name), ignore_errors=True)
+    for folder in (*(cfg.path(n) for n in ("vault", "outbox", "quarantine")), MemoryStore(cfg).dir):
+        shutil.rmtree(folder, ignore_errors=True)
     for path in list(cfg.path("database").parent.iterdir()):
         if path.is_file() and path != keep:
             path.unlink()

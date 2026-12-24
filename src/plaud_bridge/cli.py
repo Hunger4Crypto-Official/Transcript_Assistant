@@ -1552,11 +1552,16 @@ def cmd_retention(args) -> int:
         if not dry and not plan.empty:
             if not args.yes and not _confirm(
                 f"Delete {len(plan.items)} artifact(s)"
+                + (f", the words of {len(plan.losing_words)} recording(s)"
+                   if plan.losing_words else "")
                 + (f" and {plan.audit_rows} audit row(s)" if plan.audit_rows else "")
                 + "? Type DELETE: ", "DELETE"):
                 return 1
             removed = sweeper.execute(plan)
             print(f"deleted {removed} artifact(s)")
+            for problem in sweeper.problems:
+                print(f"  {problem}", file=sys.stderr)
+            return 1 if sweeper.problems else 0
         return 0
     finally:
         db.close()
@@ -2037,7 +2042,7 @@ def cmd_backup(args) -> int:
         print(f"  {name:12s} {count} file(s)")
     if report.skipped:
         print(f"  nothing to include from: {', '.join(report.skipped)}")
-    print("  (data/inbox and data/work are transient and are left out)")
+    print("  (files still waiting in data/inbox, and data/work, are left out)")
     print(f"\nwrote {report.path} ({report.size_bytes:,} bytes)")
     print("\nRestoring needs the passphrase in PLAUD_BRIDGE_PASSPHRASE. It is not")
     print("stored in this file or anywhere else. Lose the passphrase and this")
@@ -2072,6 +2077,9 @@ def cmd_restore(args) -> int:
     if report.config_skipped:
         print("\nThe config directory was left as it is; the backup's copy is only")
         print("restored with --force, so a tuned profile is never silently undone.")
+    if "memory" not in report.restored:
+        print("\nThis backup holds no memory ledgers. Rebuild them from the archive with:\n"
+              "  python run.py memory --rebuild")
     print("\nRun `python run.py verify` to confirm every artifact still opens.")
     return 0
 

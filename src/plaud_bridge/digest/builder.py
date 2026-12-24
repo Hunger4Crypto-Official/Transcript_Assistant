@@ -269,6 +269,7 @@ class DigestBuilder:
                         ).line(),
                         "fields": analysis.get("fields", {}),
                         "error": analysis.get("error") or unopened,
+                        "expired": bool(analysis.get("expired")),
                         "artifacts": payload.get("artifact_paths", {}),
                     }
                 )
@@ -461,7 +462,8 @@ class DigestBuilder:
                         ), ""]
 
                 if shown == 0:
-                    out += [voice.text("digest.entry.nothing_extracted"), ""]
+                    out += [voice.text("digest.entry.expired" if entry["expired"]
+                                       else "digest.entry.nothing_extracted"), ""]
 
         # --- footer -------------------------------------------------------
         if opts.include_costs:

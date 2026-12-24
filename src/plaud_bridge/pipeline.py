@@ -647,7 +647,16 @@ class Pipeline:
             )
 
     def _discard_attempt(self, rec: Recording) -> None:
-        """Remove what a failed run wrote before it failed. _persist names are never reused."""
+        """
+        Remove what a failed run wrote before it failed. _persist names are never reused.
+
+        Its words go from the record too. They have no artifact, so no expiry,
+        and the original they came from is still in the inbox.
+        """
+        rec.transcript, rec.analyses, rec.episodes = None, [], []
+        rec.compliance.consent_quote = ""
+        for match in rec.routes:
+            match.evidence = []
         for kind in ("transcript", "analysis"):
             path = rec.artifact_paths.pop(kind, None)
             if path:
@@ -954,6 +963,7 @@ class Pipeline:
         """
         stats = RunStats()
         self._secure_held()
+        self.retention.finish_earlier_sweeps()
         files = [only] if only else self.discover()
         if limit:
             files = files[:limit]
