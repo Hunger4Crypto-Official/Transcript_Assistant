@@ -2167,8 +2167,11 @@ def cmd_app(args) -> int:
             import threading
             import urllib.request
 
+            from .http_util import open_url
+
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
-            page = urllib.request.urlopen(url, timeout=10)
+            # Not through a proxy: the link holds this session's key.
+            page = open_url(urllib.request.Request(url), 10, direct=True)
             body = page.read()
             ok = page.status == 200 and app.token.encode() in body
             print(f"\napp probe: {'ok' if ok else 'FAILED'} -- "

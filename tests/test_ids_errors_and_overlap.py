@@ -499,6 +499,15 @@ def test_a_local_model_is_never_reached_through_a_proxy(sandbox, model_and_proxy
     assert proxy.seen == []
 
 
+def test_the_apps_self_check_does_not_hand_its_link_to_a_proxy(
+        tmp_path, model_and_proxy, monkeypatch, capsys):
+    _model, proxy = model_and_proxy
+    monkeypatch.setattr("urllib.request._opener", None)     # it remembers the first proxy it saw
+    assert main(["app", "--probe", "--port", "0", "--home", str(tmp_path / "home")]) == 0
+    assert "app probe: ok" in capsys.readouterr().out
+    assert proxy.seen == []
+
+
 def test_a_cloud_provider_still_uses_the_system_proxy(model_and_proxy, monkeypatch):
     model, proxy = model_and_proxy
     monkeypatch.setattr("urllib.request._opener", None)     # it remembers the first proxy it saw
