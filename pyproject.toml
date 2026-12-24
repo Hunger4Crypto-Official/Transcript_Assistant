@@ -59,7 +59,9 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# The reason for every skip, and nothing that makes a run quieter: a `-q` here and
+# another on the command line together hide how many tests ran.
+addopts = "-rs"
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]

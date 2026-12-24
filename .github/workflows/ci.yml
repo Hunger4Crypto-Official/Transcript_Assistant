@@ -1,28 +1,71 @@
 name: CI
 
+# Once per commit. A pull request shows the checks of the branch it came from, so a
+# `pull_request` trigger would only run everything a second time.
 on:
   push:
     branches: ["**"]
-  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Nothing in the suite may need a key, a passphrase, or a cloud provider. Blank
+# rather than unset, so that a test which starts needing one fails here.
+env:
+  GROQ_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  HUGGINGFACE_TOKEN: ""
+  PLAUD_BRIDGE_PASSPHRASE: ""
+
 jobs:
+  # Says whether a branch changes anything but documents. There is no `paths:` filter
+  # above on purpose: a run that never starts leaves a required check waiting for
+  # good, while a job skipped here is an answer that `all checks` can read. The whole
+  # branch is compared with main, not the last push, so a change to a document cannot
+  # hide a red commit under it. Anything unclear counts as code.
+  changes:
+    runs-on: ubuntu-26.04
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare the branch with main
+        id: diff
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ] \
+              && base=$(git merge-base origin/main HEAD); then
+            changed=$(git diff --name-only --no-renames "$base" HEAD)
+            if [ -n "$changed" ] && ! grep -qvE '\.md$' <<< "$changed"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # Every Python the project supports runs the whole suite once: the oldest and the
+  # newest here, 3.12 under `coverage`, and 3.13 under `real-audio`. No ffmpeg and no
+  # faster-whisper, on purpose.
   test:
     name: test (python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.14"]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -36,35 +79,59 @@ jobs:
       - name: Test
         run: python -m pytest tests/ -q
 
-      # The suite runs without ffmpeg, faster-whisper, or any API key on
-      # purpose: nothing in it may reach a network or a cloud provider. This
-      # step fails the build if a test ever starts needing one.
-      - name: Confirm the suite needs no cloud credentials
-        env:
-          GROQ_API_KEY: ""
-          ANTHROPIC_API_KEY: ""
-          HUGGINGFACE_TOKEN: ""
-          PLAUD_BRIDGE_PASSPHRASE: ""
+  # The tests that need real audio skip everywhere else. The first two commands fail
+  # the job if they would skip here as well.
+  real-audio:
+    name: the suite with ffmpeg
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: |
+          pip install --require-hashes -r requirements/dev.txt
+          pip install --no-deps --no-build-isolation -e .
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
+      - name: Test
         run: python -m pytest tests/ -q
 
+  # Always runs, for a branch of documents too: the second step is what reads them.
   lint:
-    runs-on: ubuntu-latest
+    name: lint and documents
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements/*.txt
-      - run: pip install --require-hashes -r requirements/dev.txt
-      - run: ruff check src tests scripts run.py
+      - run: |
+          pip install --require-hashes -r requirements/dev.txt
+          pip install --no-deps --no-build-isolation -e .
+      - run: ruff check .
+      - name: The workflows and the lists of requirements agree
+        run: >
+          python -m pytest tests/test_workflows.py
+          tests/test_packaging.py
+          tests/test_cli_routes.py::test_the_readme_only_documents_real_commands -q
 
   smoke:
     name: smoke (every CLI route)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -79,19 +146,16 @@ jobs:
       # also fails when a new subcommand lands with no coverage, which is the
       # property that keeps the claim honest.
       - name: Every route a person can reach
-        env:
-          GROQ_API_KEY: ""
-          ANTHROPIC_API_KEY: ""
-          HUGGINGFACE_TOKEN: ""
-          PLAUD_BRIDGE_PASSPHRASE: ""
         run: python scripts/smoke.py
 
   coverage:
     name: coverage floor
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -106,18 +170,16 @@ jobs:
       # rounded down; it goes up when the measurement goes up and is never
       # lowered to make a build pass. A drop means untested code landed.
       - name: Line and branch coverage above the floor
-        env:
-          GROQ_API_KEY: ""
-          ANTHROPIC_API_KEY: ""
-          HUGGINGFACE_TOKEN: ""
         run: make coverage
 
   local-decode:
     name: local transcription can read audio
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -144,10 +206,10 @@ jobs:
 
   compliance-guards:
     name: compliance guards
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -180,4 +242,32 @@ jobs:
                   "this check in the same commit."
               )
           print("ok:", sorted(CODE_ENFORCED_LOCAL_ONLY))
+          PY
+
+  # The one check to require before a merge (README, "Before anything reaches main").
+  # It answers for all the others, so the rule on GitHub stays right when a job is
+  # added or renamed. A skipped job passes only when the branch is all documents.
+  all-checks:
+    name: all checks
+    if: always()
+    needs: [changes, test, real-audio, lint, smoke, coverage, local-decode, compliance-guards]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Every job passed, or was not needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          jobs = json.loads(os.environ["NEEDS"])
+          fine = {"success"}
+          if jobs["changes"]["outputs"].get("code") == "false":
+              fine.add("skipped")
+          for name, job in jobs.items():
+              print(f"{name}: {job['result']}")
+          bad = sorted(name for name, job in jobs.items() if job["result"] not in fine)
+          if bad:
+              raise SystemExit(f"not passed: {', '.join(bad)}")
           PY

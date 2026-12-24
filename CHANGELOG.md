@@ -25,6 +25,16 @@ to `watch --once`.
   The token goes to GitHub and is not repeated to the storage host it redirects to.
 - **The licence is declared in the form setuptools keeps.** The old one stops
   building in February 2027.
+- **A tagged build can publish its release.** The workflow's token could only read, so
+  the first release would have been built and then refused. Publishing is now a job of
+  its own, and the only one that may write to the repository.
+- **The ffmpeg inside the Windows app is checked.** The build stops unless the download
+  is the exact file expected. Every GitHub action is pinned to a commit and every
+  runner names its system version.
+- **CI runs each commit once,** where it ran the suite nine times. Each supported
+  Python runs it once, one of them with ffmpeg, so the tests that need real audio run
+  somewhere. The log says how many tests ran and why any was skipped. A branch of
+  documents skips the long jobs. One check, `all checks`, answers for the rest.
 
 - **Speaker labels work with pyannote.audio 4, and need it.** Version 4 renamed the
   token argument and wrapped the result, so every recording came back in one voice

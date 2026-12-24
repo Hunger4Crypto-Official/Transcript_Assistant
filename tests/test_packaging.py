@@ -128,7 +128,13 @@ def test_dependabot_watches_the_locks_the_ranges_and_the_actions():
 # Which Python, and the licence
 # =========================================================================
 def test_every_place_that_names_a_python_agrees():
-    tested = CI["jobs"]["test"]["strategy"]["matrix"]["python-version"]
+    """The whole suite runs once on each: two in the matrix, two in jobs of their own."""
+    jobs = CI["jobs"]
+    tested = list(jobs["test"]["strategy"]["matrix"]["python-version"])
+    for name in ("coverage", "real-audio"):
+        setup = next(s for s in jobs[name]["steps"] if "setup-python" in s.get("uses", ""))
+        tested.append(setup["with"]["python-version"])
+    tested.sort()
     assert tested == ["3.11", "3.12", "3.13", "3.14"]
     assert PROJECT["project"]["requires-python"] == f">={tested[0]}"
     assert PROJECT["tool"]["ruff"]["target-version"] == "py" + tested[0].replace(".", "")
