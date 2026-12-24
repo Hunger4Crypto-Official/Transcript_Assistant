@@ -151,9 +151,11 @@ The same recording also **stays on this machine and is encrypted at rest** if it
 uses any word of a profile that asks for that, whatever profile it was filed
 under. A family argument that happens to say "close", "activity", and "training"
 matches Sales Trainer on words alone; it is filed there, and that no longer means
-it can be sent to a cloud model or left readable. Even with no such word in it, a
-match no model confirmed does not use the cloud, unless you named the file after a
-profile that permits it.
+it can be sent to a cloud model or left readable. The same goes for a match no
+model confirmed that has no such word in it: nobody can list every word a private
+conversation might use. It is kept local and encrypted, unless you named the file
+after a profile that permits the cloud. So without a local model, processing a
+coaching session that is not named as one needs the passphrase too.
 
 ### What the software cannot check
 

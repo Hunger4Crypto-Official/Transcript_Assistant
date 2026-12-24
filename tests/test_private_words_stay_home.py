@@ -252,6 +252,11 @@ def test_without_any_private_word_a_guess_still_does_not_reach_the_cloud(tmp_pat
     assert [r["profile_id"] for r in filed["routes"]] == ["sales_trainer"]
     assert filed["compliance"]["force_local_processing"] is True
     assert any("matched on keywords alone" in r for r in filed["compliance"]["reasons"])
+    # Nor is it left where anybody can read it, which is the same guess.
+    assert filed["compliance"]["encrypt_at_rest"] is True
+    data = tmp_path / "data"
+    for path in data.rglob("*"):
+        assert not path.is_file() or b"splitting up" not in path.read_bytes(), path
 
 
 COACHING_MORNING = "\n".join(
@@ -357,6 +362,50 @@ def test_a_brief_and_a_draft_of_an_unclassified_recording_stay_local(tmp_path, m
     finally:
         pipe.close()
     assert asked and all(asked)
+
+
+@pytest.mark.parametrize("body,ruled_out,claims", [
+    (ARGUMENT, False, {"sales_trainer"}),
+    (KITCHEN, True, {"sales_trainer", "husband"}),
+], ids=["no model classified it", "husband and sales trainer"])
+def test_a_brief_with_nothing_but_notes_to_go_on_stays_local(
+    tmp_path, monkeypatch, body, ruled_out, claims
+):
+    """
+    Follow-ups carry the same two facts, and used to be the only thing tested.
+    With none, the digest entry alone has to say who the words belong to.
+    """
+    asked = []
+
+    def notes_only(cfg, system, user, local_only=False, max_tokens=None):
+        if '"scores"' in user:
+            if not ruled_out:
+                raise LLMError("no routing model")
+            return {"scores": [{"profile_id": p, "score": 0.9 if p in claims else 0.0}
+                               for p in ("husband", "sales_trainer", "father", "insurance_agent")]
+                    }, LLMResponse(provider="stub", model="stub")
+        asked.append((local_only, user))
+        return {"principles": [{"timestamp": "00:00", "speaker": "Sasson",
+                                "text": body.splitlines()[0].partition(": ")[2]}],
+                }, LLMResponse(provider="stub", model="stub")
+
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, notes_only)
+    monkeypatch.setattr("plaud_bridge.brief.complete_json", notes_only)
+    _filed(cfg, "REC0050.txt", body)
+    pipe = Pipeline(cfg)
+    try:
+        archive = Archive(cfg, pipe.db)
+        assert collect(cfg, pipe.db, archive, include_personal=True) == [], "the case has changed"
+        sections = DigestBuilder(cfg, pipe.db)._collect(
+            DigestOptions(days=3650, include_personal=True))
+        entry = next(s for s in sections if s.profile_id == "sales_trainer").entries[0]
+        assert set(entry["profile_ids"]) == claims and entry["local_only"] is True
+        asked.clear()
+        assert build_brief(cfg, pipe.db, archive, days=3650, include_personal=True).local_only
+    finally:
+        pipe.close()
+    assert len(asked) == 1 and asked[0][0] is True
+    assert body.split()[4] in asked[0][1], "the brief was asked without the notes"
 
 
 def test_a_model_that_skipped_a_private_profile_has_not_ruled_it_out(sandbox):

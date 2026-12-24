@@ -130,7 +130,11 @@ class ComplianceGate:
             else:
                 verdict.reasons.append("local-only processing required by profile policy")
         else:
-            verdict.force_local_processing, why = self._unclassified(rec, doubts)
+            unproven, why = self._unclassified(rec, doubts)
+            verdict.force_local_processing = unproven
+            # The same doubt decides both. A guess that is not good enough to send
+            # the words out is not good enough to leave them readable in a file.
+            verdict.encrypt_at_rest = verdict.encrypt_at_rest or unproven
             if why:
                 verdict.reasons.append(why)
 
@@ -263,7 +267,8 @@ class ComplianceGate:
 
     def _unclassified(self, rec: Recording, doubts: list) -> tuple[bool, str]:
         """
-        Whether to keep a recording local because nothing could classify it.
+        Whether to keep a recording local, and encrypted, because nothing could
+        classify it.
 
         Every matched profile permits the cloud, and with no model to route it
         that match is a handful of everyday words: a marital argument that says
@@ -275,7 +280,7 @@ class ComplianceGate:
         private = [p.name for p in doubts if forbids_cloud(p)]
         if private:
             return True, (
-                "local-only: it uses words from " + ", ".join(private)
+                "local-only and encrypted: it uses words from " + ", ".join(private)
                 + ", and no model ruled that out"
             )
         scored = any(r.llm_score > 0 for r in rec.routes)
@@ -283,7 +288,7 @@ class ComplianceGate:
             return False, ""
         named, _why = named_for_cloud(self.cfg, rec.source_name)
         return not named, "" if named else (
-            "local-only: matched on keywords alone, because no model could classify "
+            "local-only and encrypted: matched on keywords alone, because no model could classify "
             + ("part of it" if scored else "it")
         )
 

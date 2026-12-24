@@ -108,8 +108,8 @@ ADR-034 has the reasoning for what follows.
 - **A recording no model could classify is not sent to the cloud**, and neither is one
   where the model answered for some of the day and not the rest. With a cloud key
   and no local model, a few everyday words were enough to file a family recording
-  as Sales Trainer, unencrypted, and send it. Now it stays local, and is encrypted
-  if it uses any word of a profile that encrypts. To have a coaching session
+  as Sales Trainer, unencrypted, and send it. Now it stays local and is encrypted,
+  whatever words it uses, so processing one needs the passphrase. To have a coaching session
   analysed in the cloud without a local model, name the file after the profile:
   `sales_trainer-july.mp3`. The same goes for cloud transcription, where a file
   named `next time.mp3` used to qualify.
