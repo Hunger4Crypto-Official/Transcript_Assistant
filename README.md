@@ -620,7 +620,11 @@ older version will then refuse to read it, so the copy is the only way back:
    **before** you pull. A `backup` made by the old version is not enough: before
    this release it left out memory and `data/inbox/_processed`. One made by the
    new version is not a way back either, because making it converts the index.
-3. Pull, `pip install --require-hashes -r requirements/runtime.txt`, and run `python run.py doctor`.
+3. Pull. Python 3.11 is the oldest version that works now, and a virtual environment
+   keeps the one it was made with: if `python --version` inside yours says 3.10,
+   delete the `.venv` folder and make it again with 3.11 or newer, as in the install
+   steps above. Then `pip install --require-hashes -r requirements/runtime.txt`, and
+   run `python run.py doctor`.
 4. If you have a cron line that says `plaud-bridge run`, change it to
    `plaud-bridge watch --once`.
 
