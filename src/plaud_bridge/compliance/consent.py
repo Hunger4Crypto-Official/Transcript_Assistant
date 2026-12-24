@@ -137,7 +137,8 @@ def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
         # They have said yes and the talk goes on. Only a change of heart counts.
         return phrases.UNSURE if objects else phrases.NO_ANSWER
     answer = phrases.read_reply(turn.text, ask, names)
-    if answer == phrases.DECLINES and not objects and (interrupted or ask.kind == phrases.LOOSE):
+    if answer == phrases.DECLINES and (ask.guessed or not objects and (
+            interrupted or ask.kind == phrases.LOOSE)):
         # A bare no, and it is not certain that recording is what it is about.
         return phrases.UNSURE
     if answer == phrases.AGREES and (interrupted or ask.kind == phrases.LOOSE):
