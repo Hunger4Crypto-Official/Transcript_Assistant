@@ -34,6 +34,9 @@ was argued for in an ADR or a red-team pass:
 - **A label is attribution, not identity.** Speaker names carry
   `voice_verified`; placeholders are bucketed as "(unidentified speakers)"
   rather than presented as people.
+- **A recording is as private as its strictest profile, everywhere.** Not only while
+  it is processed: anything that reads stored recordings decides locality and the
+  personal filter with `policy.py`, from the whole record (ADR-034).
 - **`forget` reaches everything.** Drafts, answers, memory, follow-ups,
   quarantine. A derived cache that survives `forget` is a leak — which is why
   `insights.py` deliberately stores nothing.
@@ -75,6 +78,12 @@ gate passed. Two habits close it:
 
 Any test touching preflight/readiness must decide ffmpeg's presence itself
 (see `_ffmpeg` in `tests/test_desktop_edges.py`), never inherit it.
+
+The app's page is a string in `desktop/server.py`, and most tests only see what the
+server answers. After changing it, run `tests/test_page_in_browser.py` with node and
+Playwright on PATH (they are here, at /opt/node22), and look at the page:
+`PAGE_SHOTS=<folder>` saves every tab in both themes. It is skipped where Playwright
+is missing, CI included, so nothing else will tell you.
 
 Adding a CLI route means updating four places or the parity tests fail, by
 design: `cli.py`'s parser + docstring, `run.py`'s docstring, `scripts/smoke.py`

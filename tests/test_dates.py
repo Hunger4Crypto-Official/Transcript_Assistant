@@ -173,7 +173,7 @@ def test_a_correction_waits_for_a_run_to_finish(sandbox, tmp_path, monkeypatch):
     monkeypatch.setattr(controller, "load_config", lambda _brain: cfg)
     with run_lock(cfg.path("work")):
         for answer in (controller.set_date("rec_a", "2023-03-01"), controller.forget("rec_a"),
-                       controller.sweep("x"), controller.restore(tmp_path / "a.pbb")):
+                       controller.quarantine_forget("rec_a"), controller.sweep("x"), controller.restore(tmp_path / "a.pbb")):
             assert answer["ok"] is False and "being processed right now" in answer["error"]
 
 

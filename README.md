@@ -811,6 +811,17 @@ whole file, the index holding no plaintext copy of an encrypted transcript, a
 refusal never counting as consent. A failure in that file is a privacy
 regression, not a bug.
 
+Next to it, **`test_private_words_stay_home.py`** follows a recording's words after
+the gate: into the memory briefing for the next recording, a brief, a draft, and an
+answer.
+
+**`test_page_in_browser.py`** drives the app's page in a real browser: uploads, the
+keyboard, the player, and the contrast of what is painted. It needs node and
+Playwright and is skipped without them (`npm install -g playwright && npx playwright
+install chromium`), so run it before changing the page. The labels, roles, and
+colours that can be read off the source are checked everywhere, in
+`test_page_accessibility.py`.
+
 After that: `test_config.py` for the local-only locks, `test_end_to_end.py` for
 the spine, `test_cost_and_audit.py` for the spend ceiling and the audit trail,
 `test_ingest_and_logging.py` for the quiet failures — the ones where nothing

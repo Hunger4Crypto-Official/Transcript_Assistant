@@ -278,6 +278,35 @@ def test_an_answer_built_on_an_unclassified_recording_stays_local(tmp_path, monk
     assert "no model could classify one of these recordings" in answer.note
 
 
+def test_a_brief_and_a_draft_of_an_unclassified_recording_stay_local(tmp_path, monkeypatch):
+    """Sales Trainer is its only profile, so the gate's verdict is all there is to go on."""
+    from plaud_bridge.followups import draft_local_only
+    from plaud_bridge.llm.base import LLMResponse
+
+    asked = []
+
+    def local_analysis(cfg, system, user, local_only=False, max_tokens=None):
+        asked.append(local_only)
+        if '"scores"' in user:
+            raise LLMError("no routing model")
+        return {"next_action": "Book the marathon"}, LLMResponse(provider="stub", model="stub")
+
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, local_analysis)
+    monkeypatch.setattr("plaud_bridge.brief.complete_json", local_analysis)
+    filed = _filed(cfg, "REC0042.txt", ARGUMENT)
+    assert [r["profile_id"] for r in filed["routes"]] == ["sales_trainer"]
+    pipe = Pipeline(cfg)
+    try:
+        archive = Archive(cfg, pipe.db)
+        items = collect(cfg, pipe.db, archive)
+        assert [i.text for i in items] == ["Book the marathon"]
+        assert draft_local_only(cfg, items) is True
+        assert build_brief(cfg, pipe.db, archive, days=3650).local_only is True
+    finally:
+        pipe.close()
+    assert asked and all(asked)
+
+
 def test_a_model_that_skipped_a_private_profile_has_not_ruled_it_out(sandbox):
     cfg, _ = sandbox
     rec = Recording(source_name="a.mp3", routing_doubts=["husband"],

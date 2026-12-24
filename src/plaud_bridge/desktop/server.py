@@ -1475,7 +1475,7 @@ async function loadSamples(){
     el.textContent="could not load the samples: "+(j.error||"unknown");return;}
   $("log").style.display="block"; watchJob();
   el.textContent="processing "+j.written+" sample recording(s); this tab fills in when it finishes.";}
-let LIB=[]; let LIBTIMER=null;
+let LIB=[]; let LIBTIMER=null; let LIBASK=0;
 function filterLibrary(){clearTimeout(LIBTIMER); LIBTIMER=setTimeout(loadLibrary,250);}
 function moreLibrary(){return loadLibrary(true);}
 async function loadLibrary(more){
@@ -1483,7 +1483,8 @@ async function loadLibrary(more){
     name:$("libname").value.trim(),profile:$("libprofile").value,stage:$("libstage").value});
   const filtered=q.get("name")||q.get("profile")||q.get("stage");
   if(more!==true){el.className=""; el.textContent="loading...";}
-  const j=await GET("/api/recordings?"+q);
+  const ask=++LIBASK, j=await GET("/api/recordings?"+q);
+  if(ask!==LIBASK) return;      /* a newer filter was typed while this one was looked up */
   if($("libprofile").options.length===1) for(const p of j.profiles) $("libprofile").add(new Option(p.name,p.id));
   LIB=more===true?LIB.concat(j.recordings):j.recordings;
   $("librarymore").hidden=LIB.length>=j.total;

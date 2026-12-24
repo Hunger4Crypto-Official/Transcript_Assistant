@@ -1166,15 +1166,19 @@ class AppController:
         from ..cli import _quarantine_entries
 
         cfg, db, archive, _vault = self._stores()
-        try:
+
+        def work() -> dict:
             if recording_id not in {e["id"] for e in _quarantine_entries(cfg, db)}:
                 return {"ok": False, "error": "no such held recording"}
             removed, failures = archive.forget(recording_id)
+            if failures:
+                return {"ok": False, "error": "; ".join(failures[:3])}
+            return {"ok": True, "removed": removed, "error": ""}
+
+        try:
+            return self._alone(cfg, work)
         finally:
             db.close()
-        if failures:
-            return {"ok": False, "error": "; ".join(failures[:3])}
-        return {"ok": True, "removed": removed, "error": ""}
 
     def people(self, include_personal: bool = False) -> dict:
         """The roster: everyone the archive has heard, most present first."""
