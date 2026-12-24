@@ -99,12 +99,12 @@ deliberately, confirm the test fails, restore. Restore with a `cp` backup —
 
 - **Ruff clean. Every smoke route passes.** Test count and coverage move; the
   numbers below are the last measurement, and `make coverage` re-measures.
-- **Coverage is 99.17% line+branch under CI's conditions** (no ffmpeg, blank
-  keys) — measured 2026-09-26 over 1,523 tests: 24 of 9,680 statements and 83
-  of 3,164 branches never run. With ffmpeg present it reads 99.34% (11
-  statements), because ~16 real-audio tests skip without it. The CI floor
-  applies to the lower number. CI enforces a floor of 99 (`COVERAGE_FLOOR` in the Makefile)
-  that only moves up. Raise it when the measurement rises; never lower it.
+- **Coverage is 99.26% line+branch under CI's conditions** (no ffmpeg, blank
+  keys), measured 2026-12-24: 29 of 11,831 statements and 87 of 3,886 branches
+  never run. With ffmpeg present it reads a little higher, because ~16 real-audio
+  tests skip without it. The CI floor applies to the lower number. CI enforces a
+  floor of 99 (`COVERAGE_FLOOR` in the Makefile) that only moves up. Raise it when
+  the measurement rises; never lower it.
   - **`compliance/gate.py` is at 100% line and branch**, mutation-verified
     (`tests/test_compliance_gate_edges.py`).
   - The 11 statements missed even with ffmpeg, so nobody re-derives them: `archive.py`

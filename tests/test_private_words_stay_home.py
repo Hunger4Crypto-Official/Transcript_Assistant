@@ -130,6 +130,18 @@ def test_a_ledger_filed_by_an_earlier_version_is_cleaned_before_it_is_used(home,
     assert SECRET not in str(MemoryStore(cfg).ledger("sales_trainer").to_dict())
 
 
+def test_filing_it_again_takes_it_out_of_the_shared_ledger(home, monkeypatch):
+    cfg, pipe, _stub = home
+    archive = Archive(cfg, pipe.db)
+    with monkeypatch.context() as before:
+        before.setattr("plaud_bridge.memory.stays_local", lambda *_a: False)
+        MemoryStore(cfg).rebuild(pipe.db, archive)
+    row = pipe.db.query()[0]
+    assert row["id"] in MemoryStore(cfg).ledger("sales_trainer").recordings
+    assert "sales_trainer" in MemoryStore(cfg).update_from_record(archive.full_record(row))
+    assert row["id"] not in MemoryStore(cfg).ledger("sales_trainer").recordings
+
+
 def test_its_private_profile_still_remembers_it(home):
     cfg, pipe, _stub = home
     rid = pipe.db.query()[0]["id"]

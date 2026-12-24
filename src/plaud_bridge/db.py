@@ -471,9 +471,7 @@ class Database:
 
     def set_recorded_at(self, recording_id: str, when: datetime, source: str) -> None:
         """Change when a recording was made, and say where that came from."""
-        payload = self.load(recording_id)
-        if payload is None:
-            return
+        payload = self.load(recording_id) or {}
         payload.update(recorded_at=when.isoformat(), date_source=source)
         self._store_payload(recording_id, payload)
         with self.tx() as cur:

@@ -28,7 +28,7 @@ def capture(monkeypatch, module, response=None):
     """Intercept the HTTP call and hand back the payload that would have gone out."""
     seen: dict = {}
 
-    def fake_post(url, payload, headers=None, timeout=None, max_retries=None):
+    def fake_post(url, payload, headers=None, timeout=None, max_retries=None, direct=False):
         seen["url"], seen["payload"], seen["headers"] = url, payload, headers or {}
         return response or {
             "content": [{"type": "text", "text": '{"ok": true}'}],

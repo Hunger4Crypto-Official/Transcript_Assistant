@@ -17,7 +17,7 @@ from pathlib import Path
 
 try:
     import fcntl
-except ImportError:         # Windows
+except ImportError:         # pragma: no cover - Windows; the tests take this path by hand
     fcntl = None            # type: ignore[assignment]
 
 

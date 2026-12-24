@@ -108,12 +108,15 @@ def _cloud():
     return Brain.CLOUD
 
 
-def test_the_held_list_forgets_only_what_is_held(app):
+def test_the_held_list_forgets_only_what_is_held(app, monkeypatch):
     controller, _cfg = app
     finished = next(r["id"] for r in controller.recent_recordings() if r["stage"] == "complete")
     for rid in (finished, "", "..", "rec_nope"):
         assert controller.quarantine_forget(rid) == {"ok": False, "error": "no such held recording"}
     held = controller.quarantine()[0]["id"]
+    with monkeypatch.context() as stuck:
+        stuck.setattr(Archive, "forget", lambda self, rid: (0, ["a file is in use"]))
+        assert controller.quarantine_forget(held) == {"ok": False, "error": "a file is in use"}
     assert controller.quarantine_forget(held)["ok"]
 
 
@@ -405,6 +408,10 @@ def test_words_an_earlier_version_put_in_error_messages_are_removed(sandbox):
         cur.execute("UPDATE recordings SET payload_json=? WHERE id=?", (json.dumps(payload), rid))
         cur.execute("UPDATE analyses SET error=?", (old,))
         cur.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
+        # And a row nothing can read, which must not stop the others.
+        cur.execute("INSERT INTO recordings (id, content_hash, source_name, source_path, kind, "
+                    "ingested_at, stage, payload_json) VALUES ('rec_broken', 'x', 'x', '', 'text', "
+                    "'2020', 'failed', '{First 400 chars: ')")
     pipe.db.audit("analysis_failed", f"Father: {old}", rid)
     pipe.close()
 
