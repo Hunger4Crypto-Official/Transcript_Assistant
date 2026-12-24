@@ -33,6 +33,8 @@ _IN_NAME = re.compile(
 )
 _SLACK = timedelta(days=1)      # clocks, time zones, and a recorder that rounds
 _ABOUT = timedelta(days=3)     # a call saved under the day before, not another year
+# How a sentence names where a date came from.
+IN_WORDS = {FROM_PERSON: "the date you gave"}
 _EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
 
 
@@ -74,6 +76,11 @@ def recorded_when(name: str, file_date: datetime,
     if named and named <= latest + _SLACK:
         return named, FROM_NAME
     return latest, source
+
+
+def in_words(source: str) -> str:
+    """Where a date came from, for the middle of a sentence."""
+    return IN_WORDS.get(source) or f"from the {source}"
 
 
 def parse_given(text: str, now: datetime | None = None) -> datetime:

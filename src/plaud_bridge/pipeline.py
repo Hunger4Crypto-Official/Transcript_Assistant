@@ -33,7 +33,7 @@ from .audio.prepare import probe_created
 from .compliance import ComplianceGate, RetentionSweeper
 from .config import Config
 from .correct import apply_corrections
-from .dates import FROM_PERSON, recorded_when
+from .dates import FROM_PERSON, in_words, recorded_when
 from .db import Database
 from .diarize import diarize
 from .episodes import restore_episodes, segment_episodes, transcript_for
@@ -609,7 +609,7 @@ class Pipeline:
             return
         when = (rec.recorded_at or rec.ingested_at).astimezone()
         self.problems.append(
-            f"{rec.source_name} is dated {when:%Y-%m-%d} (from the {rec.date_source}), so its "
+            f"{rec.source_name} is dated {when:%Y-%m-%d} ({in_words(rec.date_source)}), so its "
             f"{', '.join(sorted(due))} is already past what {self._governing(rec).name} keeps, "
             "and the next retention --execute deletes it. If the date is wrong, correct it in "
             "the app's Library first."

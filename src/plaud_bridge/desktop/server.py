@@ -1853,7 +1853,7 @@ async function loadRetention(){
   if(j.locked) html+=`<div class="notice">${esc(j.words)} recording(s) will be left as they are until the passphrase is set, because what they said is also in memory or in saved answers. (${esc(j.locked)})</div>`;
   if(j.items.length){
     html+='<table class="list"><tr><th scope="col">Recording</th><th scope="col">What goes</th><th scope="col">Expired</th></tr>';
-    for(const i of j.items) html+=`<tr><td>${esc(i.name)}</td><td>${esc(i.kind)}</td><td>${esc(i.expired)}</td></tr>`;
+    for(const i of j.items) html+=`<tr><td>${esc(i.name)}</td><td>${esc(i.kind)}</td><td>${esc(i.expired)}${i.named_date?`<br><span class="detail">dated ${esc(i.named_date)} by its file name alone. If that is wrong, correct it in the Library first.</span>`:""}</td></tr>`;
     html+="</table>";}
   const also=[];
   if(j.words) also.push(`for ${j.words} recording(s) the words go everywhere: the index, memory, and follow-up statuses`);

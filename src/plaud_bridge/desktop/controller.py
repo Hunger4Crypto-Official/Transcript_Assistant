@@ -935,7 +935,8 @@ class AppController:
         return {
             "items": [{"id": i.recording_id, "name": names[i.recording_id],
                        "kind": {"audio": "original", "source": "original"}.get(i.kind, i.kind),
-                       "expired": i.expires_at[:10]} for i in plan.items],
+                       "expired": i.expires_at[:10], "named_date": i.named_date}
+                      for i in plan.items],
             "unfinished": len({i.recording_id for i in plan.leftovers}),
             "words": len(plan.losing_words),
             "quoted_in": [Path(p).name for p in plan.derived],

@@ -75,6 +75,9 @@ ADR-035 has the reasoning.
   This applies to files dropped in the inbox too. The Library shows where the date
   came from and can correct it. **Check recordings you added through the app before
   this**: they carry the day you added them.
+  The list you confirm before a retention sweep marks recordings that were already
+  past their window when they were added and that only a file name dates. A date you
+  gave is called that.
 - **Setup shows the key box straight away,** says when a passphrase or key is
   already set, and saves only what you type. An empty box used to wipe both. **Lock**
   is now its own button.
@@ -178,7 +181,19 @@ ADR-034 has the reasoning for what follows.
   to turn it off?" is reported when somebody says yes to it.
 - **Coaching about consent is not a refusal.** "If the client says do not record,
   you stop" and "he asked me not to record the call" were held in a way only the
-  command line can release. They are reported as a possible objection at most.
+  command line can release. The wordings it knows are reported as a possible
+  objection; some it does not know are still held.
+- **"My boss says I'm not allowed to be recorded" is a refusal.** So is every other
+  first-person refusal that names somebody else, or a reason, in the same sentence.
+  The rule for coaching talk had made them a possible objection, which a click in
+  the app could release.
+- **A yes to "is it a problem that I'm recording?" is not consent.** Nor is a yes to
+  any other question about the recording that does not ask to make it ("are you
+  upset that I'm recording this?", "does that make you uncomfortable?"). It was read
+  as agreement to an announcement. It is reported as a possible objection now, and
+  tests generate these questions instead of listing them.
+- **"Yes, that's fine" to "I can stop recording if you want" is not consent** and is
+  no longer passed over: it may be fine to stop. "Please do" is a refusal.
 - **"I want you to erase this conversation" is reported,** and "I won't be recorded
   as absent" is no longer a refusal.
 - **A possible objection is reported.** On a client call it holds the recording.

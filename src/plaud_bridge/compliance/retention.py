@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ..dates import FROM_NAME
 from ..db import holds_words
 from ..logging_setup import get
 
@@ -38,6 +39,9 @@ class RetentionItem:
     # Whether what was said goes with it: a transcript, an analysis, or the
     # original of a held recording, which is all a held recording ever was.
     words: bool = False
+    # The day it is dated, when only its file name says so and it was already past
+    # this window when it was added. A birth date in a name looks exactly like that.
+    named_date: str = ""
 
 
 @dataclass
@@ -84,6 +88,11 @@ class RetentionPlan:
             state = "" if item.exists else "  [already gone]"
             lines.append(f"  {item.kind:12s} {item.recording_id}  expired {item.expires_at[:10]}{state}")
             lines.append(f"               {item.path}")
+            if item.named_date:
+                lines.append(
+                    f"               was past this when it was added: dated {item.named_date} by its "
+                    "file name alone. If that is wrong, correct it in the app's Library first."
+                )
         if self.leftovers:
             lines.append(
                 f"  {len(_losing_words(self.leftovers))} recording(s) were swept before, by a "
@@ -160,7 +169,12 @@ class RetentionSweeper:
 
         now = now or datetime.now(UTC)
         plan = RetentionPlan(dry_run=dry_run)
+        dated: dict[str, tuple[str, str]] = {}
         for row in self.db.expired_artifacts(now):
+            rid = row["recording_id"]
+            if rid not in dated:
+                dated[rid] = self._dated_by_name(rid)
+            added, named = dated[rid]
             path = Path(row["path"])
             exists = path.exists()
             plan.items.append(
@@ -172,6 +186,7 @@ class RetentionSweeper:
                     exists=exists,
                     size_bytes=path.stat().st_size if exists else 0,
                     words=holds_words(row["kind"], row["stage"]),
+                    named_date=named if row["expires_at"] <= added else "",
                 )
             )
         plan.leftovers = self._leftovers()
@@ -186,6 +201,14 @@ class RetentionSweeper:
         plan.audit_cutoff = cutoff
         plan.audit_rows = self.db.count_audit_before(cutoff)
         return plan
+
+    def _dated_by_name(self, recording_id: str) -> tuple[str, str]:
+        """When a recording was added, and the day its file name gives it if nothing else does."""
+        payload = self.db.load(recording_id) or {}
+        if payload.get("date_source") != FROM_NAME or not payload.get("recorded_at"):
+            return "", ""
+        day = datetime.fromisoformat(payload["recorded_at"]).astimezone()
+        return str(payload.get("ingested_at") or ""), f"{day:%Y-%m-%d}"
 
     def execute(self, plan: RetentionPlan) -> int:
         """

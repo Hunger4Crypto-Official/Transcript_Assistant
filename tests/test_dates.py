@@ -16,6 +16,7 @@ from plaud_bridge import dates
 from plaud_bridge.archive import Archive
 from plaud_bridge.audio.prepare import probe_created
 from plaud_bridge.cli import main
+from plaud_bridge.llm.base import LLMResponse
 from plaud_bridge.pipeline import Pipeline
 
 UTC = UTC
@@ -137,6 +138,61 @@ def test_a_new_recording_that_is_due_for_deletion_already_is_mentioned(sandbox, 
             assert f"dated {name.split()[-2] if 'DOB' in name else '2023-03-01'}" in said[0]
             assert "(from the file name)" in said[0] and f"its {lost} is already past" in said[0]
             assert "correct it in the app's Library" in said[0]
+    finally:
+        pipe.close()
+
+
+@pytest.mark.parametrize("name,flagged", [
+    ("Marcus DOB 2001-05-06 quote.txt", {"analysis", "source", "transcript"}),
+    ("client 2023-03-01.txt", {"source"}),
+])
+def test_the_deletion_list_says_when_only_a_file_name_dates_a_recording(sandbox, name, flagged):
+    """The list is what somebody agrees to, so the doubt has to be on it."""
+    from plaud_bridge.compliance import RetentionSweeper
+
+    cfg, _ = sandbox
+    drop(cfg, name, CLIENT_CALL)
+    pipe = Pipeline(cfg)
+    try:
+        pipe.run()
+        rid = pipe.db.query()[0]["id"]
+        plan = RetentionSweeper(cfg, pipe.db).plan()
+        assert {i.kind for i in plan.items if i.named_date} == flagged
+        assert "by its file name alone" in plan.render()
+
+        # What only runs out later was not a surprise when it was added.
+        later = RetentionSweeper(cfg, pipe.db).plan(now=datetime.now(UTC) + timedelta(days=9999))
+        assert {i.kind for i in later.items if i.named_date} == flagged
+        assert {i.kind for i in later.items} == {"analysis", "source", "transcript"}
+        pipe.db.set_recorded_at(rid, datetime(2001, 5, 6, tzinfo=UTC), dates.FROM_PERSON)
+        plan = RetentionSweeper(cfg, pipe.db).plan()
+        assert plan.items and "by its file name alone" not in plan.render()
+    finally:
+        pipe.close()
+
+
+def test_a_date_somebody_gave_is_named_as_theirs(sandbox, monkeypatch):
+    """Held, dated in the Library, then released: the warning is about the date they gave."""
+    cfg, _ = sandbox
+    monkeypatch.setattr(
+        "plaud_bridge.profiles.router.complete_json",
+        lambda cfg, *_a, **_k: ({"scores": [
+            {"profile_id": p, "score": 0.95 if p == "insurance_agent" else 0.0}
+            for p in cfg.profiles]}, LLMResponse(provider="stub", model="stub")))
+    drop(cfg, "client.txt", "Sasson: Hello.\nMarcus: Hi, about the policy premium and coverage.\n")
+    pipe = Pipeline(cfg)
+    try:
+        pipe.run()
+        rid = pipe.db.query()[0]["id"]
+        pipe.db.set_recorded_at(rid, datetime(2015, 1, 1, 12, tzinfo=UTC), dates.FROM_PERSON)
+    finally:
+        pipe.close()
+    assert main(["--config", str(cfg.root / "config"), "release", "--yes", rid]) == 0
+    pipe = Pipeline(cfg)
+    try:
+        pipe.run()
+        said = [p for p in pipe.problems if "retention --execute" in p]
+        assert len(said) == 1 and "is dated 2015-01-01 (the date you gave), so its " in said[0]
     finally:
         pipe.close()
 

@@ -54,6 +54,9 @@ The consent detector scans the first 90 seconds for three things:
    | "Would it bother you?" | "It would", "Yes, it would" | **refusal** |
    | any of them | "Okay", "Mm-hm", "Fine", and nothing else | not consent |
    | any of them | something it does not understand | not consent, and reported as a possible objection |
+   | "Is it a problem that I'm recording?" | "No, not at all" | consent |
+   | "Is it a problem that I'm recording?", "Are you upset that I'm recording?" | "Yes" | not consent, and reported as a possible objection |
+   | "I can stop recording if you want" | "Yes, that's fine" | not consent, and reported as a possible objection |
    | "Is this a good time?" | anything | not consent |
 
    **Every word of the yes has to be understood.** A reply is consent when it is
@@ -64,8 +67,11 @@ The consent detector scans the first 90 seconds for three things:
    software cannot place does, so expect to release some honest yeses by hand:
    "Of course. My memory's not what it was" waits for you.
 
-   **The yes has to answer the question about recording**, or follow a plain
-   statement that you are recording. A yes to your *next* question is not an
+   **The yes has to answer a question that asks to record**, or follow a plain
+   statement that you are recording. The software knows a list of ways to ask. A
+   question about the recording that is not on it ("does that make you
+   uncomfortable?", "do you want to be recorded?") is never an announcement, and a
+   yes to it never counts, however friendly it was. A yes to your *next* question is not an
    answer to this one, and neither is a yes when you asked two things at once
    ("I record these calls and I'll put you on speaker, is that okay?"). Ask it
    by itself. If several people answer, each of them has to have said yes. "Is
@@ -127,26 +133,35 @@ than working around.
 **Saying yes to an offer to stop is an objection.** "Do you want me to stop
 recording?" / "Yes" is a refusal, because the offer names the recording. "I'm
 recording this. Do you want me to turn it off?" / "Yes please" is reported as a
-possible one, because "it" could be something else. If you offer, and they accept,
-stop the recording.
+possible one, because "it" could be something else. So is "yes, that's fine", which
+may mean that it is fine to stop. If you offer, and they accept, stop the recording.
 
-**Talking about somebody else's objection is not one.** "If the client says do not
-record, you stop" and "he asked me not to record the call, so I didn't" are what a
-coaching session is about. They are reported as a possible objection at most,
-which on a profile that requires consent still holds the recording, and a click
-can release that.
+**Talking about somebody else's objection is usually not one.** "If the client says
+do not record, you stop" and "he asked me not to record the call, so I didn't" are
+what a coaching session is about. The wordings the software knows are reported as a
+possible objection, which on a profile that requires consent still holds the
+recording, and a click can release that. Some it does not know will be held as a
+refusal, and those need the command line. That is the mistake it is built to prefer.
 
-**What might be an objection is never dropped.** "I hate being recorded" or "is
+**A refusal in the first person is always one.** "My boss says I'm not allowed to be
+recorded" and "company policy says I can't be recorded" name somebody else as the
+reason, and the person who may not be recorded is still the one speaking. The same
+goes for "my manager said no recording" straight after you ask. No click releases it.
+
+**What the software takes for a possible objection is never dropped.** "I hate being recorded" or "is
 it even legal to record me?" is not clearly a refusal. On a client call it is not
 consent either, so the recording is held, and the reason says around what time to
 listen. On every other profile the recording is processed, and the run tells you,
 in the app and on the command line, that somebody may have objected, when, and
 how to delete everything if they did. When somebody has just been told or asked
-about the recording, a reply the software cannot read is reported too, and so are
+about the recording, a reply the software cannot read is reported too, and so are a
+yes to a question about how they feel about it, and
 short orders that may be about the recorder ("turn that off", "delete it"). That
 means some reports are about nothing. Phrases are matched, so an unusual way of
-objecting can still be missed on those profiles. Listen to the start of a
-recording if you have any doubt about it.
+objecting can still be missed on those profiles. What is on the lists counts, and
+the rest of what is said about recording is held or reported where the software
+can tell that it is about that. Reading the exchange is still your job: listen to
+the start of a recording if you have any doubt about it.
 
 ### When nothing could classify the recording
 
@@ -297,7 +312,8 @@ for something else, such as a birth date or a policy date, and the recorder's da
 is used. If the date is wrong, correct it in the app's Library: the expiry of
 everything stored for it moves with it. When a new recording's date already makes
 some of it due for deletion, the run says so, with the date and where it came from,
-so you can correct it before the next sweep.
+so you can correct it before the next sweep. The list you confirm before a sweep
+marks the same recordings when nothing but their file name dates them.
 Recordings added through the app before this was fixed are dated the day you added
 them, and are worth checking.
 
