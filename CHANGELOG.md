@@ -1,5 +1,10 @@
 # Changelog
 
+**Before you upgrade: copy the `data` and `config` folders.** Opening an index
+converts it, and earlier versions cannot read it afterwards. README, "Upgrading an
+existing archive", has the steps. If a cron line says `plaud-bridge run`, change it
+to `watch --once`.
+
 ## Unreleased: the app, without a terminal
 
 ADR-035 has the reasoning.
@@ -40,10 +45,7 @@ ADR-035 has the reasoning.
 
 ## Unreleased: private words stay private after the gate, too
 
-**Before you upgrade: copy the `data` and `config` folders.** Opening an index
-converts it, and earlier versions cannot read it afterwards. README, "Upgrading an
-existing archive", has the steps. If a cron line says `plaud-bridge run`, change it
-to `watch --once`. ADR-034 has the reasoning for what follows.
+ADR-034 has the reasoning for what follows.
 
 **Behaviour changes.**
 
