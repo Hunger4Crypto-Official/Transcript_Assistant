@@ -63,6 +63,7 @@ from .memory import MemoryStore, carry_forward_brief, render_ledger
 from .models import format_stamp
 from .people import PeopleError, collect_people, person_detail, render_person, render_roster
 from .pipeline import Pipeline
+from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
 from .voice import Voice
 
@@ -879,8 +880,8 @@ def cmd_export(args) -> int:
 
         included, skipped, unopened = [], [], []
         for row in rows:
-            governing = row["governing_profile"] or ""
-            if governing in personal and not args.include_personal:
+            claims = profile_ids(json.loads(row["payload_json"]), row)
+            if is_personal(cfg, claims) and not args.include_personal:
                 skipped.append(row["source_name"])
                 continue
             record = archive.full_record(row)

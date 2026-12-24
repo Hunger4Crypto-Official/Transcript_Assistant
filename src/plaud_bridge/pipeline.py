@@ -46,8 +46,8 @@ from .models import (
     Stage,
     Transcript,
 )
+from .policy import named_for_cloud
 from .profiles import extract, route
-from .profiles.router import _keyword_prescore
 from .storage import Vault, VaultError
 
 log = get("pipeline")
@@ -77,6 +77,7 @@ class Pipeline:
         self.db = Database(cfg.path("database"))
         self.vault = Vault.for_config(cfg)
         self.memory = MemoryStore(cfg)
+        self._vetted_memory: set[str] = set()
         self.audio = AudioPreparer(cfg)
         self.gate = ComplianceGate(cfg)
         self.retention = RetentionSweeper(cfg, self.db)
@@ -380,33 +381,8 @@ class Pipeline:
         business call to a local model is slow and free. Sending a family
         conversation to a third party cannot be undone.
         """
-        stem = path.stem.replace("_", " ").replace("-", " ")
-        lowered = stem.lower()
-
-        def names(profile) -> bool:
-            pre = _keyword_prescore(stem, [profile])[0]
-            return (
-                pre.score > 0
-                or profile.id.replace("_", " ") in lowered
-                or profile.short_name.lower() in lowered
-            )
-
-        locked = [p for p in self.cfg.routable_profiles() if p.hard_local_only or not p.allow_cloud_asr]
-        for profile in locked:
-            if names(profile):
-                return True, f"filename implicates '{profile.id}', which cannot use cloud ASR"
-
-        permitted = [p for p in self.cfg.routable_profiles() if p.allow_cloud_asr and names(p)]
-        if permitted:
-            return False, (
-                f"filename names '{permitted[0].id}', which permits cloud ASR, "
-                "and no locked profile matched"
-            )
-
-        return True, (
-            "filename does not identify a profile that permits cloud ASR; "
-            "defaulting to local transcription"
-        )
+        permitted, why = named_for_cloud(self.cfg, path.name, asr=True)
+        return not permitted, why if permitted else f"{why}; transcribing locally"
 
     def _route(self, rec: Recording) -> None:
         assert rec.transcript is not None
@@ -449,6 +425,7 @@ class Pipeline:
                 current = best.get(match.profile_id)
                 if current is None or match.confidence > current.confidence:
                     best[match.profile_id] = match
+            rec.routing_doubts += [p for p in result.doubts if p not in rec.routing_doubts]
 
         rec.routes = sorted(best.values(), key=lambda m: -m.confidence)
         rec.stage = Stage.ROUTED
@@ -528,6 +505,9 @@ class Pipeline:
             # analysed. Built from stored artifacts, so it costs no model call,
             # and it is per profile: the Husband ledger never reaches an
             # Insurance Agent prompt.
+            if not local_only and profile.id not in self._vetted_memory:
+                self._vetted_memory.add(profile.id)
+                self.memory.drop_private(profile.id, self.db)
             prior = carry_forward_brief(self.cfg, profile.id, self.memory)
             analysis: ProfileAnalysis = extract(
                 portion, profile, self.cfg, redacted, local_only=local_only, prior=prior,

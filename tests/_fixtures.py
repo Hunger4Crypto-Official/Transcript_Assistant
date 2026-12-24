@@ -132,7 +132,9 @@ class CoachingLLM(StubLLM):
         if "talk track i practised" in user.lower():
             if "scores" in payload:
                 payload = {"scores": [{"profile_id": "sales_trainer", "score": 0.95,
-                                       "evidence": ["the talk track I practised"]}]}
+                                       "evidence": ["the talk track I practised"]}] + [
+                    {"profile_id": pid, "score": 0.0, "evidence": []}
+                    for pid in ("insurance_agent", "father", "husband")]}
             else:
                 payload = {
                     "session_type": "roleplay",

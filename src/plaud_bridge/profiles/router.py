@@ -48,6 +48,9 @@ class RoutingResult:
 
     matches: list[RouteMatch] = field(default_factory=list)
     cost_usd: float = 0.0
+    # Profiles whose keywords appear and that no model scored: not matched, and
+    # not ruled out either. The gate decides what that means for privacy.
+    doubts: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -182,8 +185,11 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
 
     matches: list[RouteMatch] = []
     unconfirmed: list[RouteMatch] = []
+    doubts: list[str] = []
     for profile in profiles:
         kw = prescores[profile.id].score
+        if prescores[profile.id].hits and not (use_llm and profile.id in llm_scores):
+            doubts.append(profile.id)
         llm = llm_scores.get(profile.id, 0.0)
         # When the LLM stage is unavailable, keywords carry the full weight
         # rather than being scaled down into never clearing the threshold.
@@ -241,4 +247,4 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
         matches = [RouteMatch(profile_id=fallback, confidence=0.0, evidence=["no confident match"])]
 
     log.info("routed to %s", ", ".join(f"{m.profile_id}={m.confidence:.2f}" for m in matches))
-    return RoutingResult(matches=matches, cost_usd=cost_usd)
+    return RoutingResult(matches=matches, cost_usd=cost_usd, doubts=doubts)

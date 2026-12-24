@@ -34,6 +34,7 @@ lesson:
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -42,6 +43,7 @@ from typing import Any
 from . import viz
 from .logging_setup import get
 from .models import Segment, format_stamp
+from .policy import is_personal, profile_ids
 
 log = get("insights")
 
@@ -488,7 +490,6 @@ def trend(cfg, db, archive, *, profile: str | None = None, days: int = DEFAULT_T
     days = days if days and days > 0 else DEFAULT_TREND_DAYS
     owner = str(cfg.get("diarization.owner_label", "") or "")
     gap = float(cfg.get("insights.silence_gap_seconds", DEFAULT_SILENCE_GAP))
-    personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
 
     report = TrendReport(
         days=days, owner_label=owner,
@@ -500,7 +501,8 @@ def trend(cfg, db, archive, *, profile: str | None = None, days: int = DEFAULT_T
 
     for row in rows:
         pid = row["governing_profile"] or ""
-        if pid in personal and profile is None and not include_personal:
+        claims = profile_ids(json.loads(row["payload_json"]), row)
+        if is_personal(cfg, claims) and profile is None and not include_personal:
             report.excluded_personal += 1
             continue
         segments = archive.segments(row)

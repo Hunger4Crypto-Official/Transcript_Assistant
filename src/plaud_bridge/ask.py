@@ -45,6 +45,8 @@ from .llm import complete_json
 from .llm.base import LLMError
 from .logging_setup import get
 from .models import format_stamp
+from .policy import is_personal, stays_local
+from .policy import profile_ids as profile_ids_of
 from .profiles.extractor import _flatten, quote_is_present
 from .runtime import is_offline
 from .storage import Vault, VaultError
@@ -148,6 +150,7 @@ class Candidate:
     when: str = ""
     governing_profile: str = ""
     profile_ids: list[str] = field(default_factory=list)
+    local_only: bool = False
     score: float = 0.0
     age_days: float = 0.0
     matched_terms: list[str] = field(default_factory=list)
@@ -281,34 +284,6 @@ class Answer:
 # =========================================================================
 # Retrieval
 # =========================================================================
-def _profile_ids(record: dict[str, Any], row: dict[str, Any]) -> list[str]:
-    """
-    Every profile with a claim on this recording, not just the governing one.
-
-    Locality has to be decided from all of them. A recording that is Sales
-    Trainer and Husband at once is governed by Husband, but reading only the
-    governing field would still be the wrong way to find that out: the gate can
-    be disabled, and a row written by an older version may not carry one.
-    """
-    ids: list[str] = []
-    for pid in (
-        [str((record.get("compliance") or {}).get("governing_profile") or "")]
-        + [str(row.get("governing_profile") or "")]
-        + [str(r.get("profile_id") or "") for r in record.get("routes") or []]
-        + [str(a.get("profile_id") or "") for a in record.get("analyses") or []]
-    ):
-        if pid and pid not in ids:
-            ids.append(pid)
-    return ids
-
-
-def _is_personal(cfg, profile_ids: list[str]) -> bool:
-    return any(
-        pid in cfg.profiles and cfg.profile(pid).exclude_from_combined_export
-        for pid in profile_ids
-    )
-
-
 def _match(counts: dict[str, int], terms: list[str]) -> tuple[list[str], int]:
     """(which terms appeared, how many times in total)."""
     found = [t for t in terms if counts.get(t)]
@@ -546,8 +521,8 @@ def retrieve(question: str, cfg, db, archive, *, profile: str | None = None,
             continue
         result.considered += 1
 
-        profile_ids = _profile_ids(record, row)
-        if _is_personal(cfg, profile_ids) and not include_personal:
+        profile_ids = profile_ids_of(record, row)
+        if is_personal(cfg, profile_ids) and not include_personal:
             result.personal_skipped += 1
             continue
 
@@ -582,6 +557,7 @@ def retrieve(question: str, cfg, db, archive, *, profile: str | None = None,
             when=_when(row),
             governing_profile=str(row.get("governing_profile") or ""),
             profile_ids=profile_ids,
+            local_only=stays_local(cfg, record, row),
             score=score,
             age_days=age,
             matched_terms=found,
@@ -674,7 +650,8 @@ def _bundle(candidates: list[Candidate], *, local_only: bool, redact: bool,
 # =========================================================================
 # Locality
 # =========================================================================
-def _locality(cfg, profile_ids: set[str], requested: bool | None) -> tuple[bool, str]:
+def _locality(cfg, profile_ids: set[str], requested: bool | None,
+              held_local: bool = False) -> tuple[bool, str]:
     """
     Decide whether this question may reach a cloud provider, and say why not.
 
@@ -682,7 +659,8 @@ def _locality(cfg, profile_ids: set[str], requested: bool | None) -> tuple[bool,
     bundle that forbids cloud forbids it for the whole bundle, because the model
     sees the excerpts together and there is no such thing as sending half a
     prompt somewhere. `requested` is a request, never a permission -- passing
-    False cannot unlock a profile that says no.
+    False cannot unlock a profile that says no. `held_local` is the gate's own
+    answer for one of the recordings, which the profiles alone may not show.
     """
     forbidding = sorted(
         pid for pid in profile_ids
@@ -697,7 +675,7 @@ def _locality(cfg, profile_ids: set[str], requested: bool | None) -> tuple[bool,
         policy = not cfg.cloud_llm_permitted_by_every_profile()
 
     offline = is_offline(cfg)
-    local = policy or offline or bool(requested)
+    local = policy or offline or held_local or bool(requested)
 
     if not local:
         return False, ""
@@ -710,6 +688,11 @@ def _locality(cfg, profile_ids: set[str], requested: bool | None) -> tuple[bool,
         )
     if policy:
         return True, "local-only: nothing was retrieved, so cloud was not assumed to be safe."
+    if held_local:
+        return True, (
+            "local-only: no model could classify one of these recordings, so it is "
+            "treated as private."
+        )
     return True, "local-only was requested."
 
 
@@ -934,7 +917,8 @@ def ask(question: str, cfg, db, archive, *, profile: str | None = None,
 
     profile_ids = {pid for c in found.candidates for pid in c.profile_ids}
     answer.profiles = sorted(profile_ids)
-    answer.local_only, locality_note = _locality(cfg, profile_ids, local_only)
+    answer.local_only, locality_note = _locality(
+        cfg, profile_ids, local_only, held_local=any(c.local_only for c in found.candidates))
     if local_only is False and answer.local_only and not is_offline(cfg):
         notes.append("Cloud was permitted by the caller and refused by profile policy.")
 

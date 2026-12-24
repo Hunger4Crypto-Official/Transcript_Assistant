@@ -54,6 +54,7 @@ from .digest import fmt_value, to_html
 from .llm import complete_json
 from .llm.base import LLMError
 from .logging_setup import get
+from .policy import forbids_cloud, is_personal, profile_ids, stays_local
 from .storage import Vault, VaultError
 from .storage.vault import MAGIC as _VAULT_MAGIC
 
@@ -119,6 +120,11 @@ class FollowUp:
     mentions: int = 1
     recording_ids: list[str] = field(default_factory=list)
     source_name: str = ""
+    # Every profile of the recordings this came from, and whether any of them
+    # has to stay on this machine. `profile_id` alone cannot say: it names the
+    # analysis, and the same conversation may belong to a private profile too.
+    profile_ids: list[str] = field(default_factory=list)
+    local_only: bool = False
 
     @property
     def age_days(self) -> int:
@@ -149,6 +155,8 @@ class FollowUp:
             "mentions": self.mentions,
             "recording_ids": list(self.recording_ids),
             "source_name": self.source_name,
+            "profile_ids": list(self.profile_ids),
+            "local_only": self.local_only,
             "age_days": self.age_days,
         }
 
@@ -230,7 +238,6 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
     vault = vault or getattr(archive, "vault", None) or Vault.for_config(cfg)
     saved = _load_state(cfg, vault)
 
-    personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
     max_rows = limit or int(cfg.get("followups.max_recordings", 500))
     max_chars = int(cfg.get("followups.max_text_chars", 400))
 
@@ -246,11 +253,21 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
 
     merged: dict[str, FollowUp] = {}
     unopened: list[str] = []
+    left_out = 0
 
     for row in rows:
         record = archive.full_record(row)
         if record is None:
             unopened.append(f"{row['id']}  {row['source_name']}")
+            continue
+
+        # Personal by any of its profiles, not only the one being read: the
+        # Sales Trainer analysis of a talk that is Husband too is that talk.
+        claims, local = profile_ids(record, row), stays_local(cfg, record, row)
+        if is_personal(cfg, claims) and profile is None and not include_personal:
+            left_out += any(
+                not is_personal(cfg, [str(a.get("profile_id", ""))])
+                for a in record.get("analyses", []))
             continue
 
         when = ((row["recorded_at"] or row["ingested_at"] or "") or "")[:10]
@@ -266,8 +283,6 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
                 # surfaces a Husband or Father commitment. Filtering to the
                 # requested profile keeps a scoped query scoped.
                 continue
-            if pid in personal and profile is None and not include_personal:
-                continue
             if analysis.get("error"):
                 # The extraction failed for this profile. Its field dict is the
                 # schema's defaults, so anything read out of it would be an
@@ -281,6 +296,7 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
                     item = _to_followup(raw, pid, key, row, when, max_chars)
                     if item is None:
                         continue
+                    item.profile_ids, item.local_only = list(claims), local
                     _merge(merged, item)
 
     if unopened:
@@ -289,6 +305,10 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
             "follow-ups: %s. Set PLAUD_BRIDGE_PASSPHRASE if they are encrypted.",
             len(unopened), "; ".join(unopened[:5]),
         )
+
+    if left_out:
+        log.warning("%d recording(s) that belong to a personal profile as well were left out "
+                    "of the follow-ups. --include-personal shows them.", left_out)
 
     items = list(merged.values())
     for item in items:
@@ -389,6 +409,8 @@ def _merge(merged: dict[str, FollowUp], item: FollowUp) -> None:
         existing.last_seen = item.last_seen
     existing.counterparty = existing.counterparty or item.counterparty
     existing.due = existing.due or item.due
+    existing.profile_ids += [p for p in item.profile_ids if p not in existing.profile_ids]
+    existing.local_only = existing.local_only or item.local_only
 
 
 def _days_since(stamp: str) -> int:
@@ -867,6 +889,7 @@ def draft(target: list[FollowUp] | FollowUp | str, cfg, *, db=None, archive=None
             counterparty=counterparty, due=due, first_seen=item.first_seen,
             last_seen=item.last_seen, status=item.status, mentions=item.mentions,
             recording_ids=list(item.recording_ids), source_name=item.source_name,
+            profile_ids=list(item.profile_ids), local_only=item.local_only,
         ))
 
     local_only = draft_local_only(cfg, redacted)
@@ -918,12 +941,11 @@ def draft_local_only(cfg, items: list[FollowUp]) -> bool:
     is no honest way to send half of it somewhere.
     """
     for item in items:
-        if item.profile_id not in cfg.profiles:
-            return True     # an unknown profile is not evidence that cloud is fine
-        profile = cfg.profile(item.profile_id)
-        if profile.hard_local_only or not profile.allow_cloud_llm:
-            return True
-    return False
+        for pid in [item.profile_id, *item.profile_ids]:
+            # An unknown profile is not evidence that cloud is fine.
+            if pid not in cfg.profiles or forbids_cloud(cfg.profile(pid)):
+                return True
+    return any(item.local_only for item in items)
 
 
 def _draft_items(target, cfg, db, archive, vault, include_personal: bool) -> list[FollowUp]:
@@ -947,11 +969,12 @@ def _draft_items(target, cfg, db, archive, vault, include_personal: bool) -> lis
             "nothing to draft: no open follow-ups were found for that target."
         )
 
-    personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
     if not include_personal:
-        kept = [i for i in items if i.profile_id not in personal]
+        kept = [i for i in items if not is_personal(cfg, [i.profile_id, *i.profile_ids])]
         if not kept:
-            names = ", ".join(sorted({i.profile_id for i in items if i.profile_id in personal}))
+            names = ", ".join(sorted({
+                pid for i in items for pid in [i.profile_id, *i.profile_ids]
+                if is_personal(cfg, [pid])}))
             raise FollowUpError(
                 f"every follow-up here belongs to a personal profile ({names}). "
                 "A draft is a document meant to leave this machine, so personal "

@@ -27,6 +27,7 @@ from typing import Any
 
 from ..asr.confidence import Assessment
 from ..logging_setup import get
+from ..policy import is_personal, profile_ids, stays_local
 
 log = get("digest")
 
@@ -142,6 +143,8 @@ class DigestBuilder:
         self.db = db
         self._vault_override = vault
         self._vault_cache = None
+        # Recordings the last _collect kept out because they are also personal.
+        self.personal_left_out: set[str] = set()
 
     # ---- encrypted analyses ---------------------------------------------
     def _vault(self):
@@ -191,6 +194,7 @@ class DigestBuilder:
         wanted = [opts.profile_id] if opts.profile_id else order
 
         sections: list[DigestSection] = []
+        self.personal_left_out = set()
         for pid in wanted:
             if pid not in self.cfg.profiles:
                 log.warning("digest: unknown profile '%s', skipping", pid)
@@ -226,6 +230,14 @@ class DigestBuilder:
 
             for row in rows:
                 payload = _json.loads(row["payload_json"])
+                claims = profile_ids(payload, row)
+                # The recording decides, not the section it would print in. The
+                # Sales Trainer analysis of a conversation that is Husband too
+                # is still that conversation.
+                if (opts.profile_id is None and not opts.include_personal
+                        and is_personal(self.cfg, claims)):
+                    self.personal_left_out.add(row["id"])
+                    continue
                 analysis = next(
                     (a for a in payload.get("analyses", []) if a.get("profile_id") == pid), None
                 )
@@ -271,6 +283,8 @@ class DigestBuilder:
                         "error": analysis.get("error") or unopened,
                         "expired": bool(analysis.get("expired")),
                         "artifacts": payload.get("artifact_paths", {}),
+                        "profile_ids": claims,
+                        "local_only": stays_local(self.cfg, payload, row),
                     }
                 )
 
@@ -314,8 +328,12 @@ class DigestBuilder:
         ]
         out += voice.lines("digest.opening")
 
+        left_out = [voice.text("digest.footer.personal_left_out",
+                               count=len(self.personal_left_out)), ""] \
+            if self.personal_left_out else []
+
         if not sections:
-            out += [self._empty_note(opts, voice), ""]
+            out += [self._empty_note(opts, voice), "", *left_out]
             return "\n".join(out)
 
         # --- what needs you first ----------------------------------------
@@ -472,6 +490,8 @@ class DigestBuilder:
             out += ["---", ""]
             out += [voice.text("digest.footer.costs",
                                minutes=f"{minutes:.0f}", cost=f"{total:.4f}"), ""]
+
+        out += left_out
 
         if opts.profile_id is None and not opts.include_personal:
             hidden = [

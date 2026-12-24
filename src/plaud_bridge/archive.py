@@ -21,6 +21,7 @@ from typing import Any
 from .diarize.voiceprint import STORE_RELATIVE as VOICEPRINT_STORE
 from .logging_setup import get
 from .models import Stage, format_stamp
+from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
 from .storage.vault import CHECK_RELATIVE
 
@@ -297,10 +298,6 @@ class Archive:
         if not needle:
             return result
 
-        personal = {
-            p.id for p in self.cfg.profiles.values() if p.exclude_from_combined_export
-        }
-
         total = self.db.count_recordings(profile_id=profile_id, since_days=since_days)
         rows = self.db.query(
             profile_id=profile_id, since_days=since_days,
@@ -323,6 +320,7 @@ class Archive:
                 continue
 
             when = (row["recorded_at"] or row["ingested_at"] or "")[:16].replace("T", " ")
+            personal = is_personal(self.cfg, profile_ids(self._payload(row), row))
             for index, segment in enumerate(segments):
                 text = str(segment.get("text", ""))
                 if needle not in text.lower():
@@ -335,7 +333,7 @@ class Archive:
                     source_name=row["source_name"],
                     when=when,
                     profile_id=row["governing_profile"] or "",
-                    personal=(row["governing_profile"] or "") in personal,
+                    personal=personal,
                     stamp=format_stamp(float(segment.get("start", 0.0))),
                     speaker=str(segment.get("speaker", "")),
                     text=text.strip(),

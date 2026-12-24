@@ -129,7 +129,9 @@ def test_a_cloud_allowed_profile_alone_is_not_forced_local(tmp_path, monkeypatch
     trainer = cfg.profile("sales_trainer")
     assert trainer.allow_cloud_llm is True and trainer.hard_local_only is False
 
-    verdict = ComplianceGate(cfg).evaluate(_routed("sales_trainer"))
+    rec = _routed("sales_trainer")
+    rec.routes[0].llm_score = 0.9       # a model put it here, not a few keywords
+    verdict = ComplianceGate(cfg).evaluate(rec)
 
     assert verdict.allow is True
     assert verdict.force_local_processing is False

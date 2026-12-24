@@ -290,6 +290,9 @@ class Recording:
     # the modules that depend on it.
     episodes: list[Any] = field(default_factory=list)
     compliance: ComplianceVerdict = field(default_factory=ComplianceVerdict)
+    # Profiles whose words are in this recording and that no model ruled out. Not
+    # matches: they do not govern it. See router.route.
+    routing_doubts: list[str] = field(default_factory=list)
     analyses: list[ProfileAnalysis] = field(default_factory=list)
 
     total_cost_usd: float = 0.0
@@ -342,6 +345,7 @@ class Recording:
             duration_seconds=float(d.get("duration_seconds", 0.0)),
             transcript=Transcript.from_dict(d["transcript"]) if d.get("transcript") else None,
             routes=[RouteMatch.from_dict(r) for r in d.get("routes") or []],
+            routing_doubts=list(d.get("routing_doubts") or []),
             compliance=ComplianceVerdict.from_dict(d.get("compliance") or {}),
             analyses=[ProfileAnalysis.from_dict(a) for a in d.get("analyses") or []],
             total_cost_usd=float(d.get("total_cost_usd", 0.0)),
@@ -434,6 +438,7 @@ class Recording:
             "duration_seconds": self.duration_seconds,
             "transcript": transcript,
             "routes": routes,
+            "routing_doubts": self.routing_doubts,
             "episodes": episodes,
             "compliance": compliance,
             "analyses": analyses,

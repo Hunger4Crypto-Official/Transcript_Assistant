@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from ..logging_setup import get
 from ..models import ComplianceVerdict, ConsentStatus, Recording
+from ..policy import forbids_cloud, named_for_cloud
 from .consent import detect_consent
 from .redact import redact_text
 
@@ -89,11 +90,19 @@ class ComplianceGate:
         # turned off, a recording co-routed to Husband but led by a work profile
         # was stored in plaintext, because the work profile happened to sort
         # first. The locality floor already ignores that flag; this one must too.
+        #
+        # A profile nobody ruled out counts too. It does not govern -- a coaching
+        # session that says "budget" should not get a marriage's retention -- but
+        # what it would protect is protected until a model has looked.
+        doubts = [
+            self.cfg.profile(pid) for pid in rec.routing_doubts
+            if pid in self.cfg.profiles and pid not in profile_ids
+        ]
         verdict.encrypt_at_rest = governing.encrypt_at_rest or any(
             self.cfg.profile(pid).encrypt_at_rest
             for pid in profile_ids
             if pid in self.cfg.profiles
-        )
+        ) or any(p.encrypt_at_rest for p in doubts)
 
         if len(profile_ids) > 1 and self.strictest_governs:
             verdict.reasons.append(
@@ -119,6 +128,10 @@ class ComplianceGate:
                 )
             else:
                 verdict.reasons.append("local-only processing required by profile policy")
+        else:
+            verdict.force_local_processing, why = self._unclassified(rec, doubts)
+            if why:
+                verdict.reasons.append(why)
 
         # --- static consent gates (family / spousal) ----------------------
         closed = self.closed_standing_gates(profile_ids)
@@ -236,6 +249,30 @@ class ComplianceGate:
                 )
 
         return verdict
+
+    def _unclassified(self, rec: Recording, doubts: list) -> tuple[bool, str]:
+        """
+        Whether to keep a recording local because nothing could classify it.
+
+        Every matched profile permits the cloud, and with no model to route it
+        that match is a handful of everyday words: a marital argument that says
+        "close", "activity", "training", and "next time" reads as sales coaching.
+        Sending it cannot be undone and processing it here can wait, so a match
+        on words alone never permits the cloud. The person naming the file after
+        a profile that does is how they say so themselves.
+        """
+        private = [p.name for p in doubts if forbids_cloud(p)]
+        if private:
+            return True, (
+                "local-only: it uses words from " + ", ".join(private)
+                + ", and no model ruled that out"
+            )
+        if any(r.llm_score > 0 for r in rec.routes):
+            return False, ""
+        named, _why = named_for_cloud(self.cfg, rec.source_name)
+        return not named, "" if named else (
+            "local-only: matched on keywords alone, because no model could classify it"
+        )
 
     def redact_for_llm(self, text: str, profile) -> tuple[str, dict[str, int]]:
         """Return the copy of the transcript that is safe to hand to a model."""

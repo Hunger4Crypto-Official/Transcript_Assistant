@@ -54,7 +54,8 @@ class TrainerStub(StubLLM):
             return {"scores": [
                 {"profile_id": "sales_trainer", "score": 0.95,
                  "evidence": ["role play coaching session"]},
-            ]}, self._response()
+            ] + [{"profile_id": pid, "score": 0.0, "evidence": []}
+                 for pid in ("insurance_agent", "father", "husband")]}, self._response()
         return super().__call__(cfg, system, user, local_only, max_tokens)
 
 

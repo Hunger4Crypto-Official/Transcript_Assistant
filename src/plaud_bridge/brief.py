@@ -54,6 +54,7 @@ from .llm import complete_json
 from .llm.base import LLMError
 from .logging_setup import get
 from .people import PeopleError, collect_people
+from .policy import is_personal
 from .profiles.extractor import _flatten, quote_is_present
 
 log = get("brief")
@@ -174,6 +175,12 @@ def _gather(cfg, db, archive, brief: Brief, vault, notes: list[str]) -> list:
         include_personal=brief.include_personal,
         max_items=int(cfg.get("brief.max_items_per_section", 40)),
     ))
+
+    if builder.personal_left_out:
+        notes.append(
+            f"{len(builder.personal_left_out)} recording(s) that belong to a personal profile "
+            "as well were left out. Pass --include-personal to include them."
+        )
 
     for section in sections:
         brief.profiles.append({
@@ -540,22 +547,21 @@ def build_brief(cfg, db, archive, *, days: int = 7, include_personal: bool = Fal
     vault = vault or getattr(archive, "vault", None)
     sections = _gather(cfg, db, archive, brief, vault, notes)
 
+    # Every profile of every recording in here, not only the ones with a section:
+    # a Sales Trainer entry can come from a conversation that is Husband too.
+    material_from = [e for s in sections for e in s.entries] + brief.followups
     profile_ids = {s.profile_id for s in sections}
-    profile_ids.update(
-        str(i["profile_id"]) for i in brief.followups if i.get("profile_id")
-    )
+    for item in material_from:
+        profile_ids.update(item["profile_ids"])
 
-    brief.local_only, locality_note = _locality(cfg, profile_ids, None)
+    brief.local_only, locality_note = _locality(
+        cfg, profile_ids, None, held_local=any(i["local_only"] for i in material_from))
     # Personal content never reaches a cloud model, full stop. The shipped
     # personal profiles are hard-local anyway, so this guard exists for the
     # custom profile someone marks personal without also locking -- being kept
     # out of shareable documents and being sent to somebody's server are
     # different promises, and this one is not config-dependent.
-    personal = any(
-        pid in cfg.profiles and cfg.profile(pid).exclude_from_combined_export
-        for pid in profile_ids
-    )
-    if personal and not brief.local_only:
+    if is_personal(cfg, profile_ids) and not brief.local_only:
         brief.local_only = True
         locality_note = (
             "local-only: personal profile content is in this brief, and "

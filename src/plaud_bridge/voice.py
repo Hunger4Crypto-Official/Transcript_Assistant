@@ -108,6 +108,10 @@ DEFAULTS: dict[str, Any] = {
                 "view. Use `--profile {example}` or `--include-personal` to see "
                 "them.</sub>"
             ),
+            "personal_left_out": (
+                "<sub>{count} recording(s) in this window belong to a personal profile as "
+                "well and were left out. `--include-personal` shows them.</sub>"
+            ),
             "sign_off": "",
         },
     },

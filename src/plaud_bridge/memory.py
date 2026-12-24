@@ -54,6 +54,7 @@ from typing import Any
 
 from .compliance.redact import redact_text
 from .logging_setup import get
+from .policy import forbids_cloud, stays_local
 from .storage import Vault, VaultError
 
 log = get("memory")
@@ -840,6 +841,7 @@ class MemoryStore:
         stamp = _iso(when)
         source_name = str(payload.get("source_name", ""))
         signature = _signature(analyses)
+        private = stays_local(self.cfg, payload)
 
         touched: list[str] = []
         for analysis in analyses:
@@ -869,6 +871,14 @@ class MemoryStore:
                 if self.ledger(profile_id).purge(recording_id):
                     if profile_id not in touched:
                         touched.append(profile_id)
+                continue
+
+            if private and not forbids_cloud(profile):
+                # This ledger is read back into prompts that may go to a cloud
+                # model, and this recording may not. It is the same conversation
+                # its private profile remembers, in that profile's own ledger.
+                if self.ledger(profile_id).purge(recording_id) and profile_id not in touched:
+                    touched.append(profile_id)
                 continue
 
             ledger = self.ledger(profile_id)
@@ -1064,6 +1074,25 @@ class MemoryStore:
                     f"{recording_id}"
                 )
         return changed
+
+    def drop_private(self, profile_id: str, db) -> list[str]:
+        """
+        Take recordings that must stay on this machine out of one ledger.
+
+        For a ledger that is about to be read into a prompt a cloud model may
+        see. New recordings are kept out as they are filed; this is for the ones
+        an earlier version filed by the analysis alone.
+        """
+        ledger = self.ledger(profile_id)
+        gone = [
+            rid for rid in ledger.recordings
+            if stays_local(self.cfg, db.load(rid) or {}) and ledger.purge(rid)
+        ]
+        if gone:
+            log.warning("memory: removed %d private recording(s) from the %s ledger",
+                        len(gone), profile_id)
+            self.save(profile_id)
+        return gone
 
     def forget_profile(self, profile_id: str) -> bool:
         """Delete one profile's ledger outright. Returns whether a file was removed."""

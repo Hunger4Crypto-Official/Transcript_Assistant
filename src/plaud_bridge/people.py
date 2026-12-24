@@ -34,6 +34,7 @@ but marked, because you are not a contact in your own address book.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -46,6 +47,7 @@ from .episodes import _STOP
 from .followups import FollowUp, FollowUpError, sort_key
 from .followups import collect as collect_followups
 from .logging_setup import get
+from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
 
 log = get("people")
@@ -216,7 +218,8 @@ def collect_people(cfg, db, archive, *, include_personal: bool = False,
 
     for row in db.query(since_days=days, limit=max_rows):
         governing = row["governing_profile"] or ""
-        if governing in personal and not include_personal:
+        claims = profile_ids(json.loads(row["payload_json"]), row)
+        if is_personal(cfg, claims) and not include_personal:
             continue
 
         record = archive.full_record(row)
