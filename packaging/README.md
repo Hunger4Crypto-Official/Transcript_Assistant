@@ -13,7 +13,8 @@ it for you:
 3. When it finishes (a few minutes), open the run and download
    **PlaudBridge-windows.zip** from the *Artifacts* section.
    - Or push a tag like `v1.0.0` and the zip is attached to a **Release**.
-4. Unzip it anywhere (Desktop is fine). Inside is **PlaudBridge.exe**.
+4. Unzip it anywhere (Desktop is fine). Inside are **PlaudBridge.exe**, the app,
+   and **plaud-bridge.exe**, the same tool as typed commands.
 
 ## Running it
 
@@ -35,9 +36,48 @@ Double-click **PlaudBridge.exe**.
   pipeline, so every tab fills in. **Ctrl-K** opens a command palette that
   jumps anywhere.
 
+- The first time, look at **Local models** on that page. It reads how much memory
+  the computer has and suggests a model that fits; client and family recordings are
+  only ever analysed by one.
+
 Your recordings, transcripts, and the encrypted vault live in a per-user folder
 (`%LOCALAPPDATA%\PlaudBridge`), not inside the app folder, so updating the app
 never touches your data.
+
+## Typing commands instead
+
+Everything the app does not have a button for is a command: enrolling a voice,
+exporting a redacted copy, checking that every file still opens, releasing a
+recording after you have listened to an objection and are certain it was misread.
+Open a terminal in the app's folder (in Explorer, click the address bar, type
+`cmd`, press Enter):
+
+```bat
+plaud-bridge --help
+plaud-bridge status
+plaud-bridge verify
+```
+
+It works on the same recordings as the app and asks for the passphrase. Where the
+main README says `python run.py`, type `plaud-bridge`.
+
+## Telling voices apart
+
+This build cannot. Everybody in an audio recording comes back as one voice, so it
+cannot tell that the other party agreed to be recorded, and **every audio client
+call is held**. Listen to the opening in the Held tab, then release it if they
+agreed. Transcripts exported from Zoom, Teams, or Plaud already carry names and are
+not affected.
+
+The models that separate voices are licensed to each person individually and need
+several gigabytes of software, so they are not in the download (ADR-035). To add
+them, run the tool from its source over the same folder:
+
+1. Install Python 3.12, and get this repository.
+2. `pip install -r requirements.txt "pyannote.audio>=3.1,<4"`
+3. On huggingface.co, accept the terms of `pyannote/speaker-diarization-3.1` and
+   `pyannote/segmentation-3.0`, and create a token.
+4. `set HUGGINGFACE_TOKEN=...`, then `python run.py app`. It opens the same archive.
 
 ## Use it from your phone
 

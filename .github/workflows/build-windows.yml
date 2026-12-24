@@ -67,6 +67,13 @@ jobs:
             throw "PlaudBridge.exe was not produced"
           }
           Get-Item "dist/PlaudBridge/PlaudBridge.exe" | Format-List Name,Length
+          # The command line beside it, run for real: it lays down a config and
+          # reads the bundled one, which a missing data file would break.
+          $env:PLAUD_BRIDGE_HOME = Join-Path $env:RUNNER_TEMP "plaud-home"
+          & dist/PlaudBridge/plaud-bridge.exe profiles
+          if ($LASTEXITCODE -ne 0) { throw "plaud-bridge.exe did not run" }
+          & dist/PlaudBridge/plaud-bridge.exe app --probe
+          if ($LASTEXITCODE -ne 0) { throw "the packaged app does not answer" }
 
       - name: Zip it
         shell: pwsh

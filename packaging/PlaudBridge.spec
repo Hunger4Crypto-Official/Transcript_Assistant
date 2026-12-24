@@ -6,7 +6,9 @@ Run on Windows (the CI does this for you):
 
     pyinstaller packaging/PlaudBridge.spec
 
-It produces `dist/PlaudBridge/PlaudBridge.exe` plus its support files. Three
+It produces `dist/PlaudBridge/PlaudBridge.exe`, the window, and
+`dist/PlaudBridge/plaud-bridge.exe`, the same command line `run.py` has, plus the
+support files they share. Three
 things have to travel with the code or the app is dead on arrival on a machine
 that has never seen this project:
 
@@ -22,6 +24,9 @@ that has never seen this project:
 One-folder, not one-file: ctranslate2 ships native DLLs that a one-file build has
 to unpack to a temp dir on every launch, which antivirus loves to quarantine. A
 folder the person unzips once is slower to ship and far more reliable to run.
+
+Speaker labels (pyannote) are left out on purpose. ADR-035 in GOVERNANCE.md has
+the reasons and packaging/README.md says how to get them.
 """
 
 import os
@@ -58,33 +63,41 @@ for pkg in ("faster_whisper", "ctranslate2", "plaud_bridge"):
 _icon = os.path.join(ROOT, "packaging", "icon.ico")
 icon = _icon if os.path.isfile(_icon) else None
 
-a = Analysis(
-    [os.path.join(ROOT, "desktop_app.py")],
-    pathex=[os.path.join(ROOT, "src")],
-    binaries=binaries,
-    datas=datas,
-    hiddenimports=hiddenimports,
-    hookspath=[],
-    runtime_hooks=[],
-    excludes=["tkinter", "pytest"],
-    noarchive=False,
-)
 
-pyz = PYZ(a.pure)
+def program(script, name):
+    """One executable, and what it needs. Both land in the same folder."""
+    a = Analysis(
+        [os.path.join(ROOT, script)],
+        pathex=[os.path.join(ROOT, "src")],
+        binaries=binaries,
+        datas=datas,
+        hiddenimports=hiddenimports,
+        hookspath=[],
+        runtime_hooks=[],
+        excludes=["tkinter", "pytest"],
+        noarchive=False,
+    )
+    exe = EXE(
+        PYZ(a.pure),
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name=name,
+        console=True,      # the window's prints the URL and how to stop
+        icon=icon,
+    )
+    return exe, a
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="PlaudBridge",
-    console=True,          # a console window that prints the URL and how to stop
-    icon=icon,
-)
+
+window, window_needs = program("desktop_app.py", "PlaudBridge")
+commands, commands_need = program("desktop_cli.py", "plaud-bridge")
 
 coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
+    window,
+    commands,
+    window_needs.binaries,
+    window_needs.datas,
+    commands_need.binaries,
+    commands_need.datas,
     name="PlaudBridge",
 )
