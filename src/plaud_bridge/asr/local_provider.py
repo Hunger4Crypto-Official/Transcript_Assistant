@@ -51,6 +51,14 @@ def _decode_problem(decode) -> str:
     return ""
 
 
+def decoder_problem() -> str:
+    """The same question for the installed faster-whisper. Raises ImportError without it."""
+    import faster_whisper
+
+    decode = getattr(faster_whisper, "decode_audio", None)
+    return _decode_problem(decode) if decode is not None else ""
+
+
 class LocalWhisperASR(ASRProvider):
     name = "local"
     is_cloud = False
@@ -66,14 +74,13 @@ class LocalWhisperASR(ASRProvider):
         if not self.cfg.get("asr.local.enabled", True):
             return False, "disabled in config"
         try:
-            import faster_whisper
+            problem = decoder_problem()
         except ImportError:
             return False, (
                 "faster-whisper is not installed. Run: pip install -r requirements.txt. "
                 "Local ASR is required for the father and husband profiles."
             )
-        decode = getattr(faster_whisper, "decode_audio", None)
-        if decode is not None and (problem := _decode_problem(decode)):
+        if problem:
             return False, (
                 f"faster-whisper is installed but cannot decode audio ({problem}). "
                 "Its audio library is probably newer than it supports. "

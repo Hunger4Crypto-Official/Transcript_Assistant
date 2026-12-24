@@ -23,12 +23,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements/windows.txt
 
       - name: Install the app and its build tools
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install faster-whisper pyinstaller pillow
+          pip install --only-binary :all: --require-hashes -r requirements/windows.txt
+          if ($LASTEXITCODE -ne 0) { throw "the locked packages did not install" }
 
       # Tag builds bake the tag into __version__, so the built app knows what
       # it is. Without this, an app built from tag v1.0.1 still reports the
@@ -60,7 +60,11 @@ jobs:
       - name: Build the app
         run: pyinstaller packaging/PlaudBridge.spec --noconfirm
 
-      - name: Sanity-check the build produced an exe
+      # Before anybody can download it: both programs start, the app answers, and
+      # everything that has to travel with it is there and works. That is ffmpeg,
+      # the decoder, and the voice detection model. The runner has an ffmpeg of its
+      # own, so PATH is cut down to Windows itself first.
+      - name: Run what was built
         shell: pwsh
         run: |
           if (-not (Test-Path "dist/PlaudBridge/PlaudBridge.exe")) {
@@ -72,12 +76,43 @@ jobs:
           $env:PLAUD_BRIDGE_HOME = Join-Path $env:RUNNER_TEMP "plaud-home"
           & dist/PlaudBridge/plaud-bridge.exe profiles
           if ($LASTEXITCODE -ne 0) { throw "plaud-bridge.exe did not run" }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & dist/PlaudBridge/PlaudBridge.exe --probe
+          if ($LASTEXITCODE -ne 0) { throw "the packaged app is missing something" }
           & dist/PlaudBridge/plaud-bridge.exe app --probe
-          if ($LASTEXITCODE -ne 0) { throw "the packaged app does not answer" }
+          if ($LASTEXITCODE -ne 0) { throw "the packaged command line is missing something" }
 
       - name: Zip it
         shell: pwsh
         run: Compress-Archive -Path dist/PlaudBridge/* -DestinationPath PlaudBridge-windows.zip
+
+      # The updater's own swap, on the real programs and in the PowerShell that
+      # Windows has: wait for the app to end, replace its folder, start it again.
+      - name: Let the app replace itself
+        shell: powershell
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP "apps\PlaudBridge"
+          $stage = Join-Path $env:RUNNER_TEMP "stage"
+          New-Item -ItemType Directory -Force -Path (Split-Path $install), $stage | Out-Null
+          Copy-Item dist/PlaudBridge $install -Recurse
+          Set-Content "$install\my notes.txt" "mine"
+          Copy-Item PlaudBridge-windows.zip $stage
+          $env:PYTHONPATH = "src"
+          python -c "import sys; from plaud_bridge.desktop.update import UPDATER_SCRIPT; open(sys.argv[1], 'w', encoding='ascii').write(UPDATER_SCRIPT)" "$stage\apply-update.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "the updater script was not written" }
+
+          $env:PLAUD_BRIDGE_HOME = Join-Path $env:RUNNER_TEMP "plaud-home"
+          $app = Start-Process "$install\PlaudBridge.exe" -ArgumentList "--probe" -PassThru
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$stage\apply-update.ps1" `
+            -AppPid $app.Id -Zip "$stage\PlaudBridge-windows.zip" -Install $install `
+            -Exe PlaudBridge.exe -Quiet
+          if ($LASTEXITCODE -ne 0) { throw "the updater did not finish" }
+          $running = Get-Process PlaudBridge -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq "$install\PlaudBridge.exe" }
+          if (-not $running) { throw "the updated app is not running" }
+          $running | Stop-Process
+          if (-not (Test-Path "$install\my notes.txt")) { throw "the updater deleted a file it does not own" }
+          if (Test-Path "$install.old") { throw "the previous version was left behind" }
 
       # The checksum the in-app updater verifies before installing anything.
       # A release without this file is refused by the updater on purpose.

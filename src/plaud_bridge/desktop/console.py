@@ -14,6 +14,7 @@ import os
 import sys
 
 from ..cli import main as cli_main
+from .bundle import use_bundled_tools
 from .controller import PASSPHRASE_ENV, AppController
 
 
@@ -33,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
                   "Press Enter to close.")
         return 0
 
+    use_bundled_tools()
     controller = AppController()
     controller.ensure_installed()
     if not any(a == "--config" or a.startswith("--config=") for a in argv):

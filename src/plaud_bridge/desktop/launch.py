@@ -19,8 +19,13 @@ from __future__ import annotations
 import os
 import socket
 import sys
+import threading
+import urllib.request
 import webbrowser
 
+from .. import __version__
+from ..http_util import open_url
+from . import bundle
 from .controller import AppController
 from .server import AppServer
 
@@ -66,8 +71,38 @@ def build(base_dir=None, host: str = "127.0.0.1", port: int = 0, phone: bool = F
     return app, httpd, url
 
 
+def probe(app, httpd, url) -> int:
+    """
+    Stand the app up, check that it answers, and say so. 0 when it works.
+
+    A self-test for the whole app stack that needs no browser and no human. In
+    the packaged app it also uses every part that has to travel with it.
+    """
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    # Not through a proxy: the link holds this session's key.
+    page = open_url(urllib.request.Request(url), 10, direct=True)
+    body = page.read()
+    missing = bundle.missing_parts() if bundle.folder() else []
+    ok = page.status == 200 and app.token.encode() in body and not missing
+    print(f"\napp probe: {'ok' if ok else 'FAILED'} -- "
+          f"served {len(body)} bytes on {url.split('/?')[0]}, version {__version__}")
+    print(f"  token guard: {'on' if app.token else 'MISSING'}")
+    print(f"  phone mode:  {app.lan_url or 'off (loopback only)'}")
+    for line in missing:
+        print(f"  does not work in this build: {line}")
+    print()
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    bundle.use_bundled_tools()
+    if "--probe" in argv:
+        app, httpd, url = build()
+        try:
+            return probe(app, httpd, url)
+        finally:
+            httpd.server_close()
     no_browser = "--no-browser" in argv
     phone = "--phone" in argv or os.environ.get("PLAUD_BRIDGE_PHONE", "").strip() not in ("", "0")
 

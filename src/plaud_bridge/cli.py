@@ -43,7 +43,7 @@ import json
 import os
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
@@ -1033,7 +1033,7 @@ def cmd_watch(args) -> int:
             stats = pipe.run(retry_wait=RETRY_WAIT)
             runs += 1
             if stats.processed or stats.quarantined or stats.failed or stats.busy:
-                print(f"[{datetime.now(timezone.utc):%H:%M:%S}] {stats.summary()}")
+                print(f"[{datetime.now(UTC):%H:%M:%S}] {stats.summary()}")
                 _print_problems(pipe.problems)
             if args.once or (args.max_runs and runs >= args.max_runs):
                 return 2 if stats.failed or stats.analysis_failed else 0
@@ -1914,7 +1914,7 @@ def cmd_review(args) -> int:
             print(f"recorded. Next due in {profile.reaffirm_every_days} days.\n")
             return 0
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         due: list[str] = []
 
         print(f"\nReview :: {now:%Y-%m-%d}\n")
@@ -1943,7 +1943,7 @@ def cmd_review(args) -> int:
                 # Everything we write is timezone-aware, but a hand-edited row
                 # or an older database need not be. Assume UTC rather than
                 # raising and taking the whole review down with it.
-                stamped = stamped.replace(tzinfo=timezone.utc)
+                stamped = stamped.replace(tzinfo=UTC)
             age = (now - stamped).days
             if age >= profile.reaffirm_every_days:
                 print(f"  [DUE] {profile.name:18s} last {age}d ago "
@@ -2177,27 +2177,13 @@ def cmd_app(args) -> int:
     stands it up, checks it answers, and exits: a self-test for the whole app
     stack that needs no browser and no human.
     """
-    from .desktop.launch import build
+    from .desktop.launch import build, probe
 
     base_dir = Path(args.home).expanduser() if args.home else None
     app, httpd, url = build(base_dir=base_dir, port=args.port, phone=args.phone)
     try:
         if args.probe:
-            import threading
-            import urllib.request
-
-            from .http_util import open_url
-
-            threading.Thread(target=httpd.serve_forever, daemon=True).start()
-            # Not through a proxy: the link holds this session's key.
-            page = open_url(urllib.request.Request(url), 10, direct=True)
-            body = page.read()
-            ok = page.status == 200 and app.token.encode() in body
-            print(f"\napp probe: {'ok' if ok else 'FAILED'} -- "
-                  f"served {len(body)} bytes on {url.split('/?')[0]}")
-            print(f"  token guard: {'on' if app.token else 'MISSING'}")
-            print(f"  phone mode:  {app.lan_url or 'off (loopback only)'}\n")
-            return 0 if ok else 1
+            return probe(app, httpd, url)
 
         print("\nPlaud Bridge is running.")
         print(f"  Open this in your browser:\n    {url}")

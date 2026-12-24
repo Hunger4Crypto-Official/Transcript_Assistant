@@ -18,8 +18,11 @@ that has never seen this project:
      CI downloads a static build and drops them in `packaging/bin/` before this
      runs; if they are absent the build still succeeds and the app tells the
      person to install ffmpeg.
-  3. faster-whisper / ctranslate2 native pieces, which PyInstaller finds via the
-     collect helpers below.
+  3. faster-whisper's own voice detection model and the ctranslate2 native pieces,
+     which PyInstaller finds via the collect helpers below.
+
+`PlaudBridge.exe --probe` uses all three and exits 1 when one does not work. The
+CI runs it on every build.
 
 One-folder, not one-file: ctranslate2 ships native DLLs that a one-file build has
 to unpack to a temp dir on every launch, which antivirus loves to quarantine. A
@@ -30,9 +33,11 @@ the reasons and packaging/README.md says how to get them.
 """
 
 import os
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+import sys
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = os.path.abspath(os.getcwd())
+sys.path.insert(0, os.path.join(ROOT, "src"))       # where collect_submodules looks
 
 datas = [(os.path.join(ROOT, "config"), "config")]
 
@@ -44,6 +49,13 @@ if os.path.isdir(_bin):
         p = os.path.join(_bin, exe)
         if os.path.isfile(p):
             binaries.append((p, "."))
+
+# The voice detection model that runs before every local transcription. It is a file,
+# not a module, so nothing else brings it in.
+try:
+    datas += collect_data_files("faster_whisper")
+except Exception:
+    pass
 
 # Native libs for the local transcription model. Missing on a build without
 # faster-whisper installed -- that only disables offline ASR, not the app.

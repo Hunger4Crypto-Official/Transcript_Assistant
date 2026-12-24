@@ -74,7 +74,8 @@ several gigabytes of software, so they are not in the download (ADR-035). To add
 them, run the tool from its source over the same folder:
 
 1. Install Python 3.12, and get this repository.
-2. `pip install -r requirements.txt "pyannote.audio>=4,<5"`
+2. `pip install --require-hashes -r requirements/runtime.txt`, then
+   `pip install "pyannote.audio>=4,<5"`
 3. On huggingface.co, accept the terms of
    `pyannote/speaker-diarization-community-1`, and of `pyannote/embedding` if you
    want voices named, and create a token. If your `config/pipeline.yaml` still names
@@ -106,28 +107,58 @@ before.
 On a Windows machine with Python installed:
 
 ```bat
-pip install -r requirements.txt
-pip install pyinstaller pillow
+pip install --only-binary :all: --require-hashes -r requirements\windows.txt
 python packaging\make_icon.py
 pyinstaller packaging\PlaudBridge.spec --noconfirm
+dist\PlaudBridge\PlaudBridge.exe --probe
 ```
+
+The last line starts the app, checks that it answers, uses every part that has to
+travel with it, says what does not work, and closes again.
 
 The app appears at `dist\PlaudBridge\PlaudBridge.exe`. (ffmpeg isn't bundled by a
 local build unless you drop `ffmpeg.exe` and `ffprobe.exe` into `packaging\bin\`
-first; without it the app runs but tells you to install ffmpeg.)
+first; without it the app runs but tells you to install ffmpeg, and `--probe` says
+so unless ffmpeg is installed.)
+
+## The first build and the first release
+
+Neither has happened yet. The build recipe and the updater have been run on Linux,
+the updater with a folder that stands in for the app. Only Windows can show whether
+antivirus, a locked file, or a real microphone recording gets in the way. In order:
+
+1. **Actions** tab, **Build Windows app**, **Run workflow**. It builds the app, runs
+   `--probe` on both programs, and lets the app replace itself. If a step is red, its
+   log says which part did not work.
+2. Download **PlaudBridge-windows.zip** from the finished run to a Windows PC, unzip
+   it, and start **PlaudBridge.exe**.
+3. Process one short real recording from start to finish: set a passphrase, add the
+   file, press **Process**, open it in the Library.
+4. Publish it: `git tag v1.0.0 && git push origin v1.0.0`. The run for the tag must
+   end green with two files on the **Releases** page.
+5. After the next change worth having, tag `v1.0.1`, start the app from step 2, and
+   press **Update now**. That is the updater's first real run.
 
 ## Updates
 
 The app checks for a newer release when it opens and shows an **Update
 available** banner. Clicking **Update now** downloads the new build, verifies
 it against the checksum the build published, closes the app, swaps the folder,
-and reopens itself. Notes:
+and reopens itself. The new version is unpacked beside the old one, and the old one
+is put back if the new one does not start. Notes:
+
+- If the computer goes off in the middle and the app's folder is missing, rename the
+  one next to it that ends in `.old` back.
+- A file of your own in the app's folder is kept. If your *recordings* are in there,
+  because `PLAUD_BRIDGE_HOME` points at it or because you unzipped the app into
+  `%LOCALAPPDATA%\PlaudBridge`, the update stops and says so.
 
 - Updates come from this repo's **Releases**, so they only exist for builds
   made from a version tag (`git tag v1.0.1 && git push --tags`). Manual
   Actions-tab builds are downloads, not updates.
 - If this repo is **private**, the installed app can only see releases when a
-  `GITHUB_TOKEN` environment variable is set on that machine. If the repo is
+  `GITHUB_TOKEN` environment variable is set on that machine, to a fine-grained
+  token that can read this repository's contents and nothing else. If the repo is
   public, it just works.
 - The check is one HTTPS request to GitHub at launch. To turn it off entirely,
   set `PLAUD_BRIDGE_NO_UPDATE_CHECK=1`.
