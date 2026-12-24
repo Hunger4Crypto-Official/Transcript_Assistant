@@ -79,6 +79,27 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
   every account on a computer shares it. Use the link in the app's own window.
 - **A damaged encrypted recording fails to play** instead of ending early.
 
+## Unreleased: what counts as a yes, and what counts as a no
+
+**Behaviour changes.** ADR-031 has the reasoning, `COMPLIANCE.md` section 1 the rule.
+
+- **Consent has to be plain agreement to this recording.** "Is this a good time?" /
+  "Yes" straight after the announcement is no longer consent, and neither is a yes
+  with a condition, an objection, or anything else in it ("Yes, if my wife
+  agrees"). If several people answer, each has to have said yes. Expect some
+  recordings that used to pass to be held.
+- **Saying you do not mind is a yes.** "I don't have a problem with you recording"
+  was held as a refusal, which no click releases. So were "I don't think it
+  recorded", "don't let me forget to record the game", and your own "I don't want
+  to miss anything so I'm recording this".
+- **More objections are heard**: "I never agreed to be recorded", "can you not
+  record this?", "I don't want this on tape", "off the record, please", and "hell
+  no", "not a chance" or "I have a problem with that" in reply.
+- **A possible objection is reported.** On a client call it holds the recording.
+  On the other profiles the recording is processed, and the run says somebody may
+  have objected and around what time. Other warnings from the compliance gate now
+  appear in the same place, instead of only in the log.
+
 ## Unreleased: what is kept, for how long, and under which passphrase
 
 **Behaviour changes.** ADR-033 has the reasoning.

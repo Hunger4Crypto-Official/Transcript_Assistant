@@ -11,7 +11,8 @@ is to answer three questions before any content reaches a model:
      ship to a third party, which is not a decision software should make.
 
   2. Did anybody object to being recorded? That is asked of every recording,
-     whichever profile it belongs to, and a yes quarantines it. Then, if the
+     whichever profile it belongs to, and a yes quarantines it. A maybe is
+     never consent, and where consent is not required it is reported. Then, if the
      profile requires consent on tape, was it obtained? If not, the recording
      is quarantined rather than analysed.
 
@@ -198,6 +199,16 @@ class ComplianceGate:
 
         if not needs_consent:
             verdict.consent = ConsentStatus.NOT_REQUIRED
+            if result is not None and result.doubtful and not released:
+                # Not held, because it is not clear anybody objected. Not kept
+                # quiet either, because nothing later would ever bring it up.
+                # The time and not the words: this is printed and logged.
+                verdict.warnings.append(
+                    "somebody may have objected to being recorded, around "
+                    f"{result.doubtful_time}. It was not clear enough to hold, so this "
+                    "recording was processed. Listen to that part, and if it was an "
+                    f"objection, delete everything with: run.py forget {rec.id}"
+                )
             return verdict
 
         guessed = [

@@ -275,6 +275,56 @@ def test_nobody_objecting_still_needs_no_consent_exchange_on_those_profiles(
     assert result.allow is True and result.consent is ConsentStatus.NOT_REQUIRED
 
 
+DOUBT = "Sasson: How was your day?", "Dana: I hate being recorded."
+
+
+def _gate(tmp_path, monkeypatch, profile, lines, released=None, **compliance):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, overrides={"compliance": compliance})
+    segments = [Segment(i * 4.0, i * 4.0 + 3.0, text, speaker)
+                for i, (speaker, _, text) in enumerate(line.partition(": ") for line in lines)]
+    rec = Recording(source_name="talk.txt", kind="text", transcript=Transcript(segments=segments))
+    rec.routes = [RouteMatch(profile_id=profile, confidence=0.9)]
+    return rec, ComplianceGate(cfg).evaluate(rec, released=released)
+
+
+@pytest.mark.parametrize("profile", ["father", "husband", "sales_trainer", "unfiled"])
+def test_a_possible_objection_is_processed_there_and_the_person_is_told(
+        tmp_path, monkeypatch, profile):
+    rec, verdict = _gate(tmp_path, monkeypatch, profile, DOUBT)
+    assert verdict.allow is True and verdict.consent is ConsentStatus.NOT_REQUIRED
+    [warning] = verdict.warnings
+    assert "may have objected" in warning and "0:04" in warning
+    assert f"run.py forget {rec.id}" in warning
+    assert "hate" not in warning
+
+
+def test_a_possible_objection_holds_a_client_call_even_after_a_yes(tmp_path, monkeypatch):
+    lines = (IF_OK, "Marcus: Yes.", "Dana: I hate being recorded.")
+    _, verdict = _gate(tmp_path, monkeypatch, "insurance_agent", lines)
+    assert verdict.allow is False and verdict.consent is ConsentStatus.NOT_DETECTED
+    assert any("may be an objection" in reason for reason in verdict.reasons)
+
+
+def test_once_a_person_has_listened_and_released_it_the_doubt_is_not_raised_again(
+        tmp_path, monkeypatch):
+    _, verdict = _gate(tmp_path, monkeypatch, "husband", DOUBT, released="consent")
+    assert verdict.allow is True and not verdict.warnings
+
+
+def test_the_doubt_reaches_the_list_the_app_and_the_command_line_print(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    monkeypatch.setattr("plaud_bridge.profiles.router.complete_json", _only("husband"))
+    drop(cfg, "evening.txt", "\n".join(DOUBT) + "\n")
+    pipe = Pipeline(cfg)
+    try:
+        stats = pipe.run()
+    finally:
+        pipe.close()
+    assert (stats.processed, stats.quarantined) == (1, 0)
+    [problem] = [p for p in pipe.problems if "may have objected" in p]
+    assert problem.startswith("evening.txt: ")
+
+
 ROLEPLAY_OBJECTION = """\
 Priya: Before the role play on objection handling, please don't record this one.
 Sasson: Understood.
