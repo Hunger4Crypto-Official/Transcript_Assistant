@@ -394,6 +394,44 @@ def test_a_recording_held_by_an_earlier_version_gets_its_date_written_down(sandb
         pipe.close()
 
 
+def test_a_held_recording_dropped_in_again_keeps_the_date_it_had(sandbox):
+    from datetime import datetime, timedelta, timezone
+
+    cfg, _ = sandbox
+    text = CLIENT_CALL.split("\n", 2)[2]
+    drop(cfg, "held.txt", text)
+    _run(cfg)
+    pipe = Pipeline(cfg)
+    try:
+        [row] = pipe.db.artifacts_for(rid := pipe.db.query()[0]["id"])
+        page = cfg.path("quarantine") / rid / "WHY.md"
+        # Held a while ago, and nobody has decided.
+        soon = datetime.now(timezone.utc) + timedelta(days=5)
+        pipe.db.record_artifact(rid, row["kind"], row["path"], True, soon)
+        written = page.read_text(encoding="utf-8")
+        drop(cfg, "held.txt", text)
+        pipe.run()
+        [row] = pipe.db.artifacts_for(rid)
+        assert row["expires_at"] == soon.isoformat(), "a second copy is not a second hold"
+        assert page.read_text(encoding="utf-8") == written
+
+        # Its original expired and went. A new copy starts a new clock, and the
+        # page says that date and not the old one.
+        __import__("pathlib").Path(row["path"]).unlink()
+        pipe.db.drop_artifact(rid, row["kind"])
+        page.write_text(written.replace(
+            "due for deletion on ", "due for deletion on 2020-01-01, once "), encoding="utf-8")
+        drop(cfg, "held.txt", text)
+        pipe.run()
+        [row] = pipe.db.artifacts_for(rid)
+        said = page.read_text(encoding="utf-8")
+        assert said.count("due for deletion") == 1 and "2020-01-01" not in said
+        assert f"due for deletion on {row['expires_at'][:10]}" in said
+        assert "## What to do" in said, "the rest of the page is as it was"
+    finally:
+        pipe.close()
+
+
 # =========================================================================
 # An error message is not a place for what somebody said
 # =========================================================================

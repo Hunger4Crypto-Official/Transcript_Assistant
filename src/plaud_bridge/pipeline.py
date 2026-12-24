@@ -61,9 +61,12 @@ class PipelineError(RuntimeError):
     pass
 
 
+_DUE = "The original is due for deletion on "
+
+
 def _due_note(until: datetime | None) -> str:
     """The line in WHY.md that says when a held original goes."""
-    return (f"\nThe original is due for deletion on {until:%Y-%m-%d} if nobody decides "
+    return (f"\n{_DUE}{until:%Y-%m-%d} if nobody decides "
             "before then. `python run.py retention` lists what is due.\n") if until else ""
 
 
@@ -188,7 +191,7 @@ class Pipeline:
             if existing["stage"] == Stage.QUARANTINED.value:
                 # The same held recording, dropped in again. A readable copy does
                 # not get to sit in the inbox because it arrived twice.
-                self._hold_original(self._indexed(existing["id"]), path)
+                self._hold_again(self._indexed(existing["id"]), path)
             elif existing["stage"] != Stage.COMPLETE.value:
                 self.waiting.append(path)
             return Recording(id=existing["id"], source_name=path.name,
@@ -825,7 +828,7 @@ class Pipeline:
         # Indexed before the file moves, so an interruption leaves a held row
         # and the original still in the inbox, which the next run puts right.
         self.db.upsert(rec)
-        if self._hold_original(rec, path):
+        if self._hold_original(rec, path, until):
             return True
         self.db.audit(
             "held_original_not_stored",
@@ -844,9 +847,28 @@ class Pipeline:
         """What the index knows about a recording. Enough to file its original by."""
         return Recording.from_dict(self.db.load(recording_id) or {"id": recording_id})
 
-    def _hold_original(self, rec: Recording, path: Path) -> bool:
+    def _hold_again(self, held: Recording, path: Path) -> None:
         """
-        Move a held original out of the inbox, and give it an expiry.
+        Store an original for a recording that is already held.
+
+        It keeps the date it has: the clock runs from the day it was held, and
+        a second copy of the file is not a second hold. Without one, because an
+        earlier version held it or its first copy has expired, it gets one, and
+        its own page says so, which is where COMPLIANCE.md says to look.
+        """
+        dated = [a["expires_at"] for a in self.db.artifacts_for(held.id)
+                 if a["kind"] in ("audio", "source") and a["expires_at"]]
+        until = (datetime.fromisoformat(min(dated)) if dated
+                 else self.retention.held_until(self._governing(held)))
+        why = self.cfg.path("quarantine") / held.id / "WHY.md"
+        if self._hold_original(held, path, until) and until and not dated and why.is_file():
+            kept = [line for line in why.read_text(encoding="utf-8").splitlines()
+                    if not line.startswith(_DUE)]
+            why.write_text("\n".join(kept).rstrip() + "\n" + _due_note(until), encoding="utf-8")
+
+    def _hold_original(self, rec: Recording, path: Path, until: datetime | None) -> bool:
+        """
+        Move a held original out of the inbox, and record when it expires.
 
         Into the vault when any matched profile encrypts, or when somebody
         objected; otherwise beside its WHY.md. A copy used to go into the
@@ -873,8 +895,7 @@ class Pipeline:
                 dest.chmod(0o600)
             rec.artifact_paths[kind] = str(dest)
             self.db.set_artifact_paths(rec.id, rec.artifact_paths)
-            self.db.record_artifact(rec.id, kind, str(dest), rec.is_encrypted,
-                                    self.retention.held_until(self._governing(rec)))
+            self.db.record_artifact(rec.id, kind, str(dest), rec.is_encrypted, until)
             if path != dest:
                 path.unlink()
         except (VaultError, OSError, MemoryError) as exc:
@@ -903,14 +924,7 @@ class Pipeline:
                 continue
             if row["encrypted"] and not self.vault.ready()[0]:
                 continue
-            held = self._indexed(row["id"])
-            why = old.parent / "WHY.md"
-            until = self.retention.held_until(self._governing(held))
-            if self._hold_original(held, old) and until and why.is_file():
-                # It never had a date before, and its own page is where
-                # COMPLIANCE.md says to look for one.
-                with why.open("a", encoding="utf-8") as fh:
-                    fh.write(_due_note(until))
+            self._hold_again(self._indexed(row["id"]), old)
 
     def _archive(self, rec: Recording, path: Path) -> None:
         """

@@ -83,6 +83,7 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
   terminal it still tries at once.
 - **Held recordings show the day their original is deleted**, in `quarantine` and the
   Held tab. Ones already held start a 30 day clock on the first run.
+  Dropping the same file in again does not start the clock again.
 - **The app's page needs its link.** Opening the bare address no longer works, because
   every account on a computer shares it. Use the link in the app's own window.
 - **A damaged encrypted recording fails to play** instead of ending early.
