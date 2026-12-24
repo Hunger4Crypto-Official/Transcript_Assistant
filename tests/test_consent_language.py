@@ -696,6 +696,28 @@ CONSENT = [
     ("Sasson: I like having a recording to look back on. Is that something you'd be okay with?",
      "Ann: Yeah, I would."),
     ("Sasson: Any reason I shouldn't record this?", "Ann: No, go ahead."),
+    # the second and third trials
+    ("Sasson: Are you comfortable with me recording today, Ellen?", "Ellen: Yes, I'm perfectly comfortable."),
+    ("Sasson: Are you comfortable with me recording today, Ellen?", "Ellen: Of course I am."),
+    ("Sasson: Mind if I record this so I get the figures right?", "Ellen: Go ahead, dear."),
+    ("Sasson: I record my appointments, it helps with the paperwork. You all right with that?",
+     "Vic: Sure, makes sense."),
+    ("Sasson: Can we record this session so you can hear yourself?", "Trainee: Yes, please, that would help."),
+    ("Sasson: Can we record this session so you can hear yourself?", "Trainee: Yeah, let's do that."),
+    ("Sasson: Babe, I'm recording this so we don't argue about who said what. Okay?", "Wife: Ha, yes, okay."),
+    ("Sasson: Babe, I'm recording this so we don't argue about who said what. Okay?", "Wife: Sure, go ahead."),
+    ("Sasson: Dad, can I tape you talking about grandpa?", "Dad: Sure you can."),
+    ("Sasson: Dad, can I tape you talking about grandpa?", "Dad: Yes, of course, son."),
+    ("Sasson: is it alright if i record this call sir", "Vic: yes it is alright"),
+    ("Sasson: is it alright if i record this call sir", "Vic: sure go right ahead"),
+    ("Sasson: Do you consent to having this conversation recorded?", "Ruth: Yes, I do."),
+    ("Sasson: Do you consent to having this conversation recorded?", "Ruth: I consent."),
+    ("Sasson: Any problem if I record this one?", "Ruth: No problem."),
+    ("Sasson: Any problem if I record this one?", "Ruth: None at all, go ahead."),
+    ("Sasson: This will be recorded, are we all in agreement?", "Ed: Yes.", "Ruth: Agreed."),
+    ("Sasson: Do you mind the recorder being on?", "Ed: No, leave it on."),
+    ("Sasson: Would you be okay if I recorded?", "Marge: Oh yes, I'd be fine with that."),
+    ("Sasson: Do you mind if I record us?", "Marge: No, dear, go right ahead."),
 ]
 
 REFUSED = [
@@ -964,6 +986,12 @@ REFUSED = [
     ("Sasson: Any reason I shouldn't record this?", "Ann: Yes, I don't want you to."),
     ("Sasson: Let's record this one. Good?", "Ben: Let's not and say we did."),
     ("Sasson: Could I possibly record this call?", "Ann: I'd have to say no."),
+    # the second and third trials
+    ("Sasson: Do you consent to having this conversation recorded?", "Ruth: No, I don't consent."),
+    ("Sasson: Babe, I'm recording this so we don't argue about who said what. Okay?", "Wife: Absolutely not."),
+    ("Sasson: Would you be okay if I recorded?", "Marge: I'm old fashioned, I'd say no."),
+    ("Sasson: The recorder's on so we don't argue about who said what.",
+     "Wife: This is so creepy. I'm not doing this."),
 ]
 
 DOUBTFUL = [
@@ -1016,8 +1044,6 @@ DOUBTFUL = [
      "Wife: Put it away. I'm serious."),
     ("Kid: Dad, turn that off.",),
     ("Maya: Is that thing on? Ew, no, I'm not talking with that on.",),
-    ("Sasson: The recorder's on so we don't argue about who said what.",
-     "Wife: This is so creepy. I'm not doing this."),
     ("Eli: Bro, are you recording me? Delete that.",),
     ("Sasson: I want to record homework time.", "Kid: Nooo, I sound weird, don't!"),
     ("Wife: If that phone is listening to us, this conversation is over.",),
@@ -1156,6 +1182,27 @@ DOUBTFUL = [
     ("Sasson: I've been recording my calls lately, does that bother you?", "Ann: It does a bit."),
     ("Sasson: Could I possibly record this call?", "Ann: You could, but I'd hang up."),
     ("Sasson: This is on tape, so you know.", "Ben: I'm out of here."),
+    # the second and third trials
+    ("Sasson: Do you mind the recorder being on?", "Ed: I'd like it off."),
+    ("Sasson: Do you mind the recorder being on?", "Ed: To be honest, yes."),
+    ("Sasson: Just so you know, I'm recording.", "Ruth: Goodbye then."),
+    ("Sasson: Any problem if I record this one?", "Ruth: Yes, big problem."),
+    ("Sasson: Any problem if I record this one?", "Ruth: I'd say so."),
+    ("Sasson: Do you consent to having this conversation recorded?", "Ruth: I'll have to think about it."),
+    ("Sasson: Dad, can I tape you talking about grandpa?", "Dad: That's between me and him."),
+    ("Sasson: Babe, I'm recording this so we don't argue about who said what. Okay?", "Wife: That's so insulting."),
+    ("Wife: You always record me and I hate it.",),
+    ("Kid: Dad, delete that video of me!",),
+    ("Vic: Is this call being recorded? Then I don't have anything to say.",),
+    ("Sasson: Hello, this is Sasson, we're on a recorded line.", "Bill: Well un-record it."),
+    ("Sasson: Hello, this is Sasson, we're on a recorded line.", "Bill: Is there an unrecorded one?"),
+    ("Sasson: I'm recording so I can pull the numbers later, is that okay?", "Bill: Pull them now instead."),
+    ("Sasson: Would you be okay if I recorded?", "Marge: My son told me never to agree to that."),
+    ("Sasson: Do you mind if I record us?", "Marge: Oh, please, no."),
+    ("Sasson: I've got the recorder running.", "Wife: You have got to be kidding me."),
+    ("Sasson: I've got the recorder running.", "Kid: Can you take it out of here?"),
+    ("Marge: Is your phone recording? Because I'm not okay with that.",),
+    ("Marge: You need to ask before you record somebody.",),
 ]
 
 UNCLEAR = [
@@ -1309,6 +1356,7 @@ UNCLEAR = [
      "Al: That's all right."),
     ("Sasson: Are you okay if I step out? I'm recording.", "Ann: Yes, that's fine."),
     ("Sasson: Will it be all right to call you tomorrow? I'm recording this.", "Ann: Yes, that will be all right."),
+    # the second and third trials
 ]
 
 ORDINARY = [
@@ -1521,6 +1569,8 @@ HELD_YES = [
     ("Sasson: Before we begin, is everyone okay being recorded?", "Ben: I'm good.", "Ann: Yeah, me too."),
     ("Sasson: Can I record, just for me?", "Wife: Yes, okay, just for you."),
     ("Sasson: I'll need to record this portion for compliance. Do you agree?", "Ann: Yes, agreed."),
+    # the second and third trials
+    ("Sasson: Are you okay with this being on tape?", "Ed: Yeah, sure. My wife may join in a minute."),
 ]
 
 # Nothing to do with being recorded, and reported all the same. The price of
