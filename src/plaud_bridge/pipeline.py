@@ -471,6 +471,7 @@ class Pipeline:
         )
         for warning in rec.compliance.warnings:
             log.warning("%s: %s", rec.source_name, warning)
+            self.problems.append(f"{rec.source_name}: {warning}")
 
     def _analyse(self, rec: Recording, only: set[str] | None = None) -> None:
         assert rec.transcript is not None
