@@ -15,7 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from _fixtures import CLIENT_CALL, FAMILY_DINNER, StubLLM, build_sandbox, drop
+from _fixtures import (
+    CLIENT_CALL,
+    COACHING_SESSION,
+    FAMILY_DINNER,
+    CoachingLLM,
+    StubLLM,
+    build_sandbox,
+    drop,
+)
 from plaud_bridge.archive import Archive
 from plaud_bridge.cli import _release_media, main
 from plaud_bridge.compliance import RetentionSweeper
@@ -756,3 +764,178 @@ def test_an_index_only_change_of_paths_ignores_an_unknown_recording(box):
 def test_the_shipped_config_names_the_held_window(box):
     cfg, _ = box
     assert Config.load(cfg.root / "config", root=cfg.root).get("retention.held_days") == 30
+
+
+# =========================================================================
+# Cut off between the new version and the old one
+# =========================================================================
+SAID = "stop after you ask it"
+
+
+@pytest.fixture
+def coached(tmp_path, monkeypatch):
+    """A finished recording on the profile that keeps its files readable."""
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, stub=CoachingLLM())
+    drop(cfg, "coach.txt", COACHING_SESSION)
+    pipe = Pipeline(cfg)
+    pipe.run()
+    rid = pipe.db.query()[0]["id"]
+    assert files(cfg, rid)["transcript"].suffix == ".md"
+    yield cfg, pipe, rid
+    pipe.close()
+
+
+def named(cfg, rid: str) -> set[Path]:
+    return {p for p in (cfg.root / "data").rglob(f"*{rid}*") if p.is_file()}
+
+
+def cut_off(pipe, monkeypatch, work) -> None:
+    """Run `work`, and end the process where the old files were about to go."""
+    def killed(*_a, **_k):
+        raise KeyboardInterrupt
+    with monkeypatch.context() as during:
+        during.setattr(Pipeline, "_retire", killed)
+        with pytest.raises(KeyboardInterrupt):
+            work()
+
+
+@pytest.fixture(params=["reanalyse", "force", "open elsewhere"])
+def left_behind(coached, monkeypatch, request):
+    """The same recording, with its first version still on disk and in no index."""
+    cfg, pipe, rid = coached
+    first = files(cfg, rid)
+    if request.param == "reanalyse":
+        cut_off(pipe, monkeypatch, lambda: pipe.reanalyse([rid]))
+    elif request.param == "force":
+        # Under another name, so the original it replaces is another file too.
+        drop(cfg, "coach again.txt", COACHING_SESSION)
+        cut_off(pipe, monkeypatch, lambda: pipe.run(force=True))
+        assert first["source"].exists()
+    else:
+        real = Path.unlink
+
+        def in_use(self, *a, **k):
+            if self in first.values():
+                raise PermissionError(13, "in use by another program", str(self))
+            return real(self, *a, **k)
+        with monkeypatch.context() as during:
+            during.setattr(Path, "unlink", in_use)
+            pipe.reanalyse([rid])
+        said = [p for p in pipe.problems if "earlier version of it is still on disk" in p]
+        assert len(said) == 2 and "in use by another program" in said[0]
+    assert first["transcript"].exists() and files(cfg, rid)["transcript"] != first["transcript"]
+    return cfg, pipe, rid
+
+
+def test_forget_reaches_a_version_the_index_lost_track_of(left_behind):
+    cfg, pipe, rid = left_behind
+    archive = Archive(cfg, pipe.db)
+    assert named(cfg, rid) <= set(archive.plan_forget(rid)), "it has to be listed first"
+    assert archive.forget(rid)[1] == []
+    assert named(cfg, rid) == set() and readable_copies(cfg, SAID) == []
+
+
+def test_the_next_run_finishes_what_was_cut_off(left_behind):
+    cfg, _pipe, rid = left_behind
+    again = Pipeline(cfg)
+    try:
+        again.run()
+        assert named(cfg, rid) == set(files(cfg, rid).values())
+        assert record(cfg, rid)["analyses"]
+        assert Archive(cfg, again.db).verify().orphans == []
+    finally:
+        again.close()
+
+
+def test_a_sweep_of_the_words_takes_the_older_version_with_it(left_behind):
+    cfg, pipe, rid = left_behind
+    for kind, path in files(cfg, rid).items():
+        pipe.db.record_artifact(rid, kind, str(path), False, datetime(2020, 1, 1, tzinfo=UTC))
+    sweeper = RetentionSweeper(cfg, pipe.db)
+    plan = sweeper.plan(dry_run=False)
+    assert {str(p) for p in named(cfg, rid)} == {i.path for i in plan.items} | set(plan.derived)
+    sweeper.execute(plan)
+    assert sweeper.problems == [] and named(cfg, rid) == set()
+
+
+def test_reprocessing_after_an_interruption_clears_every_older_version(coached, monkeypatch):
+    cfg, pipe, rid = coached
+    for _ in range(2):
+        cut_off(pipe, monkeypatch, lambda: pipe.reanalyse([rid]))
+    assert len(named(cfg, rid)) == 7
+    pipe.reanalyse([rid])
+    assert named(cfg, rid) == set(files(cfg, rid).values())
+
+
+def test_a_file_still_open_on_the_next_run_does_not_stop_it(coached, monkeypatch):
+    cfg, pipe, rid = coached
+    old = files(cfg, rid)["transcript"]
+    cut_off(pipe, monkeypatch, lambda: pipe.reanalyse([rid]))
+    real = Path.unlink
+
+    def in_use(self, *a, **k):
+        if self == old:
+            raise PermissionError(13, "in use")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "unlink", in_use)
+    drop(cfg, "second.txt", COACHING_SESSION + "Priya: One more thing.\n")
+    assert pipe.run().processed == 1 and old.exists()
+
+
+def test_what_nothing_replaced_is_left_for_a_person(coached):
+    """Tidying up unasked removes old versions, never the last copy or somebody's own file."""
+    cfg, pipe, rid = coached
+    original = files(cfg, rid)["source"]
+    pipe.db.drop_artifact(rid, "source")                       # archived, then cut off
+    mine = cfg.path("outbox") / f"{rid} my notes.md"
+    mine.write_text(SAID)
+    unknown = cfg.path("outbox") / "rec_0123456789abcdef.transcript.md"
+    unknown.write_text("from an index that was rebuilt")
+    pipe.run()
+    assert original.exists() and mine.exists() and unknown.exists()
+    # Asked to forget it, there is no such doubt.
+    assert Archive(cfg, pipe.db).forget(rid)[1] == []
+    assert not original.exists() and not mine.exists() and unknown.exists()
+
+
+def test_forget_takes_the_working_copy_a_killed_run_left(coached):
+    cfg, pipe, rid = coached
+    scratch = cfg.path("work") / f"{rid}-4242-abcdef" / "normalised.wav"
+    scratch.parent.mkdir()
+    scratch.write_bytes(b"voices")
+    assert Archive(cfg, pipe.db).forget(rid)[1] == []
+    assert not scratch.exists()
+
+
+def test_an_id_that_is_not_one_matches_no_files(coached):
+    cfg, pipe, _rid = coached
+    assert Archive(cfg, pipe.db).unindexed_files("") == []
+
+
+def test_a_hold_that_was_cut_off_is_finished_by_the_next_run(box, monkeypatch):
+    cfg, _ = box
+    cfg._d["compliance"]["on_missing_consent"] = "flag"
+    drop(cfg, "call.txt", UNANNOUNCED)
+    pipe = Pipeline(cfg)
+    try:
+        pipe.run()
+        rid = pipe.db.query()[0]["id"]
+        cfg._d["compliance"]["on_missing_consent"] = "quarantine"
+        drop(cfg, "call.txt", UNANNOUNCED)
+        again = Pipeline(cfg)
+        cut_off(again, monkeypatch, lambda: again.run(force=True))
+        assert rows(cfg)[0]["stage"] == "quarantined"
+        assert {"transcript", "analysis"} <= set(files(cfg, rid))
+
+        with monkeypatch.context() as locked:
+            locked.setenv("PLAUD_BRIDGE_PASSPHRASE", "")
+            again.run()
+            assert "transcript" in files(cfg, rid), "half of it would be worse than none"
+        again.run()
+        again.close()
+    finally:
+        pipe.close()
+    assert set(files(cfg, rid)) == {"source"} and files(cfg, rid)["source"].exists()
+    assert (cfg.path("quarantine") / rid / "WHY.md").exists()
+    assert not list(cfg.path("vault").rglob("*.transcript.md.enc"))
+    assert rid not in MemoryStore(cfg).ledger("insurance_agent").seen

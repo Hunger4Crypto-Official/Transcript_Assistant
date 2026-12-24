@@ -233,7 +233,9 @@ ADR-034 has the reasoning for what follows.
   processed". The Library shows it as failed, with the reason and a Retry button.
   `watch` waits an hour between attempts.
 - **`run --force` no longer deletes the old version first.** New files are saved,
-  then the old ones go. If the run fails, the previous version is kept.
+  then the old ones go. If the run fails, the previous version is kept. If it is cut
+  off in between, or another program has an old file open, the next run removes what
+  is left, and until then `forget` and the retention sweep find it by its name.
 - **A failed analysis is reported as one.** The run summary counts
   `analysis_failed` and exits 2, and **`run.py reanalyse`** (new), or Re-analyse
   in the Library, redoes it from the stored transcript. The app says before a

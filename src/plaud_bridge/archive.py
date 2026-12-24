@@ -14,6 +14,7 @@ destructive path.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,22 @@ log = get("archive")
 # now, and any copy still on disk is removed.
 APP_DIGEST_FILE = "digest.html"
 APP_DIGEST_TITLE = "Your digest"
+
+# What the pipeline calls the files it stores: rec_ab12.2.transcript.md.enc, and
+# rec_ab12_client.mp3 for an original that is not encrypted.
+_STORED = re.compile(
+    r"(?P<id>rec_[A-Za-z0-9_-]{1,64})(?:\.\d+)?\.(?P<kind>transcript(?=\.md)|analysis(?=\.json)|source)"
+    r"\.\w+(?:\.enc)?(?:\.tmp)?|(?P<original>rec_[0-9a-f]{16})_.*"
+)
+_ORIGINALS = ("audio", "source")
+
+
+def _stored_as(path: Path) -> tuple[str, str]:
+    """(recording id, kind) of a file the pipeline named, or two empty strings."""
+    m = _STORED.fullmatch(path.name)
+    if not m:
+        return "", ""
+    return m.group("id") or m.group("original"), m.group("kind") or "source"
 
 
 def remove_app_digest(cfg) -> bool:
@@ -474,6 +491,7 @@ class Archive:
         targets.extend(self.inbox_copies(recording_id))
 
         targets.extend(self.derived_files(recording_id))
+        targets.extend(self.unindexed_files(recording_id))
 
         # A digest page in the outbox is every recording at once, readable. There
         # is no taking one recording out of it, and it can be built again.
@@ -501,6 +519,53 @@ class Archive:
                 continue
             unique.append(path)
         return unique, refused
+
+    def _stores(self) -> list[Path]:
+        """The folders whose files are named after the recording they belong to."""
+        return [self.cfg.path("vault"), self.cfg.path("outbox"),
+                self.cfg.path("inbox") / "_processed"]
+
+    def unindexed_files(self, recording_id: str) -> list[Path]:
+        """
+        Files that carry a recording's id in their name and are not its artifacts.
+
+        A new version is stored before the old one is removed. A process that
+        ends between the two, or a file another program has open, leaves the old
+        words on disk with nothing in the index to say so, so the name is asked.
+        """
+        if not is_recording_id(recording_id):
+            return []
+        indexed = {Path(a["path"]).resolve() for a in self.db.artifacts_for(recording_id)}
+        found = [p for root in self._stores() for p in sorted(root.rglob(f"*{recording_id}*"))
+                 if names_recording(p.name, recording_id)]
+        # A run that was killed leaves its working copy of the audio behind.
+        for folder in sorted(self.cfg.path("work").glob(f"{recording_id}-*")):
+            found += sorted(folder.rglob("*"))
+        return [p for p in found if p.is_file() and p.resolve() not in indexed]
+
+    def superseded(self, recording_id: str) -> list[Path]:
+        """
+        The unindexed files that a newer version has replaced, and nothing else.
+
+        Only files the pipeline named, and only where what replaced them is on
+        disk. An original with nothing in its place may be the last copy.
+        """
+        there = {a["kind"] for a in self.db.artifacts_for(recording_id)
+                 if Path(a["path"]).is_file()}
+        if there & set(_ORIGINALS):
+            there.update(_ORIGINALS)
+        if (self.db.row(recording_id) or {}).get("stage") == Stage.QUARANTINED.value:
+            # Held: a transcript of it should not exist at all.
+            there.update(("transcript", "analysis"))
+        return [p for p in self.unindexed_files(recording_id)
+                if _stored_as(p)[0] == recording_id and _stored_as(p)[1] in there]
+
+    def all_superseded(self) -> list[Path]:
+        """`superseded`, for every recording that has an unindexed file."""
+        indexed = {Path(a["path"]).resolve() for a in self.db.all_artifacts()}
+        ids = {_stored_as(p)[0] for root in self._stores() for p in root.rglob("rec_*")
+               if p.resolve() not in indexed}
+        return [p for rid in sorted(ids - {""}) for p in self.superseded(rid)]
 
     def inbox_copies(self, recording_id: str) -> list[Path]:
         """Files in the inbox holding exactly this recording's content."""

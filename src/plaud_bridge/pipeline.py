@@ -625,14 +625,15 @@ class Pipeline:
         """
         from .archive import Archive, is_owned, owned_roots
 
+        archive = Archive(self.cfg, self.db, self.vault)
         roots = owned_roots(self.cfg)
         keep = {Path(p).resolve() for p in rec.artifact_paths.values()}
         if in_hand:
             keep.add(in_hand.resolve())
 
         removed = 0
-        for value in prior.paths:
-            p = Path(value)
+        # An attempt before the last one can have been cut off right here.
+        for p in sorted({Path(v) for v in prior.paths} | set(archive.superseded(rec.id))):
             try:
                 if p.resolve() in keep:
                     continue
@@ -641,6 +642,10 @@ class Pipeline:
                     removed += 1
             except OSError as exc:
                 log.warning("could not remove prior artifact %s: %s", p, exc)
+                self.problems.append(
+                    f"{rec.source_name}: an earlier version of it is still on disk, because it "
+                    f"could not be deleted: {exc}. The next run tries again."
+                )
 
         for kind in prior.kinds - set(rec.artifact_paths):
             self.db.drop_artifact(rec.id, kind)
@@ -650,7 +655,6 @@ class Pipeline:
             # Held now, so everything made out of it when it was not has to go:
             # drafts, saved answers, follow-up statuses, and what it taught. A
             # release and another run make them again.
-            archive = Archive(self.cfg, self.db, self.vault)
             failures = [archive.locked_out()] if archive.locked_out() else []
             for path in archive.derived_files(rec.id) if not failures else []:
                 try:
@@ -926,6 +930,38 @@ class Pipeline:
                 continue
             self._hold_again(self._indexed(row["id"]), old)
 
+    def _finish_replacing(self) -> None:
+        """
+        Remove the old versions an interrupted run did not get round to.
+
+        A held recording whose transcript is still indexed was cut off a step
+        earlier, before anything made from it was removed, so that is finished
+        too. Its original is left alone here: it may be the only copy.
+        """
+        from .archive import Archive, is_owned, owned_roots
+
+        roots = owned_roots(self.cfg)
+        archive = Archive(self.cfg, self.db, self.vault)
+        for path in archive.all_superseded():
+            try:
+                if is_owned(path, roots):
+                    path.unlink()
+                    log.info("removed %s, which a newer version had replaced", path)
+            except OSError as exc:
+                log.warning("could not remove %s, which a newer version replaced: %s", path, exc)
+
+        if archive.locked_out():
+            return
+        words: dict[str, _Prior] = {}
+        for art in self.db.all_artifacts():
+            if art["kind"] in ("transcript", "analysis"):
+                prior = words.setdefault(art["recording_id"], _Prior(Stage.QUARANTINED.value))
+                prior.paths.add(art["path"])
+                prior.kinds.add(art["kind"])
+        for row in self.db.query(stage=Stage.QUARANTINED.value, limit=10_000):
+            if row["id"] in words:
+                self._retire(self._indexed(row["id"]), words[row["id"]])
+
     def _archive(self, rec: Recording, path: Path) -> None:
         """
         Move the original out of the inbox and put it under retention.
@@ -1028,6 +1064,7 @@ class Pipeline:
         """
         stats = RunStats()
         self._secure_held()
+        self._finish_replacing()
         self.retention.finish_earlier_sweeps()
         files = [only] if only else self.discover()
         if limit:

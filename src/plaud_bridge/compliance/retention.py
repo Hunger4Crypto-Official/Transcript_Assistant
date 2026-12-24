@@ -179,7 +179,7 @@ class RetentionSweeper:
             plan.locked = self._archive().locked_out()
             plan.derived = sorted({
                 str(path) for rid in plan.losing_words
-                for path in self._archive().derived_files(rid)
+                for path in self._gone_with(rid)
             })
 
         cutoff = self.audit_cutoff(now)
@@ -254,6 +254,12 @@ class RetentionSweeper:
             self._cached = Archive(self.cfg, self.db)
         return self._cached
 
+    def _gone_with(self, recording_id: str) -> list[Path]:
+        """What quotes a recording, and any older version of it the index lost track of."""
+        archive = self._archive()
+        return list(dict.fromkeys(
+            archive.derived_files(recording_id) + archive.unindexed_files(recording_id)))
+
     def _unlink(self, path: Path, kind: str, recording_id: str) -> bool:
         from ..archive import is_owned
 
@@ -284,7 +290,7 @@ class RetentionSweeper:
 
         archive = self._archive()
         remove_app_digest(self.cfg)
-        for path in archive.derived_files(recording_id):
+        for path in self._gone_with(recording_id):
             if not self._unlink(path, "derived", recording_id):
                 return False
         failures = archive.forget_derived(recording_id)
