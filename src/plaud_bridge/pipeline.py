@@ -793,7 +793,8 @@ class Pipeline:
         header += ["---", "", "## Transcript", ""]
         return "\n".join(header) + t.labelled_text()
 
-    def _quarantine(self, rec: Recording, path: Path) -> None:
+    def _quarantine(self, rec: Recording, path: Path) -> bool:
+        """Hold a recording. False when its original could not be moved, and is still at `path`."""
         rec.stage = Stage.QUARANTINED
         kind = "audio" if rec.kind == "audio" else "source"
         until = self.retention.held_until(self._governing(rec))
@@ -824,13 +825,15 @@ class Pipeline:
         # Indexed before the file moves, so an interruption leaves a held row
         # and the original still in the inbox, which the next run puts right.
         self.db.upsert(rec)
-        if not self._hold_original(rec, path):
-            self.db.audit(
-                "held_original_not_stored",
-                f"{path.name} is held, but its original could not be stored and is still "
-                "in the inbox.",
-                rec.id,
-            )
+        if self._hold_original(rec, path):
+            return True
+        self.db.audit(
+            "held_original_not_stored",
+            f"{path.name} is held, but its original could not be stored and is still "
+            "in the inbox.",
+            rec.id,
+        )
+        return False
 
     def _governing(self, rec: Recording):
         return self.cfg.profile(
@@ -1108,6 +1111,16 @@ class Pipeline:
                                                rec.artifact_paths.get("source"))
                              if p and Path(p).is_file()), None)
             if rec.compliance.consent is ConsentStatus.REFUSED and original:
+                ready, why = self.vault.ready()
+                if not ready:
+                    # Holding it means encrypting the original and clearing what
+                    # was made from it, and neither can be done. Half of that is
+                    # worse than none.
+                    give_up("a party objected to being recorded, but it cannot be held while "
+                            f"the vault is locked: {why} It is still stored, searchable, and "
+                            "in memory. Set the passphrase and run it again, or delete it: "
+                            f"run.py forget {rec.id}")
+                    return
                 self._hold_finished(rec, original, prior)
                 stats.quarantined += 1
                 return
@@ -1166,7 +1179,14 @@ class Pipeline:
         objection was misread, `release` and the next run make the rest again.
         """
         rec.analyses, rec.artifact_paths = [], {}
-        self._quarantine(rec, original)
+        if not self._quarantine(rec, original):
+            # Still where it was, and the only copy there is. It stays in the
+            # index with a date, or nothing would play it or ever delete it.
+            kind = "audio" if rec.kind == "audio" else "source"
+            rec.artifact_paths[kind] = str(original)
+            self.db.set_artifact_paths(rec.id, rec.artifact_paths)
+            self.db.record_artifact(rec.id, kind, str(original), original.suffix == ".enc",
+                                    self.retention.held_until(self._governing(rec)))
         self._retire(rec, prior)
         self.problems.append(
             f"{rec.source_name} is now held: a party objected to being recorded, which an "

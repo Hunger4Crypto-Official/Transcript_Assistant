@@ -283,6 +283,59 @@ def test_an_unencrypted_original_goes_into_the_vault_when_it_is_held(tmp_path, m
         pipe.close()
 
 
+def _finished_without_encryption(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, CoachingLLM())
+    drop(cfg, "session.txt", COACHING_SESSION)
+    _run(cfg)
+    _objects(monkeypatch)
+    pipe = Pipeline(cfg)
+    rid = pipe.db.query()[0]["id"]
+    return cfg, pipe, rid, Path(pipe.db.load(rid)["artifact_paths"]["source"])
+
+
+def test_an_objection_found_with_the_vault_locked_changes_nothing(tmp_path, monkeypatch):
+    """It deleted the only original, and said a copy was still there."""
+    _cfg, pipe, rid, original = _finished_without_encryption(tmp_path, monkeypatch)
+    monkeypatch.delenv("PLAUD_BRIDGE_PASSPHRASE")
+    before = pipe.db.load(rid)
+    try:
+        stats = pipe.reanalyse([rid])
+        assert (stats.failed, stats.quarantined) == (1, 0)
+        assert original.read_text(encoding="utf-8") == COACHING_SESSION
+        assert pipe.db.load(rid) == before
+        [said] = pipe.problems
+        assert "a party objected" in said and "still stored, searchable" in said
+        assert "PLAUD_BRIDGE_PASSPHRASE" in said and f"run.py forget {rid}" in said
+    finally:
+        pipe.close()
+
+
+def test_an_original_that_cannot_be_moved_into_the_vault_is_kept_and_indexed(
+        tmp_path, monkeypatch):
+    from plaud_bridge.storage import VaultError
+
+    cfg, pipe, rid, original = _finished_without_encryption(tmp_path, monkeypatch)
+
+    def full(*_a, **_k):
+        raise VaultError("no space left on device")
+
+    monkeypatch.setattr(pipe.vault, "write_stream", full)
+    try:
+        assert pipe.reanalyse([rid]).quarantined == 1
+        assert original.read_text(encoding="utf-8") == COACHING_SESSION
+        assert pipe.db.load(rid)["artifact_paths"] == {"source": str(original)}
+        [row] = pipe.db.artifacts_for(rid)
+        assert row["path"] == str(original) and row["expires_at"] and not row["encrypted"]
+        assert locate_original(cfg, pipe.db, rid).path == original, "there to listen to"
+        assert f"still at {original}" in " ".join(pipe.problems)
+        removed, failures = Archive(cfg, pipe.db).forget(rid)
+        assert removed and not failures and not original.exists()
+    finally:
+        pipe.close()
+
+
 def test_with_no_original_left_it_is_not_destroyed_unasked(sandbox, monkeypatch):
     """There would be nothing to listen to, so nothing to decide with."""
     cfg, _ = sandbox

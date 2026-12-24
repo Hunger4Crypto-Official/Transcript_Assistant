@@ -73,6 +73,8 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
 - **`reanalyse` holds a recording it finds an objection in**, instead of saying the
   gate would and leaving it searchable. Whenever a second look ends in a hold, the
   drafts, saved answers, and follow-up statuses made from the recording go too.
+  With the vault locked it changes nothing and says so. Nothing it cannot move into
+  the vault is deleted.
 - **One run at a time.** Two at once could mark a finished recording as failed. The
   second now says another is in progress and exits 0. `forget`, `quarantine
   --forget-all`, and `retention --execute` delete nothing while a run is going, and
