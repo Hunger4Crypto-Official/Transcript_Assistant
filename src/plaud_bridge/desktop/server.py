@@ -29,6 +29,7 @@ import ipaddress
 import json
 import re
 import secrets
+import socket
 import sys
 import threading
 from collections.abc import Callable
@@ -52,7 +53,12 @@ _ACCEPTED = {
 _MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024   # 2 GiB per file, a generous ceiling
 _MAX_BACKUP_BYTES = 1024 * 1024 * 1024 * 1024
 _MAX_JSON_BYTES = 1024 * 1024
+_LINGER_SECONDS = 5.0     # how long a refused sender may go quiet before we hang up
 _PAGE_SIZE = 50
+
+
+# What Windows answers to in every folder, whatever extension follows.
+_DEVICE_NAME = re.compile(r"(?:con|prn|aux|nul|com[0-9]|lpt[0-9])\s*(?:\.|$)", re.I)
 
 
 def _safe_name(raw: str) -> str:
@@ -65,6 +71,8 @@ def _safe_name(raw: str) -> str:
     """
     name = Path(raw.replace("\\", "/")).name
     name = re.sub(r'[\x00-\x1f<>:"|?*]', "_", name).strip().lstrip(".").rstrip(". ")
+    if _DEVICE_NAME.match(name):
+        name = "_" + name       # AUX.wav is a sound card to Windows, not a file
     stem, dot, extension = name.rpartition(".")
     if not dot:
         return name or "recording"
@@ -643,6 +651,22 @@ class AppServer:
                     if out is not None:
                         out.write(piece)
 
+            def _too_large(self, length: int) -> None:
+                """
+                Say no before the body has arrived, and let it finish arriving.
+
+                Answered first, because the length is only a claim and nothing
+                may follow it. Read after, for the reason `_take` gives: closing
+                on somebody still sending costs them the answer.
+                """
+                self._json(413, {"error": "file is too large"})
+                try:
+                    self.connection.shutdown(socket.SHUT_WR)
+                    self.connection.settimeout(_LINGER_SECONDS)
+                    self._take(None, length)
+                except OSError:
+                    pass        # they stopped sending, which is all this waits for
+
             def _received(self, length: int) -> Path:
                 """The body, as a file in the work folder. The caller moves or deletes it."""
                 tmp = app.new_scratch()
@@ -707,7 +731,7 @@ class AppServer:
                 most = {"/api/upload": _MAX_UPLOAD_BYTES,
                         "/api/restore/file": _MAX_BACKUP_BYTES}.get(route, _MAX_JSON_BYTES)
                 if length > most:
-                    self._json(413, {"error": "file is too large"})
+                    self._too_large(length)
                     return
                 if route in ("/api/upload", "/api/restore/file"):
                     try:

@@ -9,6 +9,9 @@ ADR-035 has the reasoning.
   they used to leave the page stuck on "Uploading". Every file is listed as taken,
   skipped, or not taken, with the reason. One already in the Library is not copied
   in again.
+  A request over the size limit is told so, where a slow one could lose the
+  connection instead of the answer. `AUX.wav` and the other names Windows keeps for
+  devices are saved with an underscore in front.
 - **A recording is dated when it was made.** The app used to date everything the day
   it was added, which started its retention again. A picked file now keeps its date;
   a date in the file name, or one the recorder wrote inside the file, comes first.

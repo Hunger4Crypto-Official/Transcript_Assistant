@@ -69,7 +69,12 @@ def parse_given(text: str, now: datetime | None = None) -> datetime:
         when = datetime.fromisoformat(text.strip())
     except ValueError as exc:
         raise ValueError("that is not a date") from exc
-    when = when.astimezone(timezone.utc)
+    try:
+        when = when.astimezone(timezone.utc)
+    except (OSError, OverflowError, ValueError) as exc:
+        # The last day there is, or on Windows any day before 1970, which its
+        # own time zone cannot be worked out for.
+        raise ValueError("a recording cannot have that date") from exc
     if when > (now or datetime.now(timezone.utc)) + _SLACK:
         raise ValueError("a recording cannot have been made in the future")
     if when.year < 1900:

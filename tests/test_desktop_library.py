@@ -103,6 +103,8 @@ def test_any_name_a_phone_can_make_arrives_whole(live):
     ("..\\..\\evil.txt", "evil.txt"), ("a/b/c.txt", "c.txt"), (".hidden.txt", "hidden.txt"),
     ('what: "this"?.txt', "what_ _this__.txt"), ("tab\there.txt", "tab_here.txt"),
     (" .txt", "txt"), ("", "recording"), ("noextension", "noextension"), ("x. .mp3", "x..mp3"),
+    ("AUX.wav", "_AUX.wav"), ("con", "_con"), ("Lpt1 .tar.mp3", "_Lpt1 .tar.mp3"),
+    ("auxiliary.wav", "auxiliary.wav"), ("Com call.mp3", "Com call.mp3"),
 ])
 def test_a_name_no_file_system_would_hold_is_made_safe(given, kept):
     assert _safe_name(given) == kept
@@ -302,7 +304,9 @@ def test_what_changes_the_archive_needs_the_token_and_a_sane_body(live, route):
 
 
 def test_a_request_too_big_to_be_one_is_refused(live):
-    assert live.call("/api/settings", b"x" * (1024 * 1024 + 1))[0] == 413
+    """Far more than a socket buffers, so an answer given before it is read is lost."""
+    status, body = live.call("/api/settings", b"x" * (32 * 1024 * 1024))
+    assert (status, body["error"]) == (413, "file is too large")
 
 
 # =========================================================================

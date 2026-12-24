@@ -67,6 +67,19 @@ def test_a_date_somebody_types():
             dates.parse_given(bad)
 
 
+@pytest.mark.parametrize("trouble", [OSError(22, "Invalid argument"), OverflowError("too large"),
+                                     ValueError("year 10000 is out of range")])
+def test_a_date_the_computer_cannot_place_is_refused_in_a_sentence(monkeypatch, trouble):
+    """Windows raises OSError for a local day before 1970, which reached the page as no answer."""
+    class Unplaceable(datetime):
+        def astimezone(self, tz=None):
+            raise trouble
+
+    monkeypatch.setattr(dates, "datetime", Unplaceable)
+    with pytest.raises(ValueError, match="cannot have that date"):
+        dates.parse_given("1965-01-01")
+
+
 def _dated(cfg, rid=None):
     pipe = Pipeline(cfg)
     try:
