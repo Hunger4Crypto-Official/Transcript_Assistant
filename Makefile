@@ -62,9 +62,9 @@ coverage:
 	$(PYTHON) -m pytest tests/ -q --cov=src/plaud_bridge --cov-branch \
 		--cov-report=term-missing --cov-fail-under=$(COVERAGE_FLOOR)
 
-# Measured 2026-09-07: 9346 statements, 15 missed; 3050 branches, 76
-# partial; 99.27% combined. Rounded down, and it only moves up.
-COVERAGE_FLOOR ?= 99
+# Measured 2026-12-24 without ffmpeg: 12163 statements, 22 missed; 3982 branches,
+# 80 partial; 99.37% combined. Rounded down to a tenth, and it only moves up.
+COVERAGE_FLOOR ?= 99.3
 
 smoke:
 	$(PYTHON) scripts/smoke.py

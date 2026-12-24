@@ -35,6 +35,11 @@ to `watch --once`.
   Python runs it once, one of them with ffmpeg, so the tests that need real audio run
   somewhere. The log says how many tests ran and why any was skipped. A branch of
   documents skips the long jobs. One check, `all checks`, answers for the rest.
+- **The coverage floor is 99.3**, from 99, which was rounded and let 98.5 pass.
+- **The documents are held to the code.** Test counts are gone from the README, the
+  app's description of what it listens on is right about phone mode, and
+  `tests/test_doc_claims.py` fails when a claim it can check stops being true. The
+  README has the steps for protecting `main` and for making the repository private.
 
 - **Speaker labels work with pyannote.audio 4, and need it.** Version 4 renamed the
   token argument and wrapped the result, so every recording came back in one voice

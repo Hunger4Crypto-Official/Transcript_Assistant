@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 import yaml
@@ -136,6 +137,14 @@ def test_a_run_says_how_many_tests_there_were(tmp_path):
     out = subprocess.run([sys.executable, "-m", "pytest", "tests/", "-q", "-p", "no:cacheprovider"],
                          cwd=tmp_path, capture_output=True, text=True, check=True).stdout
     assert "1 passed, 1 skipped" in out and "no ffmpeg" in out
+
+
+def test_the_coverage_floor_is_compared_as_written_and_never_lowered():
+    """Compared without decimals, 98.5 counts as 99."""
+    floor = re.search(r"^COVERAGE_FLOOR \?= ([\d.]+)$", (ROOT / "Makefile").read_text(), re.M)
+    assert float(floor.group(1)) >= 99.3
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    assert project["tool"]["coverage"]["report"]["precision"] == 2
 
 
 # =========================================================================
