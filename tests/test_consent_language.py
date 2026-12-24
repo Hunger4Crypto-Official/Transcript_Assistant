@@ -743,6 +743,9 @@ REFUSED = [
     ("Client: This lady told me that you record, please stop recording me.",),
     ("Client: She said you record these, please stop recording.",),
     ("Client: The guy goes it's fine, but I don't want to be recorded.",),
+    ("Client: The other guy was like, no way, but I don't want to be recorded.",),
+    ("Client: This lady told me that you record, please stop recording.",),
+    ("Sasson: Is it okay if I record this?", "Client: The rule is no recording."),
     ("Client: I told the receptionist I did not want to be recorded.",),
     # a yes to an offer to stop, said as "please do"
     ("Sasson: Do you want me to stop recording?", "Client: Yes, please do."),
@@ -1063,6 +1066,8 @@ DOUBTFUL = [
     ("Sasson: I'm recording this. You look nervous about it.", "Client: Yes."),
     ("Sasson: Are you upset that I'm recording? Is that okay?", "Client: Yes."),
     ("Sasson: Are you upset that I'm recording, is that okay?", "Client: Yes."),
+    ("Sasson: Are you upset that I'm recording? Um. Is that okay?", "Client: Yes."),
+    ("Sasson: I'm recording this call. I can stop recording if you want.", "Client: I'm fine with that."),
     ("Sasson: Are you more comfortable if I don't record?", "Client: Yes."),
     ("Sasson: Would it help if I turned the recorder off?", "Client: Yes."),
     ("Sasson: How about I stop recording?", "Client: Good idea."),

@@ -1519,17 +1519,15 @@ def _read_ask(text: str, open_subject: bool, strayed: bool, names: frozenset[str
     last = last_sentence(said)
     if own_words := _asks_in_its_own_words(last):
         return found(own_words, True, last)
-    # "Are you upset that I'm recording? Is that okay?" The yes may be to the first.
-    felt = next((s for s in kept[:-1] if _unplaced(s) and _FEELING.search(s) and not permission_question(s)), "")
-    if felt:
-        return _wary(felt, True)
     short = _SHORT_ENDS.search(said)
     ways = [(OKAY if short.group("okay") else MIND, short.group(0), said[:short.start()].strip())] if short else []
     if pointing := _points_back_at_it(last):
         ways.append((pointing, last, said[:-len(last)].strip()))
     for kind, question, before in ways:
-        if _unplaced(opening := last_sentence(before)) and _FEELING.search(opening) and not permission_question(opening):
-            return _wary(opening, True)
+        # "Are you upset that I'm recording? Is that okay?" The yes may be to the first.
+        for opening in sentences(before):
+            if _unplaced(opening) and _FEELING.search(opening) and not permission_question(opening):
+                return _wary(opening, True)
         if _ends_on_recording(before) or open_subject and (
                 not before or _ACK_ONLY.match(before) or _only_reasons(_LEADING_ACK.sub("", before))):
             if strayed and not announces(before):
