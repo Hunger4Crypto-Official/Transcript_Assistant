@@ -108,10 +108,8 @@ def test_a_picked_recording_processes_and_produces_a_digest(app, tmp_path):
     assert summary["processed"] == 1, summary
     assert summary["failed"] == 0
 
-    digest = controller.write_digest()
-    assert digest.exists() and digest.suffix == ".html"
-    body = digest.read_text(encoding="utf-8")
-    assert "<html" in body.lower() or "<table" in body.lower(), "the digest is not HTML"
+    body = controller.digest_html()
+    assert "<html" in body.lower() and "client-marcus.txt" in body, "the digest is not HTML"
 
 
 def test_progress_lines_are_reported_to_the_caller(app, tmp_path):

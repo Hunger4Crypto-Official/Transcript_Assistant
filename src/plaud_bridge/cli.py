@@ -54,7 +54,7 @@ from .brief import render as render_brief
 from .compliance import RetentionSweeper
 from .config import Config, ConfigError
 from .db import Database
-from .digest import DigestBuilder, DigestOptions, fmt_value, to_html
+from .digest import DigestBuilder, DigestOptions, fmt_value, left_out, to_html
 from .followups import FollowUpError, collect, draft, render, set_status
 from .insights import InsightsError, recording_metrics, render_recording, render_trend
 from .insights import trend as insights_trend
@@ -634,6 +634,8 @@ def cmd_search(args) -> int:
             lock = " [encrypted]" if row["encrypted"] else ""
             print(f"  {row['id']}  {when}  {row['duration_seconds'] / 60:5.1f}m  "
                   f"{row['governing_profile'] or '-':16s} {row['source_name']}{lock}")
+        if len(rows) == args.limit:
+            print(f"\nStopped at {args.limit}. There may be more: raise --limit to see them.")
         print("\nThat searched filenames. Add --content to search the transcripts.\n")
         return 0
     finally:
@@ -853,6 +855,7 @@ def cmd_export(args) -> int:
         archive = Archive(cfg, db)
         gate = ComplianceGate(cfg)
         rows = db.query(profile_id=args.profile, since_days=args.days, limit=args.limit)
+        beyond = db.count_recordings(profile_id=args.profile, since_days=args.days) - len(rows)
 
         if args.transcripts:
             # `suppress_fields` keeps a client's health and financial
@@ -937,6 +940,8 @@ def cmd_export(args) -> int:
                         redaction_total[key] = redaction_total.get(key, 0) + value
                     out += [f"**{spec.label}**", ""]
                     out += [f"- {line}" for line in redacted.splitlines()]
+                    if more := left_out(analysis.get("fields", {}).get(spec.key)):
+                        out += [f"- _{more}_"]
                     out += [""]
 
         # The caveat prints whether or not anything matched. Zero matches means
@@ -955,6 +960,9 @@ def cmd_export(args) -> int:
                     "Read this before you send it.</sub>", ""]
         if skipped:
             out += [f"<sub>{len(skipped)} personal recording(s) omitted.</sub>", ""]
+        if beyond:
+            out += [f"<sub>Only the newest {len(rows)} recordings in this window were read; "
+                    f"{beyond} older one(s) are not in this document.</sub>", ""]
 
         body = "\n".join(out)
         if args.format == "html":
@@ -968,6 +976,9 @@ def cmd_export(args) -> int:
         else:
             print(body)
 
+        if beyond:
+            print(f"\n{beyond} older recording(s) in this window were left out by "
+                  f"--limit {args.limit}.", file=sys.stderr)
         if unopened:
             print(f"\n{len(unopened)} recording(s) could not be decrypted and were omitted.",
                   file=sys.stderr)
@@ -1902,7 +1913,8 @@ def cmd_review(args) -> int:
         for pid in sorted(cfg.profiles):
             if "statements_needing_review" not in cfg.profile(pid).field_keys:
                 continue
-            for row in db.query(profile_id=pid, since_days=args.days, limit=200):
+            count = db.count_recordings(profile_id=pid, since_days=args.days)
+            for row in db.query(profile_id=pid, since_days=args.days, limit=count or 1):
                 payload = json.loads(row["payload_json"])
                 for analysis in payload.get("analyses", []):
                     if analysis.get("profile_id") != pid:
@@ -1925,7 +1937,8 @@ def cmd_review(args) -> int:
         print(f"\nUnfiled recordings (last {args.days} days)")
         suggestions: dict[str, int] = {}
         unopened = 0
-        unfiled_rows = db.query(profile_id=fallback, since_days=args.days, limit=200)
+        count = db.count_recordings(profile_id=fallback, since_days=args.days)
+        unfiled_rows = db.query(profile_id=fallback, since_days=args.days, limit=count or 1)
         archive = Archive(cfg, db)
         for row in unfiled_rows:
             # The fallback profile encrypts at rest, so the index withholds its

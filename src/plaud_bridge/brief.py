@@ -179,13 +179,16 @@ def _gather(cfg, db, archive, brief: Brief, vault, notes: list[str]) -> list:
         brief.profiles.append({
             "profile_id": section.profile_id,
             "heading": section.heading,
-            "recordings": len(section.entries),
-            "minutes": round(sum(e["minutes"] for e in section.entries), 1),
+            "recordings": section.total,
+            "minutes": round(section.minutes, 1),
         })
-        profile = cfg.profile(section.profile_id)
-        for entry in section.entries:
-            if entry["id"] not in brief.recording_ids:
-                brief.recording_ids.append(entry["id"])
+        if section.rest:
+            notes.append(
+                f"{section.heading}: this brief reads the newest {len(section.entries)} of "
+                f"{section.total} recordings (brief.max_items_per_section). The counts "
+                "and minutes cover all of them."
+            )
+        for entry in section.everything:
             if entry["attention"] or entry["error"]:
                 brief.attention.append({
                     "recording_id": entry["id"],
@@ -194,6 +197,10 @@ def _gather(cfg, db, archive, brief: Brief, vault, notes: list[str]) -> list:
                     "why": "flagged for human attention" if entry["attention"]
                            else str(entry["error"])[:120],
                 })
+        profile = cfg.profile(section.profile_id)
+        for entry in section.entries:
+            if entry["id"] not in brief.recording_ids:
+                brief.recording_ids.append(entry["id"])
             # Same rule the digest's "needs you" list follows: a suppressed
             # next_action is suppressed here too.
             action = entry["fields"].get("next_action")

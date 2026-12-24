@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .archive import remove_app_digest
 from .db import Database
 from .logging_setup import get
 from .storage import Vault
@@ -167,8 +168,10 @@ def create_backup(cfg, config_dir: Path, out: Path,
                 src.close()
                 dst.close()
 
-        # (piece name, source file, name inside the tar). data/inbox and
-        # data/work are deliberately absent; see the module docstring.
+        # (piece name, source file, name inside the tar). Waiting files in
+        # data/inbox, and data/work, are deliberately absent; see the module
+        # docstring.
+        remove_app_digest(cfg)
         members: list[tuple[str, Path, str]] = []
         for name in _DIR_PIECES:
             root = cfg.path(name)

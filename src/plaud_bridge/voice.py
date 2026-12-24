@@ -60,6 +60,7 @@ DEFAULTS: dict[str, Any] = {
             "why_error": "error: {error}",
             "attention_line": "- **{section}** :: `{name}` {why}",
             "action_line": "- **{section}** :: {action}  \n  <sub>{name}</sub>",
+            "more_actions": "- and {count} more next actions, in the sections below",
             "empty": "",
         },
 
@@ -72,6 +73,11 @@ DEFAULTS: dict[str, Any] = {
         "section": {
             "intro": "",
             "suppressed_note": "> {note}",
+            "capped": (
+                "> Showing the newest {shown} of {total} recordings. Every total on "
+                "this page counts all {total}. To read the rest, choose a shorter "
+                "window or raise `digest.max_items_per_section`."
+            ),
         },
 
         "entry": {
@@ -82,6 +88,10 @@ DEFAULTS: dict[str, Any] = {
             ),
             "error_note": "> Analysis error: {error}",
             "nothing_extracted": "_Nothing extracted for the highlighted fields._",
+            "expired": (
+                "_Past its retention window: the words were deleted on schedule, and "
+                "only the entry remains._"
+            ),
             "next_action": "**Next:** {action}",
             "withheld": "**{label}**: {count} item(s), withheld from this view.",
             "files": "<sub>Files: {links}</sub>",

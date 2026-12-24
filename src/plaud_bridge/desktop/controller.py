@@ -38,6 +38,7 @@ from pathlib import Path
 
 import yaml
 
+from ..archive import APP_DIGEST_TITLE, remove_app_digest
 from ..config import Config
 from ..digest import DigestBuilder, DigestOptions
 from ..logging_setup import get
@@ -344,6 +345,7 @@ class AppController:
         # happening" after the button is pressed. Zero it for the app's one-shot run.
         cfg._d.setdefault("ingest", {})["settle_seconds"] = 0
         cfg.ensure_dirs()
+        remove_app_digest(cfg)
         return cfg
 
     # ---- readiness ------------------------------------------------------
@@ -586,31 +588,29 @@ class AppController:
         finally:
             pipe.close()
 
-    def write_digest(self, *, days: int = 3650, include_personal: bool = False,
-                     out_name: str = "digest.html") -> Path:
+    def digest_html(self, *, days: int = 3650, include_personal: bool = False) -> str:
         """
-        Render the digest a person came for and return the file to open.
+        The digest a person came for, as a page, held in memory and nowhere else.
 
         Defaults to a long window and work profiles only -- the same default the
         CLI keeps, so a personal recording is not folded into a document meant to
         be glanced at over someone's shoulder unless it is asked for. Rendered
         through the builder's own HTML path so the charts come with it.
-        """
-        from ..db import Database
 
-        cfg = self.load_config(Brain.CLOUD)
-        db = Database(cfg.path("database"))
+        It used to be written to the outbox first. That left decrypted client and
+        family content in an ordinary file after every look at it.
+        """
+        cfg, db, _archive, vault = self._stores()
         try:
-            html = DigestBuilder(cfg, db).render_html(
-                DigestOptions(days=days, include_personal=include_personal),
-                title="Your digest",
+            return DigestBuilder(cfg, db, vault=vault).render_html(
+                DigestOptions(
+                    days=days, include_personal=include_personal,
+                    max_items=int(cfg.get("digest.max_items_per_section", 40)),
+                ),
+                title=APP_DIGEST_TITLE,
             )
         finally:
             db.close()
-        out = cfg.path("outbox") / out_name
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(html, encoding="utf-8")
-        return out
 
     # ---- everything the tabs drive --------------------------------------
     #

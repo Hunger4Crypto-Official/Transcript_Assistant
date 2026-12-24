@@ -35,6 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ..digest.html import REPORT_CSP
 from ..storage import VaultError
 from .controller import AppController, Brain
 
@@ -183,8 +184,7 @@ class AppServer:
         return True
 
     def digest_html(self, include_personal: bool, days: int = 3650) -> str:
-        out = self.controller.write_digest(days=days, include_personal=include_personal)
-        return out.read_text(encoding="utf-8")
+        return self.controller.digest_html(days=days, include_personal=include_personal)
 
     def update_check(self) -> dict:
         """
@@ -266,15 +266,25 @@ class AppServer:
                 ).get("token", [""])[0]
                 return secrets.compare_digest(token or "", app.token)
 
-            def _send(self, code: int, body: bytes, ctype: str) -> None:
+            def _send(self, code: int, body: bytes, ctype: str, csp: str = "") -> None:
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 # This page never wants to be embedded or cached anywhere.
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Frame-Options", "DENY")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                # The address holds the session key.
+                self.send_header("Referrer-Policy", "no-referrer")
+                if csp:
+                    self.send_header("Content-Security-Policy", csp)
                 self.end_headers()
                 self.wfile.write(body)
+
+            def _report(self, html: str) -> None:
+                """A page built from what people said. It never runs a script."""
+                self._send(200, html.encode("utf-8"), "text/html; charset=utf-8",
+                           csp=REPORT_CSP)
 
             def _json(self, code: int, obj) -> None:
                 self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
@@ -355,8 +365,7 @@ class AppServer:
                     except ValueError:
                         days = 3650
                     try:
-                        self._send(200, app.digest_html(personal, days).encode("utf-8"),
-                                   "text/html; charset=utf-8")
+                        self._report(app.digest_html(personal, days))
                     except Exception as exc:  # noqa: BLE001
                         self._send(500, f"could not build the digest: {exc}".encode(), "text/plain")
                 elif route == "/api/update/check":
@@ -398,7 +407,7 @@ class AppServer:
                     try:
                         html = app.controller.brief_html(
                             days=days, include_personal=personal, brain=brain)
-                        self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+                        self._report(html)
                     except Exception as exc:  # noqa: BLE001
                         self._send(500, f"could not build the brief: {exc}".encode(),
                                    "text/plain")
@@ -444,7 +453,7 @@ class AppServer:
                     self._send(500, f"could not build the page: {exc}".encode(),
                                "text/plain; charset=utf-8")
                     return
-                self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+                self._report(html)
 
             def _serve_media(self, recording_id: str) -> None:
                 """

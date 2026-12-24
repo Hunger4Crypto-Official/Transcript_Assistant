@@ -25,6 +25,29 @@ from .storage import Vault, VaultError
 
 log = get("archive")
 
+# The page the app used to write to the outbox every time somebody looked at
+# their digest: decrypted content in an ordinary file. It is rendered in memory
+# now, and any copy still on disk is removed.
+APP_DIGEST_FILE = "digest.html"
+APP_DIGEST_TITLE = "Your digest"
+
+
+def remove_app_digest(cfg) -> bool:
+    """Delete the digest page an earlier version of the app left behind."""
+    path = cfg.path("outbox") / APP_DIGEST_FILE
+    try:
+        # Only the app's own page. Somebody may have asked for a file by this name.
+        if f"<title>{APP_DIGEST_TITLE}</title>" not in path.read_text("utf-8", "replace")[:4096]:
+            return False
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.warning("could not remove %s, which holds readable content (%s)", path, exc)
+        return False
+    log.info("removed %s, left by an earlier version of the app", path)
+    return True
+
 
 @dataclass
 class Match:
@@ -438,15 +461,11 @@ class Archive:
         # and the next run would read it back in as though nothing was deleted.
         targets.extend(self.inbox_copies(recording_id))
 
-        # Drafts are plaintext markdown destined to leave the machine, and they
-        # carry the recording's commitments plus its id -- in the filename when
-        # a draft was built for one recording, and in a "traced to" footer for a
-        # combined one. Either way `forget` has to reach them.
-        targets.extend(self._drafts_referencing(recording_id))
+        targets.extend(self.derived_files(recording_id))
 
-        # Saved answers quote the recording verbatim. They live encrypted in
-        # vault/ask; the ones that cite this recording go too.
-        targets.extend(self._answers_referencing(recording_id))
+        # A digest page in the outbox is every recording at once, readable. There
+        # is no taking one recording out of it, and it can be built again.
+        targets.append(self.cfg.path("outbox") / APP_DIGEST_FILE)
 
         seen: set[Path] = set()
         unique: list[Path] = []
@@ -498,6 +517,18 @@ class Archive:
             except OSError as exc:
                 log.warning("forget: could not read %s to compare it (%s)", path, exc)
         return hits
+
+    def derived_files(self, recording_id: str) -> list[Path]:
+        """
+        Files made out of a recording's words, which have to go when the words do.
+
+        Drafts are plaintext markdown destined to leave the machine, and they
+        carry the recording's commitments plus its id -- in the filename when a
+        draft was built for one recording, and in a "traced to" footer for a
+        combined one. Saved answers quote the recording verbatim, encrypted, in
+        vault/ask.
+        """
+        return self._drafts_referencing(recording_id) + self._answers_referencing(recording_id)
 
     def _drafts_referencing(self, recording_id: str) -> list[Path]:
         drafts = self.cfg.path("outbox") / "drafts"
