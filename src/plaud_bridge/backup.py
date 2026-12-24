@@ -146,7 +146,9 @@ def create_backup(cfg, config_dir: Path, out: Path,
 
     staging = Path(tempfile.mkdtemp(prefix="plaud-backup-"))
     try:
-        _require_ready(Vault(staging / "envelope"), "back up")
+        # The real vault, not only the envelope: a backup made under a typo is
+        # one that nobody will be able to open.
+        _require_ready(Vault.for_config(cfg), "back up")
 
         if db_path.exists():
             db = Database(db_path)

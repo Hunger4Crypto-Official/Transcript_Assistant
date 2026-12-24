@@ -353,6 +353,7 @@ class AppServer:
                     from .. import __version__
 
                     self._json(200, {"preflight": app.preflight(brain),
+                                     "vault_new": app.controller.vault_is_new(),
                                      "job": app.job.snapshot(), "version": __version__,
                                      "lan_url": app.lan_url})
                 elif route == "/api/status":
@@ -537,6 +538,11 @@ class AppServer:
                         data = json.loads(body or b"{}")
                     except ValueError:
                         self._json(400, {"error": "bad json"})
+                        return
+                    again = data.get("passphrase_again")
+                    if again is not None and again != data.get("passphrase"):
+                        self._json(400, {"error": "the two passphrases are not the same. "
+                                                  "Nothing was saved."})
                         return
                     app.apply_settings(data.get("passphrase"), data.get("groq_key"))
                     self._json(200, {"preflight": app.preflight(self._brain(data.get("brain")))})
@@ -738,6 +744,11 @@ _PAGE = r"""<!doctype html>
     <div class="card">
       <label>1 &middot; Your passphrase <small>(encrypts private recordings &mdash; there is no recovery)</small></label>
       <input id="pass" type="password" placeholder="at least 16 characters" autocomplete="off">
+      <div id="passagainwrap" hidden>
+        <label for="passagain">Type it again <small>(first time only: a typo here cannot be undone later)</small></label>
+        <input id="passagain" type="password" autocomplete="off">
+      </div>
+      <label style="font-weight:400"><input type="checkbox" id="passshow" onchange="showPass()"> show what I typed</label>
       <label>Analysis brain</label>
       <div class="brain">
         <button id="b-offline" onclick="setBrain('offline')">Offline &middot; fully private</button>
@@ -1016,9 +1027,13 @@ function setBrain(b){BRAIN=b;
   $("b-cloud").classList.toggle("sel",b==="cloud");
   $("groqwrap").style.display=b==="cloud"?"block":"none";
   refresh();}
+function showPass(){
+  for(const id of ["pass","passagain"]) $(id).type=$("passshow").checked?"text":"password";}
 async function saveSettings(){
-  await POST("/api/settings",{passphrase:$("pass").value,groq_key:$("groq").value,brain:BRAIN});
-  $("saved").textContent="saved"; refresh();}
+  const body={passphrase:$("pass").value,groq_key:$("groq").value,brain:BRAIN};
+  if(!$("passagainwrap").hidden) body.passphrase_again=$("passagain").value;
+  const j=await POST("/api/settings",body);
+  $("saved").textContent=j.error||"saved"; if(!j.error) refresh();}
 function renderChecks(items){
   const el=$("checks"); el.innerHTML=""; let blocked=false;
   for(const it of items){
@@ -1030,6 +1045,7 @@ function renderChecks(items){
 async function refresh(){
   const j=await GET("/api/state?brain="+BRAIN);
   renderChecks(j.preflight);
+  $("passagainwrap").hidden=!j.vault_new;
   if(j.version) $("aboutver").textContent="version: "+j.version;
   if(j.lan_url){$("phoneoff").style.display="none";$("phoneon").style.display="block";
     $("phoneurl").value=j.lan_url;}}

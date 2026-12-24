@@ -201,7 +201,7 @@ def collect_people(cfg, db, archive, *, include_personal: bool = False,
     skipped the way `followups.collect` does -- an incomplete roster names its
     gaps in the log; an invented one would not know it had any.
     """
-    vault = vault or getattr(archive, "vault", None) or Vault(cfg.path("vault"))
+    vault = vault or getattr(archive, "vault", None) or Vault.for_config(cfg)
     owner = _norm(str(cfg.get("diarization.owner_label", "")))
     personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
     enrolled = _enrolled_names(vault)

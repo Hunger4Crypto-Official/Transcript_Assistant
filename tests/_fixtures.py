@@ -50,6 +50,14 @@ Sasson: I did say that. Pizza after the game, deal.
 """
 
 
+# Routes to the one shipped profile that does not encrypt, given CoachingLLM.
+COACHING_SESSION = """\
+Sasson: Let's roleplay the price objection, then debrief the discovery call.
+Priya: Okay. The talk track I practised opens with the budget question.
+Sasson: Good. The lesson is to stop after you ask it.
+"""
+
+
 class StubLLM:
     """
     Deterministic stand-in for `complete_json`.
@@ -114,6 +122,26 @@ class StubLLM:
                 "next_action": "Sign the permission slip tonight",
             }
         return payload, self._response()
+
+
+class CoachingLLM(StubLLM):
+    """The stub, plus an answer for a coaching session."""
+
+    def __call__(self, cfg, system, user, local_only=False, max_tokens=None):
+        payload, response = super().__call__(cfg, system, user, local_only, max_tokens)
+        if "talk track i practised" in user.lower():
+            if "scores" in payload:
+                payload = {"scores": [{"profile_id": "sales_trainer", "score": 0.95,
+                                       "evidence": ["the talk track I practised"]}]}
+            else:
+                payload = {
+                    "session_type": "roleplay",
+                    "principles": [{"timestamp": "00:12", "speaker": "Sasson",
+                                    "text": "The lesson is to stop after you ask it."}],
+                    "content_hooks": ["A short post on pausing after the budget question"],
+                    "next_action": "Practise the talk track twice",
+                }
+        return payload, response
 
 
 def build_sandbox(tmp_path, monkeypatch, stub: StubLLM | None = None,

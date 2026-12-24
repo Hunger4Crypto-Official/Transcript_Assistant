@@ -164,7 +164,7 @@ def stream_plaintext(cfg, info: MediaInfo, vault: Vault | None = None) -> Iterat
                 yield block
         return
 
-    vault = vault or Vault(cfg.path("vault"))
+    vault = vault or Vault.for_config(cfg)
     yield from vault.iter_plaintext(info.path, info.recording_id)
 
 

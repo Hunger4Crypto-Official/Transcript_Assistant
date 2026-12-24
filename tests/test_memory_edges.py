@@ -327,6 +327,7 @@ def test_an_encryption_failure_leaves_no_file_and_says_so(tmp_path, monkeypatch)
 
 def test_a_disk_failure_mid_write_leaves_no_temp_file_behind(tmp_path, monkeypatch):
     cfg, store = _store(tmp_path, monkeypatch)
+    store.vault.write("first", "claims the vault")
     store.update_from_record(_record("rec_one", "father", FATHER_FIELDS), save=False)
 
     def fail(*_a, **_k):

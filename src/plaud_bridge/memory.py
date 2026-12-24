@@ -59,6 +59,7 @@ from .storage import Vault, VaultError
 log = get("memory")
 
 LEDGER_VERSION = 1
+_LEDGER_SUFFIX = ".ledger.json.enc"
 
 PERSON = "person"
 COMMITMENT = "commitment"
@@ -539,6 +540,14 @@ def _memory_dir(cfg) -> Path:
     return path if path.is_absolute() else (Path(cfg.root) / path).resolve()
 
 
+def ledger_witnesses(cfg) -> list[tuple[Path, bytes]]:
+    """The ledgers, as evidence of which passphrase this archive uses."""
+    return [
+        (path, MemoryStore._aad(path.name[: -len(_LEDGER_SUFFIX)]))
+        for path in sorted(_memory_dir(cfg).glob(f"*{_LEDGER_SUFFIX}"))
+    ]
+
+
 def _decay_days(cfg, kind: str) -> int:
     """
     How long an entry of this kind keeps being surfaced. 0 means forever.
@@ -641,10 +650,13 @@ class MemoryStore:
 
     def __init__(self, cfg, vault: Vault | None = None):
         self.cfg = cfg
-        self.vault = vault or Vault(cfg.path("vault"))
+        self.vault = vault or Vault.for_config(cfg)
         self.dir = _memory_dir(cfg)
         self.problems: list[str] = []
         self._cache: dict[str, Ledger] = {}
+        # Ledgers on disk that would not open. An empty one stands in for each
+        # so the run can go on, and is never written over the real file.
+        self._unopened: set[str] = set()
 
     # ---- plumbing -------------------------------------------------------
     def _problem(self, message: str) -> None:
@@ -664,7 +676,7 @@ class MemoryStore:
         return f"memory:{profile_id}".encode()
 
     def path_for(self, profile_id: str) -> Path:
-        return self.dir / f"{profile_id}.ledger.json.enc"
+        return self.dir / f"{profile_id}{_LEDGER_SUFFIX}"
 
     def ready(self) -> tuple[bool, str]:
         return self.vault.ready()
@@ -673,9 +685,11 @@ class MemoryStore:
     def load(self, profile_id: str) -> Ledger:
         """Read one ledger from disk. A missing or unreadable file reads empty."""
         path = self.path_for(profile_id)
+        self._unopened.discard(profile_id)
         if not path.exists():
             return Ledger(profile_id=profile_id)
 
+        self._unopened.add(profile_id)
         ok, why = self.ready()
         if not ok:
             self._problem(
@@ -689,8 +703,9 @@ class MemoryStore:
             data = json.loads(raw.decode("utf-8"))
         except (VaultError, ValueError, OSError) as exc:
             self._problem(
-                f"could not read the {profile_id} ledger ({exc}). It will be treated "
-                f"as empty. Rebuild it from the archive with: run.py memory --rebuild"
+                f"could not read the {profile_id} ledger ({exc}). It was left as it "
+                "is, and nothing new will be added to it. Rebuild it from the "
+                "archive with: run.py memory --rebuild"
             )
             return Ledger(profile_id=profile_id)
 
@@ -703,6 +718,7 @@ class MemoryStore:
                 "Refusing to use it; one profile's memory does not go into another's."
             )
             return Ledger(profile_id=profile_id)
+        self._unopened.discard(profile_id)
         return Ledger.from_dict(data, profile_id)
 
     def ledger(self, profile_id: str) -> Ledger:
@@ -745,6 +761,14 @@ class MemoryStore:
                     f"refusing to write the '{ledger.profile_id}' ledger to the "
                     f"'{pid}' file. Profiles do not share memory."
                 )
+            if pid in self._unopened:
+                # Written over, a file that was only locked under another
+                # passphrase would be gone, along with everything it held.
+                self._problem(
+                    f"the {pid} ledger was not updated, because the one on disk could "
+                    "not be opened. Rebuild it with: run.py memory --rebuild"
+                )
+                continue
             ledger.sort()
             ledger.updated_at = _iso(_now())
             payload = json.dumps(ledger.to_dict(), ensure_ascii=False, sort_keys=True)
@@ -969,6 +993,7 @@ class MemoryStore:
                                  str(r.get("id") or "")))
 
         self._cache = {pid: Ledger(profile_id=pid) for pid in self.cfg.profiles}
+        self._unopened.clear()      # replacing them is what a rebuild is for
 
         for row in rows:
             payload: dict[str, Any] | None
@@ -997,8 +1022,8 @@ class MemoryStore:
         """Every profile with a ledger: configured, cached, or sitting on disk."""
         ids = set(self.cfg.profiles) | set(self._cache)
         if self.dir.is_dir():
-            for path in self.dir.glob("*.ledger.json.enc"):
-                ids.add(path.name[: -len(".ledger.json.enc")])
+            for path in self.dir.glob(f"*{_LEDGER_SUFFIX}"):
+                ids.add(path.name[: -len(_LEDGER_SUFFIX)])
         return sorted(ids)
 
     def forget_recording(self, recording_id: str) -> list[str]:
@@ -1043,6 +1068,7 @@ class MemoryStore:
     def forget_profile(self, profile_id: str) -> bool:
         """Delete one profile's ledger outright. Returns whether a file was removed."""
         self._cache.pop(profile_id, None)
+        self._unopened.discard(profile_id)
         path = self.path_for(profile_id)
         if not path.exists():
             return False

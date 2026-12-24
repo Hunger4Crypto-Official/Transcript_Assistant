@@ -150,7 +150,7 @@ class DigestBuilder:
         if self._vault_cache is None:
             from ..storage import Vault
 
-            self._vault_cache = Vault(self.cfg.path("vault"))
+            self._vault_cache = Vault.for_config(self.cfg)
         return self._vault_cache
 
     def _open_withheld_analysis(self, recording_id: str, payload: dict, pid: str):

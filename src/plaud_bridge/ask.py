@@ -1082,7 +1082,7 @@ def save_answer(answer: Answer, cfg, vault: Vault | None = None) -> Path:
     refusal, and you would not notice a plaintext file holding a client's
     financial disclosures.
     """
-    vault = vault or Vault(cfg.path("vault"))
+    vault = vault or Vault.for_config(cfg)
     ok, why = vault.ready()
     if not ok:
         raise VaultError(

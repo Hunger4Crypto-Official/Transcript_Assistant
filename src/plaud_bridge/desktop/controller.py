@@ -42,7 +42,7 @@ from ..archive import APP_DIGEST_TITLE, remove_app_digest
 from ..config import Config
 from ..digest import DigestBuilder, DigestOptions
 from ..logging_setup import get
-from ..storage import VaultError
+from ..storage import Vault, VaultError
 
 log: logging.Logger = get("desktop")
 
@@ -451,12 +451,27 @@ class AppController:
             items.append(PreflightItem(whole, False, "private recordings", detail))
 
         # A passphrase, or the vault refuses to write anything sensitive.
-        has_pass = bool(os.environ.get(PASSPHRASE_ENV, "").strip())
-        items.append(PreflightItem(
-            has_pass, True, "passphrase",
-            "set" if has_pass else "not set. It encrypts private recordings; there is no recovery.",
-        ))
+        vault = Vault.for_config(cfg)
+        usable = vault.ready()[0]
+        long_enough, why = vault.configured()
+        if not os.environ.get(PASSPHRASE_ENV, "").strip():
+            detail = "not set. It encrypts private recordings; there is no recovery."
+        elif not long_enough:
+            detail = why.replace(PASSPHRASE_ENV, "the passphrase")
+        elif not usable:
+            detail = ("this is not the passphrase your vault was made with, so nothing can be "
+                      "saved. Check it for a typo; Show what I typed helps.")
+        elif vault.is_new():
+            detail = ("set. This is a new vault, so it is locked to this passphrase from the "
+                      "first recording on. Keep it somewhere safe.")
+        else:
+            detail = "set, and it opens your vault"
+        items.append(PreflightItem(usable, True, "passphrase", detail))
         return items
+
+    def vault_is_new(self) -> bool:
+        """Whether the passphrase typed next becomes the vault's, so is worth typing twice."""
+        return Vault.for_config(self.load_config(Brain.CLOUD)).is_new()
 
     def is_ready(self, brain: Brain) -> bool:
         return not any(i.fatal and not i.ok for i in self.preflight(brain))
@@ -625,11 +640,10 @@ class AppController:
         """(cfg, db, archive, vault) for one read; caller closes db."""
         from ..archive import Archive
         from ..db import Database
-        from ..storage import Vault
 
         cfg = self.load_config(Brain.CLOUD)
         db = Database(cfg.path("database"))
-        vault = Vault(cfg.path("vault"))
+        vault = Vault.for_config(cfg)
         return cfg, db, Archive(cfg, db, vault), vault
 
     def recent_recordings(self, limit: int = 50) -> list[dict]:

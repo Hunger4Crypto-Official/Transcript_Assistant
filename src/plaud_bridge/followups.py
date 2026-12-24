@@ -227,7 +227,7 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
     if status is not None and status not in STATUSES:
         raise FollowUpError(f"unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
 
-    vault = vault or getattr(archive, "vault", None) or Vault(cfg.path("vault"))
+    vault = vault or getattr(archive, "vault", None) or Vault.for_config(cfg)
     saved = _load_state(cfg, vault)
 
     personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
@@ -417,6 +417,11 @@ def state_path(cfg) -> Path:
     return cfg.path("database").parent / "followups.state"
 
 
+def state_witness(cfg) -> list[tuple[Path, bytes]]:
+    """The status file, as evidence of which passphrase this archive uses."""
+    return [(state_path(cfg), _STATE_AAD.encode("utf-8"))]
+
+
 def _load_state(cfg, vault: Vault) -> dict[str, dict[str, Any]]:
     """
     Read the persisted statuses.
@@ -436,7 +441,7 @@ def _load_state(cfg, vault: Vault) -> dict[str, dict[str, Any]]:
         raise FollowUpError(f"cannot read {path}: {exc}") from exc
 
     if raw.startswith(_VAULT_MAGIC):
-        ok, why = vault.ready()
+        ok, why = vault.configured()
         if not ok:
             raise FollowUpError(
                 f"{path} is encrypted and {why} Follow-up statuses cannot be read, "
@@ -482,6 +487,10 @@ def _save_state(cfg, vault: Vault, items: dict[str, dict[str, Any]]) -> Path:
     ok, why = vault.ready()
     if ok:
         blob = vault.encrypt_bytes(payload.encode("utf-8"), _STATE_AAD.encode("utf-8"))
+    elif vault.configured()[0]:
+        # There is a vault and this is not its passphrase. The plain fallback is
+        # for somebody who has no vault, not for a typo.
+        raise FollowUpError(f"the follow-up statuses were not saved: {why}")
     else:
         log.warning(
             "writing follow-up statuses unencrypted: %s The file holds hashed ids "

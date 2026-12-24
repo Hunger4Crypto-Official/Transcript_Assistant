@@ -588,7 +588,7 @@ def named_speakers(audio: Path, segments: list[Segment], cfg,
     if not cfg.get("diarization.identify.enabled", True):
         return {}
 
-    vault = vault or Vault(cfg.path("vault"))
+    vault = vault or Vault.for_config(cfg)
     store = VoiceprintStore(vault)
     if not store.exists():
         return {}

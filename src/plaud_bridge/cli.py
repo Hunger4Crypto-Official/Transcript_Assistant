@@ -147,7 +147,7 @@ def cmd_doctor(args) -> int:
     rows.append((OK if ok else WARN, "speakers:model",
                  why if ok else why + " (speakers stay numbered)"))
     try:
-        enrolled = VoiceprintStore(Vault(cfg.path("vault"))).people()
+        enrolled = VoiceprintStore(Vault.for_config(cfg)).people()
         rows.append((
             OK if enrolled else WARN, "speakers:enrolled",
             ", ".join(p.name for p in enrolled) if enrolled
@@ -234,7 +234,7 @@ def cmd_doctor(args) -> int:
                 fatal = True
 
     # vault
-    ok, why = Vault(cfg.path("vault")).ready()
+    ok, why = Vault.for_config(cfg).ready()
     rows.append((OK if ok else BAD, "vault", why))
     if not ok:
         fatal = True
@@ -1040,7 +1040,7 @@ def cmd_open(args) -> int:
                   f"  run.py open {args.recording_id} --kind audio --out recording{path.suffixes[0] if path.suffixes else ''}")
             return 1
 
-        vault = Vault(cfg.path("vault"))
+        vault = Vault.for_config(cfg)
 
         # A streamed artifact is by definition too big to hold in memory, so
         # writing it out goes chunk by chunk too.
@@ -1176,7 +1176,7 @@ def _release_media(cfg, db, recording_id: str, detail: str = "released after hum
     that outranks a recorded objection, and only `release <id>` passes it.
     """
     payload = db.load(recording_id) or {}
-    vault = Vault(cfg.path("vault"))
+    vault = Vault.for_config(cfg)
     released: list[Path] = []
     for path in _quarantine_media(cfg, db, recording_id):
         encrypted = path.suffix == ".enc"
@@ -1676,7 +1676,7 @@ def cmd_voices(args) -> int:
 def _speakers_store(cfg):
     from .diarize.voiceprint import VoiceprintStore
 
-    return VoiceprintStore(Vault(cfg.path("vault")))
+    return VoiceprintStore(Vault.for_config(cfg))
 
 
 def _prepared_audio(cfg, src: Path, work_dir: Path) -> Path:

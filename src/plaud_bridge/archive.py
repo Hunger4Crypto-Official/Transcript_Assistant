@@ -22,6 +22,7 @@ from .diarize.voiceprint import STORE_RELATIVE as VOICEPRINT_STORE
 from .logging_setup import get
 from .models import Stage, format_stamp
 from .storage import Vault, VaultError
+from .storage.vault import CHECK_RELATIVE
 
 log = get("archive")
 
@@ -215,7 +216,7 @@ class Archive:
     def __init__(self, cfg, db, vault: Vault | None = None):
         self.cfg = cfg
         self.db = db
-        self.vault = vault or Vault(cfg.path("vault"))
+        self.vault = vault or Vault.for_config(cfg)
         self.roots = owned_roots(cfg)
 
     # =====================================================================
@@ -343,7 +344,8 @@ class Archive:
     # =====================================================================
     def verify(self) -> VerifyReport:
         report = VerifyReport()
-        vault_ok, _ = self.vault.ready()
+        # Any passphrase will do here: this opens every file, and says which do not.
+        vault_ok, _ = self.vault.configured()
         indexed: set[Path] = set()
 
         for row in self.db.all_artifacts():
@@ -424,6 +426,7 @@ class Archive:
         vault, outbox = self.cfg.path("vault"), self.cfg.path("outbox")
         return [
             (vault / f"{VOICEPRINT_STORE}.enc", "enrolled voiceprints"),
+            (vault / f"{CHECK_RELATIVE}.enc", "passphrase check"),
             (vault / "ask", "saved answers"),
             (outbox / "drafts", "follow-up drafts"),
         ]

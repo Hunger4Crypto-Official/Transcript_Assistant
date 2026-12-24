@@ -9,6 +9,13 @@ You will notice a crash. You will not notice a quiet plaintext write.
 Key derivation is scrypt over a passphrase from the environment. The key is
 never written to disk. Lose the passphrase and the vault is gone, which is the
 correct behaviour for a vault.
+
+One vault, one passphrase. The first thing written also writes a small check
+file under the same passphrase, and nothing more is written unless that file
+opens. A typo used to be accepted without a word: the recording was locked under
+it and the readable original removed, which is a loss with no way back. Reading
+is not held to it, so a file that was locked under a typo before this existed
+can still be opened by setting that typo again.
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ import hmac
 import json
 import os
 import secrets
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -53,22 +61,56 @@ NONCE_LEN = 12
 SALT_LEN = 16
 MIN_PASSPHRASE_LEN = 16
 
+# The check file, relative to the vault root and without its .enc.
+CHECK_RELATIVE = "passphrase-check"
+_CHECK_AAD = b"plaud-bridge passphrase check"
+_CHECK_TEXT = b"This file opens with the passphrase of this vault."
+# A vault from before the check file proves its passphrase on what it already
+# holds. This many files, spread across it, are tried.
+_SAMPLE = 9
+
+# (vault, passphrase digest, check file stamp) already proven in this process.
+# Every proof costs a key derivation, and the readiness check runs often.
+_PROVEN: set[tuple] = set()
+
+Witness = tuple[Path, bytes]
+
 
 class VaultError(RuntimeError):
     """Raised when the vault cannot honour its security guarantee."""
 
 
 class Vault:
-    def __init__(self, root: Path, passphrase_env: str = "PLAUD_BRIDGE_PASSPHRASE"):
+    def __init__(self, root: Path, passphrase_env: str = "PLAUD_BRIDGE_PASSPHRASE",
+                 witnesses: Callable[[], list[Witness]] | None = None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self._passphrase_env = passphrase_env
+        self._witnesses = witnesses or (lambda: [])
+
+    @classmethod
+    def for_config(cls, cfg) -> Vault:
+        """
+        The configured vault, aware of what is encrypted outside its folder.
+
+        The memory ledgers and the follow-up statuses live elsewhere under the
+        same passphrase. On an archive of nothing but unencrypted recordings
+        they are the only files that can say what that passphrase is.
+        """
+        def outside() -> list[Witness]:
+            from ..followups import state_witness
+            from ..memory import ledger_witnesses
+
+            return [*ledger_witnesses(cfg), *state_witness(cfg)]
+
+        return cls(cfg.path("vault"), witnesses=outside)
 
     @staticmethod
     def available() -> bool:
         return _AESGCM_AVAILABLE
 
-    def ready(self) -> tuple[bool, str]:
+    def configured(self) -> tuple[bool, str]:
+        """Whether there is a usable passphrase at all. Says nothing about which."""
         if not _AESGCM_AVAILABLE:
             return False, "the 'cryptography' package is not installed. Run: pip install cryptography"
         raw = os.environ.get(self._passphrase_env, "").strip()
@@ -81,8 +123,111 @@ class Vault:
             return False, f"{self._passphrase_env} must be at least {MIN_PASSPHRASE_LEN} characters."
         return True, "ready"
 
-    def _passphrase(self) -> bytes:
+    def ready(self) -> tuple[bool, str]:
+        """Whether this vault may be written to: a passphrase is set, and it is the one."""
+        ok, why = self.configured()
+        if not ok or self._opens_here():
+            return ok, why
+        return False, (
+            f"the passphrase in {self._passphrase_env} is not the one this vault was made with, "
+            "so nothing will be saved under it. Check it for a typo. If the old "
+            f"passphrase is lost, nothing can open what is in {self.root}; move that "
+            "folder, and the memory folder beside it, somewhere else to start again."
+        )
+
+    # ---- is this the right passphrase? -----------------------------------
+    @property
+    def _check_path(self) -> Path:
+        return self.root / f"{CHECK_RELATIVE}.enc"
+
+    def is_new(self) -> bool:
+        """True while nothing has been encrypted here, so any passphrase would do."""
+        return not self._check_path.exists() and not self._evidence()
+
+    def _proof_key(self) -> tuple:
+        try:
+            stat = self._check_path.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            stamp = None
+        return str(self.root), hashlib.sha256(self._passphrase()).hexdigest(), stamp
+
+    def _opens_here(self) -> bool:
+        key = self._proof_key()
+        if key in _PROVEN:
+            return True
+        try:
+            blob = self._check_path.read_bytes()
+        except OSError:
+            blob = b""
+        if _is_sealed(blob):
+            proven = self._opens(self._check_path, _CHECK_AAD)
+        else:
+            # No check file, or a torn one. Ask what is already here.
+            evidence = self._evidence()
+            if not evidence:
+                return True
+            step = max(1, len(evidence) // _SAMPLE)
+            sample = evidence[::step][:_SAMPLE]
+            opened = sum(any(self._opens(path, aad) for aad in aads) for path, aads in sample)
+            # Half, not one. A vault that already holds a few files locked under
+            # a typo must not have that typo adopted as its passphrase.
+            proven = opened * 2 >= len(sample)
+        if proven:
+            _PROVEN.add(key)
+        return proven
+
+    def _evidence(self) -> list[tuple[Path, list[bytes | str]]]:
+        """Encrypted files already here, each with the labels it may be bound to."""
+        found: list[tuple[Path, list[bytes | str]]] = []
+        for path in sorted(self.root.rglob("*.enc")):
+            if path == self._check_path or not path.is_file():
+                continue
+            # A recording's file is named for it up to the first dot, and the
+            # voiceprints are bound to their own name the same way. A saved
+            # answer is bound to no recording.
+            ids = [path.name.split(".", 1)[0], ""]
+            if self.is_streamed(path):
+                found.append((path, [ids[0]]))
+            elif _is_sealed(_head(path)):
+                found.append((path, [self._artifact_aad(i, path.name) for i in ids]))
+        found += [(path, [aad]) for path, aad in self._witnesses() if _is_sealed(_head(path))]
+        return found
+
+    def _opens(self, path: Path, label: bytes | str) -> bool:
+        """Whether the current passphrase opens one file. A streamed one, its first chunk."""
+        try:
+            if isinstance(label, str):
+                next(self._stream_plaintext(path, label))
+            else:
+                self.decrypt_bytes(path.read_bytes(), label)
+        except (VaultError, OSError):
+            return False
+        return True
+
+    def _claim(self) -> None:
+        """Refuse to write under the wrong passphrase, and record the right one."""
+        self._passphrase()
         ok, why = self.ready()
+        if not ok:
+            raise VaultError(why)
+        if self._check_path.exists() and _is_sealed(_head(self._check_path)):
+            return
+        tmp = self._check_path.with_name(f"{self._check_path.name}.{secrets.token_hex(4)}.tmp")
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(self._seal(_CHECK_TEXT, _CHECK_AAD))
+            os.replace(tmp, self._check_path)
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            raise VaultError(f"could not write to the vault at {self.root}: {exc}") from exc
+        try:
+            os.chmod(self._check_path, 0o600)
+        except OSError:
+            pass
+
+    def _passphrase(self) -> bytes:
+        ok, why = self.configured()
         if not ok:
             raise VaultError(f"{why} Refusing to write sensitive artifacts in plaintext.")
         return os.environ[self._passphrase_env].strip().encode("utf-8")
@@ -103,6 +248,10 @@ class Vault:
                 "cryptography is not installed; refusing to write sensitive data "
                 "unencrypted. Install it with: pip install cryptography"
             )
+        self._claim()
+        return self._seal(plaintext, aad)
+
+    def _seal(self, plaintext: bytes, aad: bytes) -> bytes:
         salt = secrets.token_bytes(SALT_LEN)
         nonce = secrets.token_bytes(NONCE_LEN)
         key = self._derive(salt)
@@ -181,6 +330,7 @@ class Vault:
                 "cryptography is not installed; refusing to write sensitive data "
                 "unencrypted. Install it with: pip install cryptography"
             )
+        self._claim()
         source = Path(source)
         salt = secrets.token_bytes(SALT_LEN)
         key = self._derive(salt)
@@ -390,6 +540,23 @@ class Vault:
     @staticmethod
     def constant_time_equal(a: str, b: str) -> bool:
         return hmac.compare_digest(a, b)
+
+
+def _head(path: Path) -> bytes:
+    """Enough of a file to say whether it is one of ours, or nothing."""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(_SEALED_MIN)
+    except OSError:
+        return b""
+
+
+# Magic, salt, nonce, and the tag of an empty message: nothing shorter is whole.
+_SEALED_MIN = len(MAGIC) + SALT_LEN + NONCE_LEN + GCM_TAG_LEN
+
+
+def _is_sealed(blob: bytes) -> bool:
+    return blob.startswith(MAGIC) and len(blob) >= _SEALED_MIN
 
 
 def b64(data: bytes) -> str:

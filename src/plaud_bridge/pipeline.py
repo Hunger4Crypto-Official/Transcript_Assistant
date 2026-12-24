@@ -75,7 +75,7 @@ class Pipeline:
         self.problems: list[str] = []
         cfg.ensure_dirs()
         self.db = Database(cfg.path("database"))
-        self.vault = Vault(cfg.path("vault"))
+        self.vault = Vault.for_config(cfg)
         self.memory = MemoryStore(cfg)
         self.audio = AudioPreparer(cfg)
         self.gate = ComplianceGate(cfg)
