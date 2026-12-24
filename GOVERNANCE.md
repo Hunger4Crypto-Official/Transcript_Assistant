@@ -616,12 +616,17 @@ refuse") count only once recording has been mentioned in the opening window, and
 everyday uses of the word "record" are excluded and tested.
 
 **Also decided here.** A reply is read as yes, no, or unclear, against the
-question that was asked, and unclear is not consent. And when no routing model
+question that was asked, and unclear is not consent. Consent is an allowlist:
+every word of the reply has to be one the parser knows, so a new way of saying no
+can never be read as a yes. A refusal needs a negative that governs recording this
+conversation, or a no to somebody who asked to. What may be an objection and is
+not clearly one holds a client call, and elsewhere is reported to the person as a
+problem of the run, because nothing later would bring it up. And when no routing model
 ruled on a consent-requiring profile, any of its keywords is enough to apply its
 rule, because the alternative was a client call filed where nobody asks.
 
 **Constraint.** Do not narrow the check to save a false positive without adding
-the phrase to `tests/test_consent_replies.py`, in both directions.
+the phrase to `tests/test_consent_language.py`, in both directions.
 
 ---
 
@@ -726,10 +731,12 @@ both go through those two, so a store that is in neither is a leak.
    announcement to come from `diarization.owner_label` when that speaker can be
    identified at all. Novel phrasing on a client call produces a false
    quarantine, which is the safe direction. A novel way of *objecting* on a
-   profile that does not require consent is not caught, which is not. Add
-   patterns to `compliance/consent.py` if you find a gap: `_ANNOUNCE`,
-   `_YES_WORD`, `_PERMISSION`, and `_REFUSE` are all worth growing, and
-   `tests/test_consent_replies.py` is where each phrase gets pinned.
+   profile that does not require consent is reported when it looks like it might
+   be one, and missed when it does not, which is not safe. If you find a gap, pin
+   the phrase in `tests/test_consent_language.py` first, then change
+   `compliance/phrases.py`: `_REPLY_WORDS` is everything a yes may be made of, and
+   `_REFUSE` and `_REPLY_OBJECTS` are the objections. Add to `_REPLY_WORDS` with
+   care. It is the only list where one careless word can make a no into a yes.
 
 5. **LLM cost is modelled from configured rates, not billed amounts.** The rates
    in `pipeline.yaml` are a guardrail, not an invoice, and they go stale. Verify

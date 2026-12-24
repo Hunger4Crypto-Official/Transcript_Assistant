@@ -45,15 +45,25 @@ The consent detector scans the first 90 seconds for three things:
 
    | You asked | They said | Read as |
    |---|---|---|
-   | "Is that okay?" | "Yes", "That's fine", "No problem" | consent |
-   | "Is that okay?" | "No", "Absolutely not", "I'd rather not" | **refusal** |
-   | "Is that okay?" | "I'm not sure", "I guess", "Yes, as long as..." | not consent |
+   | "Is that okay?" | "Yes", "That's fine", "I don't have a problem with that" | consent |
+   | "Is that okay?" | "No", "Absolutely not", "I'd rather not", "Yes, I have a problem with that" | **refusal** |
+   | "Is that okay?" | "I'm not sure", "I guess", "Yes, if my wife agrees" | not consent |
    | "Do you mind?" | "Not at all", "Go ahead" | consent |
    | "Do you mind?" | a bare "Yes" or "No" | not consent |
+   | "Is this a good time?" | anything | not consent |
 
-   An answer that is not clearly yes is never counted as yes, and a yes to your
-   *next* question is not an answer to this one. "Is that okay with you?" gets
-   you a cleaner recording than "do you mind?".
+   **Every word of the yes has to be understood.** A reply is consent when it is
+   plain agreement and nothing else: one condition, one "but", or one clause the
+   software cannot place, and it is not consent. A sentence of its own that goes
+   straight on to business ("Yes, that's fine. My premium went up") does not
+   spoil it.
+
+   **The yes has to answer the question about recording**, or follow a plain
+   statement that you are recording. A yes to your *next* question is not an
+   answer to this one, and neither is a yes when you asked two things at once
+   ("I record these calls and I'll put you on speaker, is that okay?"). Ask it
+   by itself. If several people answer, each of them has to have said yes. "Is
+   that okay with you?" gets you a cleaner recording than "do you mind?".
 
 All three are required on a profile that requires consent. You agreeing with yourself does not count, and there is
 a test that enforces that. If they are not all satisfied on a profile that
@@ -99,10 +109,23 @@ is `run.py release <id>` on the command line, one recording at a time. A release
 from the app or `--release-all` affirms consent and nothing more, so it does not
 carry a recording past an objection found when it is processed again.
 
-Ordinary talk is not an objection. "Turn it off" and "I refuse" count only when
-somebody in the opening window has mentioned being recorded, because the first is
-also what a parent says about a television. If you find a family recording held
-by mistake, that is worth reporting as a bug rather than working around.
+Ordinary talk is not an objection. The negative has to be about recording this
+conversation ("I don't want you recording this", "I never agreed to be recorded",
+"off the record, please"), or be a no to somebody who asked to record it. "I
+don't think it recorded" and "can I record a video?" / "no, it's dinner time" are
+neither. "Turn it off" and "I refuse" count only when being recorded has just
+come up, because the first is also what a parent says about a television. If you
+find a family recording held by mistake, that is worth reporting as a bug rather
+than working around.
+
+**What might be an objection is never dropped.** "I hate being recorded" or "is
+it even legal to record me?" is not clearly a refusal. On a client call it is not
+consent either, so the recording is held, and the reason says around what time to
+listen. On every other profile the recording is processed, and the run tells you,
+in the app and on the command line, that somebody may have objected, when, and
+how to delete everything if they did. Phrases are matched, so an unusual way of
+objecting can still be missed on those profiles. Listen to the start of a
+recording if you have any doubt about it.
 
 ### When nothing could classify the recording
 
