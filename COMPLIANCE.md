@@ -254,6 +254,16 @@ python run.py retention              # show what would go
 python run.py retention --execute    # actually delete, with confirmation
 ```
 
+When a transcript or analysis expires, so does everything made out of it: the
+copy in the index, its entries in memory, its follow-up statuses, and any draft
+or saved answer that quotes it. The dry run lists the drafts and answers. This
+needs the passphrase, because memory and answers are encrypted. Without it those
+recordings are left whole, the sweep says so, and it exits 1. What stays is the
+entry: the file name, the date, the length, the profile, and the audit trail.
+
+A sweep cannot reach a backup you already made, or a digest or export you saved
+somewhere yourself. Delete old backups on the same schedule.
+
 Confirm the insurance retention period against your current E&O carrier and
 whatever upline or BGA relationship you are operating under now. The 7-year
 default is a common expectation, not a universal requirement.
@@ -289,6 +299,13 @@ to disk.
 **There is no recovery.** Lose the passphrase and the vault is gone. That is
 correct behaviour for a vault. Put it in your password manager before you
 process anything you would be upset to lose.
+
+**A typo is refused.** The vault remembers which passphrase it was made with, by
+way of a small file only that passphrase opens (`passphrase-check.enc`). Set a
+different one and nothing is saved: the recording stays in the inbox, readable,
+and the run says why. The app asks for a new vault's passphrase twice. If you
+have truly lost the old one, move `data/vault` and `data/memory` aside and start
+again. Nothing can open what is in them.
 
 If encryption is unavailable, the pipeline **refuses to write** rather than
 falling back to plaintext. You will notice a crash. You would not notice a quiet

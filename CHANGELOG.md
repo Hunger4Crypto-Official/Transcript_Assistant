@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased: what is kept, for how long, and under which passphrase
+
+**Behaviour changes.** ADR-033 has the reasoning.
+
+- **A mistyped passphrase is refused** instead of locking new recordings under it
+  for good. The vault now checks itself; an existing vault is recognised from what
+  it holds. The app's readiness row tells a wrong passphrase, a short one, and a
+  new vault apart, asks for a new one twice, and can show what you typed. A memory
+  ledger that will not open is no longer replaced with an empty one, a follow-up
+  status is no longer saved unencrypted because of a typo, and a backup is not made
+  under one.
+- **A backup restores into any folder, on any machine.** The index stores paths
+  relative to itself. Existing indexes are converted when they open, including one
+  already restored somewhere else and broken since. An earlier version of the tool
+  will refuse the converted index and say to upgrade.
+- **Backups include the memory ledgers and the kept originals of unencrypted
+  recordings** (`data/inbox/_processed`). Backups made before this still restore.
+- **A retention sweep removes the words, not only the files.** The copy in the
+  index, memory, follow-up statuses, and the drafts and saved answers that quote
+  the recording all go with it. Without the passphrase those recordings are left
+  whole and the command exits 1. Sweeps already done by earlier versions are
+  finished on the next run. Deleted text is overwritten in the index file.
+- **The app no longer writes the digest to disk.** The page it used to leave in
+  `data/outbox/digest.html` is removed when the app opens, by `forget`, by a sweep,
+  and before a backup.
+- **Report pages cannot run scripts.** Links in them go to your own files and
+  nowhere else, and every report page carries a policy that blocks scripts, saved
+  copies included.
+- **A digest that does not show everything says so.** Past
+  `digest.max_items_per_section` it prints "Showing the newest 40 of 45", counts
+  all of them in every total and chart, and still names the ones that need you.
+  The brief, `export`, and `search` say the same about their limits, and `review`
+  no longer stops at 200 recordings.
+
 ## Unreleased: recordings that did not go straight through
 
 **Behaviour changes.** ADR-032 has the reasoning.

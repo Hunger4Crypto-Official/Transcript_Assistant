@@ -664,6 +664,49 @@ the question for them.
 
 ---
 
+## ADR-033: A passphrase is proven, a sweep is complete, and a page is not a file
+
+**Decision.** Four rules about what is kept, and under what.
+
+1. *One vault, one passphrase.* The first encrypted write also writes
+   `passphrase-check.enc`, and nothing is written afterwards unless the passphrase
+   opens it. A vault from before the check file proves its passphrase on what it
+   already holds: up to nine files spread across it, of which at least half have to
+   open. Half rather than one, because a vault that already lost a few files to a
+   typo must not adopt the typo. Reading is not held to any of this, so such a file
+   opens by setting the typo again. A memory ledger that will not open is never
+   written over.
+2. *When the words expire, every copy expires.* Sweeping a transcript or an
+   analysis also clears the index's copy, the memory entries, the follow-up
+   statuses, and the drafts and saved answers that quote it. That needs the
+   passphrase; without it those recordings are left whole and the sweep exits 1.
+   Recordings where only the original is due are swept either way. The index
+   overwrites what it deletes (`secure_delete`), and one from an earlier version is
+   compacted once.
+3. *The index stores paths relative to itself.* A folder that moves still opens,
+   and a restore points the index at its files where they landed. Something kept
+   outside the data folder, such as a vault on another drive, keeps an absolute
+   path until a restore maps it.
+4. *The app renders its digest in memory.* It used to write it to the outbox, in
+   the clear, on every look.
+
+**Why.** Each was a promise the code half kept. A one-letter slip locked a
+recording for ever and removed the readable original. A swept marriage stayed in
+memory and went on being put into prompts, which ADR-026 says must not happen. A
+backup restored to a new machine could not open anything in it. And looking at a
+digest left a readable copy of vault content that `forget` did not know about.
+
+**The sweeps already run.** Earlier versions deleted the files and kept the
+words. The next `run` finishes those without asking, because somebody confirmed
+each one at the time. `retention` lists them if they are still waiting for the
+passphrase.
+
+**Constraint.** Anything new that stores what somebody said has to be reachable
+from `Archive.forget_derived` or `Archive.derived_files`. `forget` and the sweep
+both go through those two, so a store that is in neither is a leak.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,

@@ -572,15 +572,15 @@ dead disk the one failure that loses everything. So back up:
 ```bash
 python run.py backup                       # one encrypted .pbb file, safe anywhere
 python run.py backup --out /mnt/drive/     # straight onto the external disk
-python run.py restore plaud-backup-*.pbb   # refuses to overwrite without --force
+python run.py restore plaud-backup-*.pbb   # any folder, any machine; no overwriting without --force
 ```
 
-The bundle holds the vault, the index, the outbox, the quarantine, and your
-tuned config, encrypted whole with the vault's own cipher — safe to sit on a
-drive or in a cloud folder this tool does not control. Restoring needs the
-same passphrase; there is no backup of the backup's key, on purpose. Put the
-passphrase in your password manager and put `backup` in your scheduler next to
-`run`.
+The bundle holds the vault, the index, memory, the outbox, the quarantine, the
+kept originals, and your tuned config. It is encrypted whole with the vault's own
+cipher, so it is safe to sit on a drive or in a cloud folder this tool does not
+control. Restoring needs the same passphrase; there is no backup of the backup's
+key, on purpose. Put the passphrase in your password manager and put `backup` in
+your scheduler next to `run`.
 
 ## When the gate holds a batch of recordings
 
