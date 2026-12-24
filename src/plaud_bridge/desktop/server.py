@@ -2,22 +2,24 @@
 The window, served to a browser.
 
 The packaged app has no native GUI toolkit in it. Instead it starts this tiny
-server on the loopback address and opens the person's own browser at it, which
+server on this computer and opens the person's own browser at it, which
 reuses the one thing the tool already renders beautifully -- the HTML digest --
 and keeps the whole front end inspectable text rather than a compiled widget.
 
 Three deliberate safety choices, because "a local web server" is a phrase that
 should make anyone handling private recordings nervous:
 
-  - It binds to 127.0.0.1 only. It is not reachable from the network; another
-    machine cannot open it. Phone mode, which is opt-in per launch, is the one
-    exception, and there the page itself needs the token: whether a caller is
-    this machine is read from the connection, never from anything they send.
+  - It binds to 127.0.0.1, where no other machine can reach it, unless this launch
+    asked for phone mode. Then it binds 0.0.0.0, which is every network the
+    computer is on, and nothing but the token keeps the others out: the page needs
+    it as well, and whether a caller is this machine is read from the connection,
+    never from anything they send.
   - Every action carries a random token minted at launch and embedded in the
     page. A request without it is refused, so a malicious website you happen to
     have open cannot quietly POST audio to your loopback port and drive the app.
-  - The Host header must be present and loopback. That closes the DNS-rebinding trick where a
-    hostile page resolves its own domain to 127.0.0.1 to bypass the origin rules.
+  - The Host header must be present, and loopback or, in phone mode, the address
+    the phone was given. That closes the DNS-rebinding trick where a hostile page
+    resolves its own domain to 127.0.0.1 to bypass the origin rules.
 
 The server owns no pipeline logic. It is a thin skin over `AppController`, which
 is the same engine the CLI and the tests use.

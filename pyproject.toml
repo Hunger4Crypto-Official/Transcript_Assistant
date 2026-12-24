@@ -64,6 +64,10 @@ testpaths = ["tests"]
 addopts = "-rs"
 filterwarnings = ["ignore::DeprecationWarning"]
 
+[tool.coverage.report]
+# With none, 98.5 is rounded to 99 before it is compared with the floor.
+precision = 2
+
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]

@@ -804,11 +804,13 @@ which means the halt threshold cannot see it.
 ## Tests
 
 ```bash
-python -m pytest tests/ -q          # 523 tests
+python -m pytest tests/ -q          # the whole suite
 python scripts/smoke.py             # every CLI route, end to end
 ```
 
-523 tests, no network and no API keys required.
+No network and no API keys required. The last line says how many ran, and every test
+that was skipped is listed with its reason: without ffmpeg the ones that need real
+audio are, and without Playwright the one that drives the page.
 
 `scripts/smoke.py` is the other half. It stands up a throwaway project in a temp
 directory, drops transcript fixtures in its inbox, serves its own model on
@@ -848,6 +850,48 @@ the spine, `test_cost_and_audit.py` for the spend ceiling and the audit trail,
 raises and the transcript is simply missing words — and
 `test_voice_and_templates.py`, which includes the check that no voice pack can
 talk the digest into printing a suppressed field.
+
+`test_doc_claims.py` checks sentences in this file, `COMPLIANCE.md`, `GOVERNANCE.md`,
+and `packaging/README.md` against the code: which profiles may use a cloud model,
+what the app listens on, and that the files, tests, and decisions they name exist.
+
+### What GitHub runs
+
+Every commit pushed to any branch is tested once. The whole suite runs on each
+supported Python, one of them with ffmpeg and one measuring coverage, next to the
+smoke test, the compliance guards, and a real decode. A branch that changes nothing
+but `.md` files skips the long jobs. **`all checks`** is the one that answers for all
+of them.
+
+### Before anything reaches main
+
+Nothing on GitHub enforces those checks until a rule says so, and only the
+repository's owner can add it. Once:
+
+1. **Settings > Rules > Rulesets > New ruleset > New branch ruleset.** Name it `main`
+   and set **Enforcement status** to **Active**.
+2. **Target branches > Add target > Include default branch.**
+3. Keep **Restrict deletions** and **Block force pushes** ticked.
+4. Tick **Require a pull request before merging**, with 0 required approvals.
+5. Tick **Require status checks to pass** and **Require branches to be up to date
+   before merging**, then **Add checks**, type `all checks`, and pick the one from
+   GitHub Actions. It is offered once it has run.
+6. Leave **Bypass list** empty and press **Create**.
+
+Require only `all checks`. The others come and go with the workflow, and a required
+check that no longer exists blocks every merge.
+
+### Who can read this repository
+
+It is public at the time of writing: anybody can read the code, these documents, and
+the profiles in `config/`. No recording, transcript, or key belongs in it, and `data/`
+is ignored by git. Being readable grants nobody a licence (below).
+
+Making it private is a decision for the owner, under **Settings > General > Danger
+Zone > Change repository visibility**. Three things change with it. GitHub bills the
+minutes its runners use past the plan's allowance, and every commit uses well over an
+hour. Rulesets on a private repository need a paid plan. The Windows app needs a
+token to see updates (`packaging/README.md`, "Updates").
 
 ## License
 

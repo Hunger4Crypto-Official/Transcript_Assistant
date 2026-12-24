@@ -120,9 +120,9 @@ jobs:
           pip install --require-hashes -r requirements/dev.txt
           pip install --no-deps --no-build-isolation -e .
       - run: ruff check .
-      - name: The workflows and the lists of requirements agree
+      - name: What the documents and the workflows say is true
         run: >
-          python -m pytest tests/test_workflows.py
+          python -m pytest tests/test_doc_claims.py tests/test_workflows.py
           tests/test_packaging.py
           tests/test_cli_routes.py::test_the_readme_only_documents_real_commands -q
 

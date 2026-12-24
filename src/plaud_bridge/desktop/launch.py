@@ -8,8 +8,8 @@ hold the behaviour, so this stays a launcher and not a second place where things
 can go subtly wrong.
 
 Phone mode (`--phone`, or PLAUD_BRIDGE_PHONE=1 for a shortcut that cannot pass
-flags) additionally binds the machine's Wi-Fi address, so a phone on the same
-network can open the app and "Add to Home Screen" it. It is opt-in every single
+flags) binds every address the machine has instead of only its own, so a phone on
+the same network can open the app and "Add to Home Screen" it. It is opt-in every single
 launch: a tool holding recordings does not answer the network because it
 answered it yesterday.
 """
