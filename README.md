@@ -150,8 +150,12 @@ Worth knowing before your first recording, because it surprises everyone.
 
 **Without diarization, every segment of an audio recording is labelled
 `SPEAKER`** — one indistinguishable voice. Diarization is off by default
-because it needs a HuggingFace token and an accepted model licence
-(`pip install -e ".[diarize]"`, then set the token). Text transcripts are
+because it needs a HuggingFace token and an accepted model licence:
+`pip install -e ".[diarize]"`, accept the terms at
+huggingface.co/pyannote/speaker-diarization-community-1 (and
+huggingface.co/pyannote/embedding for named speakers), then set the token. The
+library reports each recording's length to its makers by default; that is
+switched off here. Text transcripts are
 unaffected: they carry `Name:` prefixes, so speakers are known.
 
 The consequence is deliberate and worth stating plainly: for audio with

@@ -152,11 +152,16 @@ asr:
 
 diarization:
   enabled: true
-  # "pyannote" runs locally (needs HF token + accepted model licence).
+  # "pyannote" runs locally (needs HF token + accepted model licence), on
+  # pyannote.audio 4: pip install -e ".[diarize]".
   # "none" produces a single unlabelled speaker track.
   provider: "pyannote"
   pyannote:
-    model: "pyannote/speaker-diarization-3.1"
+    # One repository with everything it needs in it, so one licence to accept and
+    # one folder to carry to an offline machine. The older
+    # "pyannote/speaker-diarization-3.1" still loads, but it fetches parts from
+    # three other repositories, each with its own licence, this one included.
+    model: "pyannote/speaker-diarization-community-1"
     hf_token_env: "HUGGINGFACE_TOKEN"
     device: "auto"
   min_speakers: 1

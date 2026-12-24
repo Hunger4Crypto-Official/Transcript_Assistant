@@ -11,6 +11,7 @@ shows up as a red test rather than as a surprise six months later.
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import yaml
@@ -185,3 +186,24 @@ def drop(cfg, name: str, body: str) -> Path:
     path = cfg.path("inbox") / name
     path.write_text(body, encoding="utf-8")
     return path
+
+
+def pyannote_accepts(cls: str, func: str, *args, **kwargs) -> None:
+    """
+    Raise TypeError when the published pyannote.audio would not take this call.
+
+    The signatures are the ones scripts/check_diarize.py compares with the real
+    library, so a stand-in cannot be more forgiving than what it stands in for.
+    """
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    from check_diarize import SIGNATURES
+
+    names = next(v for (_file, c, f), v in SIGNATURES.items() if (c, f) == (cls, func))
+    plain = [n for n in names if not n.startswith("**")]
+    if len(args) > len(plain):
+        raise TypeError(f"{cls}.{func} takes {len(plain)} arguments, got {len(args)}")
+    taken = set(plain[:len(args)])
+    for name in kwargs:
+        if name in taken or (name not in plain and len(plain) == len(names)):
+            raise TypeError(f"{cls}.{func} got an unexpected keyword argument {name!r}")

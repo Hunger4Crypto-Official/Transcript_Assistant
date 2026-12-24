@@ -65,7 +65,7 @@ def resolve_local_model(cfg, configured: str, subdir: str) -> tuple[str, bool]:
     if candidate.is_absolute() and candidate.exists():
         return str(candidate), True
 
-    # A model name like "large-v3" or "pyannote/speaker-diarization-3.1" becomes
+    # A model name like "large-v3" or "pyannote/speaker-diarization-community-1" becomes
     # a directory under models_dir. The slash is flattened so the layout stays
     # shallow enough to copy onto a USB stick without surprises.
     local = model_path(cfg, subdir, configured.replace("/", "__"))

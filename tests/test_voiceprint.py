@@ -376,8 +376,11 @@ def test_a_missing_model_skips_identification_rather_than_failing_the_transcript
 # engine wiring
 # ---------------------------------------------------------------------------
 class FakeAnnotation:
+    """What a pyannote 4 pipeline returns, reduced to the part that is read."""
+
     def __init__(self, turns):
         self._turns = turns
+        self.speaker_diarization = self
 
     def itertracks(self, yield_label=False):
         for start, end, label in self._turns:

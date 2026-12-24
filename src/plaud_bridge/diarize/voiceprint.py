@@ -48,6 +48,7 @@ from ..logging_setup import get
 from ..models import Segment
 from ..runtime import is_offline, resolve_local_model
 from ..storage import Vault, VaultError
+from . import library
 
 log = get("voiceprint")
 
@@ -323,10 +324,8 @@ class Embedder:
     def available(cfg) -> tuple[bool, str]:
         if not cfg.get("diarization.identify.enabled", True):
             return False, "disabled in config (diarization.identify.enabled)"
-        try:
-            import pyannote.audio  # noqa: F401
-        except ImportError:
-            return False, "pyannote.audio is not installed (pip install pyannote.audio)"
+        if why := library.problem():
+            return False, why
 
         model = cfg.get("diarization.identify.model", DEFAULT_MODEL)
         _target, local = resolve_local_model(cfg, model, "diarization")
@@ -352,17 +351,15 @@ class Embedder:
         if self.model_name in self._CACHE:
             return self._CACHE[self.model_name]
 
+        library.no_reporting()
         from pyannote.audio import Inference, Model
 
         target, local = resolve_local_model(self.cfg, self.model_name, "diarization")
         log.info("loading embedding model %s%s", target, " (local)" if local else "")
-        token_env = self.cfg.get("diarization.pyannote.hf_token_env", "HUGGINGFACE_TOKEN")
         if local:
             model = Model.from_pretrained(target)
         else:
-            model = Model.from_pretrained(
-                target, use_auth_token=os.environ.get(token_env, "").strip() or None
-            )
+            model = Model.from_pretrained(target, **library.token(self.cfg))
 
         device_pref = self.cfg.get("diarization.pyannote.device", "auto")
         try:
@@ -406,7 +403,8 @@ class Embedder:
         self.require()
         inference = self._inference()
         if start is None and end is None:
-            return normalise(self._flatten(inference(str(audio))))
+            heard = library.audio(audio)
+            return normalise(self._flatten(inference(str(audio) if heard is None else heard)))
 
         from pyannote.core import Segment as PSegment
 
@@ -416,7 +414,9 @@ class Embedder:
                 f"{span.duration:.1f}s of speech is too short to embed "
                 f"(need at least {MIN_CROP_SECONDS}s)"
             )
-        return normalise(self._flatten(inference.crop(str(audio), span)))
+        heard = library.audio(audio, span.start, span.end)
+        raw = inference.crop(str(audio), span) if heard is None else inference(heard)
+        return normalise(self._flatten(raw))
 
 
 # =========================================================================

@@ -5,6 +5,21 @@ converts it, and earlier versions cannot read it afterwards. README, "Upgrading 
 existing archive", has the steps. If a cron line says `plaud-bridge run`, change it
 to `watch --once`.
 
+## Unreleased: versions, locks, and the Windows package
+
+- **Speaker labels work with pyannote.audio 4, and need it.** Version 4 renamed the
+  token argument and wrapped the result, so every recording came back in one voice
+  with only a line in the log. An older version is now named by the readiness
+  checks instead of failing on each recording. The default model is
+  `pyannote/speaker-diarization-community-1`, which has all its parts in one
+  repository: one licence to accept, and an offline copy that is complete. **Accept
+  its terms on huggingface.co once.** The 3.1 model still loads if your config names
+  it, but on version 4 it fetches a part from the new one as well.
+- **pyannote.audio's usage reporting is switched off.** Since version 4 it sends its
+  makers the length of every recording it processes unless told not to.
+- **It is given audio, not a file name.** Reading a file itself takes ffmpeg's shared
+  libraries, which a computer with only the ffmpeg program does not have.
+
 ## Unreleased: the app, without a terminal
 
 ADR-035 has the reasoning.

@@ -74,9 +74,11 @@ several gigabytes of software, so they are not in the download (ADR-035). To add
 them, run the tool from its source over the same folder:
 
 1. Install Python 3.12, and get this repository.
-2. `pip install -r requirements.txt "pyannote.audio>=3.1,<4"`
-3. On huggingface.co, accept the terms of `pyannote/speaker-diarization-3.1` and
-   `pyannote/segmentation-3.0`, and create a token.
+2. `pip install -r requirements.txt "pyannote.audio>=4,<5"`
+3. On huggingface.co, accept the terms of
+   `pyannote/speaker-diarization-community-1`, and of `pyannote/embedding` if you
+   want voices named, and create a token. If your `config/pipeline.yaml` still names
+   `pyannote/speaker-diarization-3.1`, change that line to the first of these.
 4. `set HUGGINGFACE_TOKEN=...`, then `python run.py app`. It opens the same archive.
 
 ## Use it from your phone

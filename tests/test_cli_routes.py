@@ -514,7 +514,7 @@ def _fetch_models():
 
 @pytest.mark.parametrize("subdir,name", [
     ("whisper", "large-v3"),
-    ("diarization", "pyannote/speaker-diarization-3.1"),
+    ("diarization", "pyannote/speaker-diarization-community-1"),
     # Named speakers put a second model in the diarization directory. If the
     # fetcher and the runtime ever disagree about the layout, the failure is an
     # air-gapped machine being told to download something.
