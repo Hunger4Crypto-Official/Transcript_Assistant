@@ -1494,6 +1494,7 @@ ORDINARY = [
     ("Sasson: Did you break your record?", "Kid: Yes! By two seconds!"),
     ("Sasson: What did the county recorder say?", "Dana: The deed went through."),
     ("Sasson: Are you upset that I'm recording this?", "Dana: No, it's fine."),
+    ("Sasson: Are you upset that I'm recording this?", "Dana: My premium went up again."),
     ("Sasson: I'm recording this. How are you today?", "Dana: Good, thanks."),
     ("Sasson: I'm recording this. Are you worried about your premium?", "Dana: Yes."),
     ("Sasson: Should I turn the recorder off?", "Dana: It's okay, leave it."),
