@@ -537,6 +537,37 @@ def test_a_second_run_leaves_the_first_one_to_it(sandbox, capsys):
     assert stats.processed == 1, "the lock did not go away with the run that held it"
 
 
+@pytest.mark.parametrize("command", [
+    ["forget", "{id}", "--yes"], ["quarantine", "--forget-all", "--yes"],
+    ["retention", "--execute", "--yes"],
+])
+def test_nothing_is_deleted_under_a_run_that_would_write_it_back(sandbox, capsys, command):
+    """`forget` said it had deleted a recording, and the run finishing it put it all back."""
+    cfg, _ = sandbox
+    held = command[0] == "quarantine"
+    drop(cfg, "call.txt", CLIENT_CALL.split("\n", 2)[2] if held else FAMILY_DINNER)
+    _run(cfg)
+    pipe = Pipeline(cfg)
+    try:
+        row = pipe.db.query()[0]
+        assert (row["stage"] == "quarantined") is held, "the case has changed"
+        with pipe.db.tx() as cur:
+            cur.execute("UPDATE artifacts SET expires_at='2020-01-01T00:00:00+00:00'")
+    finally:
+        pipe.close()
+    args = ["--config", str(cfg.root / "config"), *(a.format(id=row["id"]) for a in command)]
+    before = _files(cfg.root / "data")
+    with locking.run_lock(cfg.path("work")) as alone:
+        assert alone
+        assert main(args) == 1
+    assert "nothing was deleted" in capsys.readouterr().out
+    after = _files(cfg.root / "data")
+    assert {k for k in before if not k.startswith("work")} <= set(after)
+
+    assert main(args) == 0
+    assert len(_files(cfg.root / "data")) < len(after)
+
+
 def test_the_lock_on_windows(tmp_path, monkeypatch):
     taken = []
 

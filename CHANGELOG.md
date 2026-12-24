@@ -74,7 +74,9 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
   gate would and leaving it searchable. Whenever a second look ends in a hold, the
   drafts, saved answers, and follow-up statuses made from the recording go too.
 - **One run at a time.** Two at once could mark a finished recording as failed. The
-  second now says another is in progress and exits 0.
+  second now says another is in progress and exits 0. `forget`, `quarantine
+  --forget-all`, and `retention --execute` delete nothing while a run is going, and
+  exit 1: the run would have written the recording back.
 - **A scheduled `run` waits an hour before retrying a failure**, as `watch` does. In a
   terminal it still tries at once.
 - **Held recordings show the day their original is deleted**, in `quarantine` and the

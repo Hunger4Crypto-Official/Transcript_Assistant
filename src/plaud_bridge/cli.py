@@ -58,6 +58,7 @@ from .digest import DigestBuilder, DigestOptions, fmt_value, left_out, to_html
 from .followups import FollowUpError, collect, draft, render, set_status
 from .insights import InsightsError, recording_metrics, render_recording, render_trend
 from .insights import trend as insights_trend
+from .locking import run_lock
 from .logging_setup import setup
 from .memory import MemoryStore, carry_forward_brief, render_ledger
 from .models import format_stamp, is_recording_id
@@ -71,6 +72,12 @@ OK, WARN, BAD = "  ok  ", " warn ", " FAIL "
 
 # How long an unattended run leaves a recording that failed before trying again.
 RETRY_WAIT = 3600.0
+
+
+# A run holds what it is working on in memory and writes it at the end, so
+# anything deleted under it came back whole after "deleted" had been printed.
+BUSY = ("\nRecordings are being processed right now, so nothing was deleted. "
+        "Try again when that has finished.")
 
 
 def _confirm(prompt: str, expected: str) -> bool:
@@ -831,7 +838,11 @@ def cmd_forget(args) -> int:
         # words -- the memory ledgers, saved answers, and follow-up state. It
         # refuses the whole operation when the vault is locked, rather than
         # deleting the plaintext half and stranding the rest.
-        removed, failures = Archive(cfg, db).forget(args.recording_id)
+        with run_lock(cfg.path("work")) as alone:
+            if not alone:
+                print(BUSY)
+                return 1
+            removed, failures = Archive(cfg, db).forget(args.recording_id)
         if db.load(args.recording_id) is not None:
             # The index row is still there, so nothing was deleted: the vault
             # was locked and the operation was refused whole.
@@ -1533,10 +1544,14 @@ def _quarantine_forget_all(cfg, db, entries: list[dict], yes: bool) -> int:
         return 1
 
     removed_total, failures_total = 0, []
-    for entry in entries:
-        removed, failures = archive.forget(entry["id"])
-        removed_total += removed
-        failures_total.extend(failures)
+    with run_lock(cfg.path("work")) as alone:
+        if not alone:
+            print(BUSY)
+            return 1
+        for entry in entries:
+            removed, failures = archive.forget(entry["id"])
+            removed_total += removed
+            failures_total.extend(failures)
 
     print(f"\ndeleted {removed_total} file(s) across {len(entries)} recording(s)")
     for failure in failures_total:
@@ -1581,7 +1596,11 @@ def cmd_retention(args) -> int:
                 + (f" and {plan.audit_rows} audit row(s)" if plan.audit_rows else "")
                 + "? Type DELETE: ", "DELETE"):
                 return 1
-            removed = sweeper.execute(plan)
+            with run_lock(cfg.path("work")) as alone:
+                if not alone:
+                    print(BUSY)
+                    return 1
+                removed = sweeper.execute(plan)
             print(f"deleted {removed} artifact(s)")
             for problem in sweeper.problems:
                 print(f"  {problem}", file=sys.stderr)

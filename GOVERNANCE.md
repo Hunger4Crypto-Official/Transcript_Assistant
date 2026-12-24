@@ -736,7 +736,8 @@ both go through those two, so a store that is in neither is a leak.
 4. *An error message holds none of what was said.* Not what a model answered, not a
    quote it invented, not the body a provider sent back.
 5. *One run at a time.* An operating system lock covers `run` and `reanalyse`; a
-   second process says so and stops.
+   second process says so and stops. Deleting takes the same lock, because a run
+   writes back what it is holding.
 
 **Why.** The gate was right about the recording and nothing else asked it. A talk
 that was Husband and Sales Trainer had two analyses, and the second one was treated
