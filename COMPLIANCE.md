@@ -124,6 +124,18 @@ come up, because the first is also what a parent says about a television. If you
 find a family recording held by mistake, that is worth reporting as a bug rather
 than working around.
 
+**Saying yes to an offer to stop is an objection.** "Do you want me to stop
+recording?" / "Yes" is a refusal, because the offer names the recording. "I'm
+recording this. Do you want me to turn it off?" / "Yes please" is reported as a
+possible one, because "it" could be something else. If you offer, and they accept,
+stop the recording.
+
+**Talking about somebody else's objection is not one.** "If the client says do not
+record, you stop" and "he asked me not to record the call, so I didn't" are what a
+coaching session is about. They are reported as a possible objection at most,
+which on a profile that requires consent still holds the recording, and a click
+can release that.
+
 **What might be an objection is never dropped.** "I hate being recorded" or "is
 it even legal to record me?" is not clearly a refusal. On a client call it is not
 consent either, so the recording is held, and the reason says around what time to

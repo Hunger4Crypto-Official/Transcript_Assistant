@@ -141,6 +141,9 @@ def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
             interrupted or ask.kind == phrases.LOOSE)):
         # A bare no, and it is not certain that recording is what it is about.
         return phrases.UNSURE
+    if answer == phrases.DECLINES and ask.kind == phrases.TOLD and phrases.only_second_hand(turn.text):
+        # Told, not asked: "If they say no, I turn it off" is a trainee's answer to something else.
+        return phrases.UNSURE
     if answer == phrases.AGREES and (interrupted or ask.kind == phrases.LOOSE):
         return phrases.UNCLEAR
     return answer
@@ -209,12 +212,41 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None)
     return heard
 
 
+def _took_the_offer(turns: list[_Turn], owner: str, owner_identified: bool) -> tuple[_Turn | None, _Turn | None]:
+    """
+    Who said yes to the recording being stopped: (certainly, possibly).
+
+    It is certain when the owner offered it by name and the next person to speak
+    said yes and no more. Said to anybody else's offer, it may be about their
+    own phone, and one voice later, about something else.
+    """
+    possibly: _Turn | None = None
+    for i, turn in enumerate(turns):
+        offer = phrases.offers_to_stop(turn.text, " ".join(t.text for t in turns[max(0, i - 2):i]))
+        for k, reply in enumerate(turns[i + 1:i + 3]) if offer else []:
+            if reply.speaker == turn.speaker:
+                break
+            if owner_identified and _is_owner(reply.speaker, owner):
+                continue
+            said = phrases.accepts_stopping(reply.text, offer)
+            if said == phrases.REFUSED and not k and (
+                    not owner_identified or _is_owner(turn.speaker, owner)):
+                return reply, None
+            if said:
+                possibly = possibly or reply
+    return None, possibly
+
+
 def _asked_and_answered_alone(turn: _Turn, names: frozenset[str]) -> bool:
     """
     Whether one label holds both the question and a no to it. With diarization
     off nobody can say who spoke, so this can only ever be a doubt.
     """
     said = phrases.sentences(turn.text)
+    if any(phrases.offers_to_stop(" ".join(said[:k]))
+           and phrases.accepts_stopping(said[k], phrases.REFUSED) == phrases.REFUSED
+           for k in range(1, len(said))):
+        return True
     asks = [phrases.read_ask(" ".join(said[:k]), False) for k in range(1, len(said))]
     return any(
         ask.kind == phrases.OKAY and phrases.read_reply(reply, ask, names) == phrases.DECLINES
@@ -253,6 +285,12 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
                 turn.text, turns[i - 1].text if i else "",
                 turns[i + 1].text if i + 1 < len(turns) else ""):
             _doubt(result, turn)
+
+    certainly, possibly = _took_the_offer(turns, owner, owner_identified)
+    if certainly:
+        return _refused(result, certainly.verbatim)
+    if possibly:
+        _doubt(result, possibly)
 
     # Whose announcement counts. COMPLIANCE section 1 requires that YOU announce
     # the recording; the other party stating that they are recording on their end

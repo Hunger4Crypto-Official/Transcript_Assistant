@@ -992,6 +992,38 @@ REFUSED = [
     ("Sasson: Would you be okay if I recorded?", "Marge: I'm old fashioned, I'd say no."),
     ("Sasson: The recorder's on so we don't argue about who said what.",
      "Wife: This is so creepy. I'm not doing this."),
+    # a yes to the offer to stop, when the offer names the recording
+    ("Sasson: Do you want me to stop recording?", "Client: Yes."),
+    ("Sasson: Should I stop recording?", "Client: Yes."),
+    ("Sasson: Should I stop recording?", "Wife: Yes please."),
+    ("Sasson: Would you rather I didn't record this?", "Client: Yes, I would."),
+    ("Sasson: Do you want me to turn off the recorder?", "Client: Please."),
+    ("Sasson: I can stop recording if you want.", "Client: Yes please."),
+    ("Sasson: I can stop recording if you'd like.", "Client: I'd like that."),
+    ("Sasson: Shall I turn off the recording?", "Client: Yes, go ahead."),
+    ("Sasson: Do you want the recording off?", "Client: Yes."),
+    ("Sasson: We can do this without recording. Would you prefer that?", "Client: Yes, I would."),
+    ("Sasson: Would you like me to delete the recording?", "Client: Yes please."),
+    ("Sasson: Would it be easier if I stopped recording?", "Client: It would, thanks."),
+    ("Sasson: Would you rather we did this without recording?", "Client: Yeah, honestly."),
+    ("Sasson: Is it better if I stop recording?", "Client: Yes."),
+    ("Sasson: Would you like me not to record?", "Client: Yes."),
+    ("Sasson: I'm recording this. Do you want me to turn it off?", "Client: I'd rather you did not record me."),
+    # in the speaker's own name, with somebody else in the sentence
+    ("Client: If you're recording this, I don't want to be recorded.",),
+    ("Client: I told you not to record me.",),
+    ("Client: When I say don't record me, I mean it.",),
+    ("Client: My husband said not to record us.",),
+    ("Client: She said she doesn't want to be recorded, so turn it off.",),
+    ("Client: My lawyer says I shouldn't be recorded.",),
+    ("Client: He said it's fine but I don't want to be recorded.",),
+    ("Client: Somebody told me you're recording, and I don't want to be recorded.",),
+    ("Client: They told me this wouldn't be recorded, so please stop recording.",),
+    ("Client: He just asked you not to record this.",),
+    ("Client: He asked me not to record, so turn the recorder off.",),
+    ("Client: We can talk without the recorder.",),
+    ("Client: Do you want to stop recording, please?",),
+    ("Wife: Never record my kids.",),
 ]
 
 DOUBTFUL = [
@@ -1203,6 +1235,34 @@ DOUBTFUL = [
     ("Sasson: I've got the recorder running.", "Kid: Can you take it out of here?"),
     ("Marge: Is your phone recording? Because I'm not okay with that.",),
     ("Marge: You need to ask before you record somebody.",),
+    # a yes to the offer to stop, when it only points at the recording
+    ("Sasson: I'm recording this. Do you want me to turn it off?", "Client: Yes please."),
+    ("Sasson: I'm recording this. Do you want me to turn it off?", "Client: Go ahead."),
+    ("Sasson: this is being recorded do you want me to turn it off", "Client: yes"),
+    ("Sasson: I'm recording this, but I can stop.", "Client: Yes please."),
+    ("Sasson: I'm recording this. Would you rather I didn't?", "Client: Yes."),
+    ("Sasson: I'm recording this. Do you object?", "Client: Yes."),
+    ("Sasson: I'm recording this. Do you object to that?", "Client: Yes, I do."),
+    ("Sasson: I'm recording. Shall I switch it off?", "Client: If you don't mind."),
+    ("Sasson: I'm recording so I don't forget. Would you like me to stop?", "Client: Yes please, if that's okay."),
+    ("Sasson: I'm recording our talk. Should I not?", "Client: Yeah, maybe not."),
+    ("Sasson: I'm recording this. Would you be more comfortable if I didn't?", "Client: Yeah, I think so."),
+    ("Sasson: I'm recording this. I'm happy to turn it off.", "Client: That would be great."),
+    ("Sasson: I record these calls. I can turn that off if you prefer.", "Client: Sure, thanks."),
+    ("Sasson: I'm recording this.", "Wife: Oh.", "Sasson: Do you want me to turn it off?", "Wife: Yes."),
+    # a yes to it that is not a plain one, or not certainly to it
+    ("Sasson: Do you want me to stop recording?", "Client: Maybe."),
+    ("Sasson: Do you want me to stop recording?", "Client: Yes, until my wife gets here."),
+    ("Sasson: Do you want me to stop recording? It's no trouble.", "Client: Yes."),
+    ("Sasson: I'm recording this. Do you want me to turn it off?", "Client: I'm not comfortable with it."),
+    ("Sasson: I'm recording this. Do you want me to turn it off?", "Marcus: Hm?", "Dana: Yes please."),
+    ("Sasson: Hey kids.", "Kid: I'm recording a song. Should I stop recording?", "Mom: Yes."),
+    ("Speaker: Do you want me to stop recording? Yes please.",),
+    # wanting the conversation gone, with nobody having said it was recorded
+    ("Client: I want you to erase this conversation.",),
+    ("Client: Please delete this conversation.",),
+    ("Client: Delete everything from this call.",),
+    ("Client: I want this whole conversation deleted.",),
 ]
 
 UNCLEAR = [
@@ -1357,6 +1417,17 @@ UNCLEAR = [
     ("Sasson: Are you okay if I step out? I'm recording.", "Ann: Yes, that's fine."),
     ("Sasson: Will it be all right to call you tomorrow? I'm recording this.", "Ann: Yes, that will be all right."),
     # the second and third trials
+    # a no to the offer to stop
+    ("Sasson: Do you want me to stop recording?", "Client: No."),
+    ("Sasson: Do you want me to stop recording?", "Client: Nah, you're good."),
+    ("Sasson: Do you want me to stop recording?", "Client: You can keep recording."),
+    ("Sasson: Would you like me to stop recording?", "Client: No thanks."),
+    ("Sasson: Should I turn the recorder off?", "Client: It's okay, leave it."),
+    ("Sasson: Would you rather I didn't record this?", "Client: No, I don't mind."),
+    ("Sasson: I'm recording this. Do you want me to turn it off?", "Client: Leave it on."),
+    ("Sasson: I can stop recording if you want.", "Client: No, that's okay."),
+    ("Sasson: I'm recording this. Do you object?", "Client: No."),
+    ("Sasson: Do you want me to stop recording?", "Client: No.", "Sasson: Yes, all right."),
 ]
 
 ORDINARY = [
@@ -1495,6 +1566,21 @@ ORDINARY = [
     ("Wife: Is that thing on? The dryer? Shut it off.",),
     # further rounds, written after the ones above were green
     ("Sam: You should not tape that wire like that.",),
+    # offers to stop something else, and offers nobody took up
+    ("Sasson: I'm recording this so I can listen later. Do you want me to turn the oven off?", "Wife: Yes."),
+    ("Sasson: The TV is loud. Do you want me to turn it off?", "Wife: Yes please."),
+    ("Sasson: Should I stop recording the game?", "Kid: Yes."),
+    ("Sasson: Did you record the game? Do you want me to turn it off?", "Kid: Yes."),
+    ("Sasson: I'm recording this. Do you want me to stop at the store later?", "Wife: Yes, milk."),
+    ("Sasson: Should I quit my job?", "Wife: Yes."),
+    ("Sasson: Do you want me to stop recording?",),
+    ("Sasson: Do you want me to stop recording?", "Client: Um."),
+    ("Sasson: Do you want me to stop recording?", "Client: My premium went up again."),
+    ("Sasson: Do you want me to stop recording? What time is it?", "Client: Yes."),
+    ("Sasson: Do you want me to stop recording?", "Sasson: Anyway, where were we?"),
+    ("Client: Should I stop recording?", "Sasson: Yes."),
+    ("Speaker: Do you want me to stop recording? No. Okay.",),
+    ("Wife: Did the doorbell stop recording?",),
 ]
 
 
@@ -1585,6 +1671,38 @@ FLAGGED = [
     ("Trainee: I hate the sound of my own voice on tape.",),
     # the first trial, and the rounds after it
     ("Trainee: Should I record my practice calls at home?", "Sasson: No, just run the script."),
+    # coaching about consent: somebody else's objection, or an example of one
+    ("Trainee: If the client says do not record, you stop.",),
+    ("Trainee: Never record without telling them first.",),
+    ("Trainee: He asked me not to record the call, so I didn't.",),
+    ("Trainee: A client told me she did not want to be recorded, so I took notes.",),
+    ("Trainee: If they say don't record me, turn it off right away.",),
+    ("Trainee: When a client says I don't want to be recorded, respect it.",),
+    ("Trainee: Some clients will say please don't record this.",),
+    ("Trainee: She said she didn't want to be recorded, and that was that.",),
+    ("Trainee: Suppose the client says stop recording. What do you do?",),
+    ("Trainee: My last client asked me to stop recording.",),
+    ("Trainee: If somebody objects, you turn the recorder off.",),
+    ("Trainee: They told him not to record the meeting.",),
+    ("Trainee: The first thing she says is, I never agreed to be recorded.",),
+    ("Trainee: Let's say he says, turn that recorder off.",),
+    ("Trainee: A woman I called last week said no recording, so I hung up.",),
+    ("Trainee: My manager told me not to record calls in Florida.",),
+    ("Trainee: They'll go, I don't consent to being recorded, and you say no problem.",),
+    ("Trainee: He told me he'd rather not be recorded.",),
+    ("Trainee: The objection is usually, I don't like being recorded.",),
+    ("Trainee: You ask, and if the answer is don't record, you don't.",),
+    ("Trainee: Legal told us never to record without consent.",),
+    ("Trainee: Practice the line where they say I don't want this recorded.",),
+    ("Trainee: So a prospect says to me, please turn off the recorder.",),
+    ("Sasson: If the client says do not record, you stop.",),
+    ("Sasson: Never record without telling them first.",),
+    ("Sasson: He asked me not to record the call, so I didn't.",),
+    ("Sasson: A client told me she did not want to be recorded, so I took notes.",),
+    ("Sasson: I'm recording this session.", "Trainee: If they say no, I turn it off."),
+    ("Sasson: I'm recording this session.", "Trainee: So the client says I don't consent, and then what?"),
+    # a register, not a recorder
+    ("Trainee: I won't be recorded as absent, will I?",),
 ]
 
 # Said by the owner. Not one of these is a request to record this conversation
@@ -2129,6 +2247,11 @@ def test_a_yes_the_person_takes_back_is_doubtful():
                    "Client: Actually I changed my mind.") == ("unclear", True)
 
 
+def test_an_accepted_offer_to_stop_is_quoted_from_the_person_who_accepted():
+    result = heard("Sasson: Should I stop recording?", "Dana: Yes please.")
+    assert result.refused and result.refusal_quote == "Yes please."
+
+
 def test_someone_else_talking_over_the_question_makes_the_next_answer_unclear():
     """Dana may be answering Marcus."""
     assert reading(ASK, "Marcus: Is Dana on the line?", "Dana: Yes.")[0] == "unclear"
@@ -2165,6 +2288,8 @@ def test_a_page_of_stuttering_is_read_quickly():
     began = time.perf_counter()
     for asked, said in (("I just really just so " * 400 + "record", "okay so " * 800),
                         ("is it okay if we all both you guys " * 300 + "record?", "no yes " * 800),
+                        ("do you want me to stop " * 400 + "it", "yes please " * 800),
+                        ("I can turn it off if you " * 300, "a client said " * 600 + "do not record"),
                         ("can I record " * 600 + "?", "please just now " * 600 + "stop it")):
         reading("Sasson: " + asked, "Client: " + said, "Sasson: " + said, "Client: " + asked)
     assert time.perf_counter() - began < 5

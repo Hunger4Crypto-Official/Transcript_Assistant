@@ -15,6 +15,7 @@ import pytest
 from _fixtures import build_sandbox, drop
 from plaud_bridge.compliance.consent import detect_consent
 from plaud_bridge.compliance.gate import ComplianceGate
+from plaud_bridge.llm.base import LLMResponse
 from plaud_bridge.models import ConsentStatus, Recording, RouteMatch, Segment, Transcript
 from plaud_bridge.pipeline import Pipeline
 
@@ -364,3 +365,35 @@ def _only(profile_id: str):
         return {"scores": scores}, LLMResponse(provider="stub", model="stub")
 
     return fake
+
+
+# =========================================================================
+# A yes to "shall I turn it off?", where nothing else would catch it
+# =========================================================================
+@pytest.mark.parametrize("asked,said,held", [
+    ("I'm recording this. Do you want me to turn it off?", "Yes please.", False),
+    ("Should I stop recording?", "Yes.", True),
+    ("Should I stop recording?", "No, it's fine.", None),
+])
+def test_an_accepted_offer_to_stop_is_held_or_reported_on_the_husband_profile(
+    tmp_path, monkeypatch, asked, said, held
+):
+    def at_home(cfg, system, user, local_only=False, max_tokens=None):
+        if '"scores"' in user:
+            return {"scores": [{"profile_id": p, "score": 0.95 if p == "husband" else 0.0} for p in
+                               ("husband", "father", "sales_trainer", "insurance_agent")]
+                    }, LLMResponse(provider="stub", model="stub")
+        return {"next_action": "Book the table"}, LLMResponse(provider="stub", model="stub")
+
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, at_home)
+    drop(cfg, "kitchen.txt", f"Sasson: {asked}\nDana: {said}\nSasson: So, our anniversary dinner.\n")
+    pipe = Pipeline(cfg)
+    try:
+        stats = pipe.run()
+        row = pipe.db.query()[0]
+        assert row["governing_profile"] == "husband"
+        assert (stats.quarantined, stats.processed) == ((1, 0) if held else (0, 1))
+        warned = [p for p in pipe.problems if "may have objected to being recorded" in p]
+        assert bool(warned) is (held is False)
+    finally:
+        pipe.close()

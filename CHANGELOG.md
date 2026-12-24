@@ -172,6 +172,15 @@ ADR-034 has the reasoning for what follows.
 - **More objections are heard**: "I never agreed to be recorded", "can you not
   record this?", "I don't want this on tape", "off the record, please", and "hell
   no", "not a chance" or "I have a problem with that" in reply.
+- **A yes to "do you want me to stop recording?" is an objection.** It was dropped
+  without a word on the profiles that do not require consent. The offer itself was
+  read as a refusal, whatever the answer; now the answer decides. "Do you want me
+  to turn it off?" is reported when somebody says yes to it.
+- **Coaching about consent is not a refusal.** "If the client says do not record,
+  you stop" and "he asked me not to record the call" were held in a way only the
+  command line can release. They are reported as a possible objection at most.
+- **"I want you to erase this conversation" is reported,** and "I won't be recorded
+  as absent" is no longer a refusal.
 - **A possible objection is reported.** On a client call it holds the recording.
   On the other profiles the recording is processed, and the run says somebody may
   have objected and around what time. That now includes any reply to "can I record
