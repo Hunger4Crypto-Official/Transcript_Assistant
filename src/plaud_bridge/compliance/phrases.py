@@ -222,7 +222,7 @@ def _finds(patterns: list[re.Pattern], text: str) -> bool:
 
 _YOU_RECORDING = (
     rf"(?:(?:you|us|me|this|that|it|the {_TALK}|this {_TALK}|my|our) )?(?:being |getting )?"
-    rf"(?:{_RECORDING}|{_RECORDED}|the recording|(?:the|that|a|your) (?:little )?recorder(?: (?:on|going|running))?)(?: (?:it|{_THIS_TALK}))?"
+    rf"(?:{_RECORDING}|{_RECORDED}|(?:the|a) recording|(?:the|that|a|your) (?:little )?recorder(?: (?:on|going|running))?)(?: (?:it|{_THIS_TALK}))?"
 )
 _WITH_IT = rf"(?: with| to| about)?(?: (?:{_YOU_RECORDING}|that|this|it))?"
 _IF_YOU_RECORD = rf"(?: if (?:you|we) {_RECORD}(?: (?:it|{_THIS_TALK}))?)"
@@ -234,7 +234,7 @@ _LY = (
 _NOT_A_BIT = r"not (?:at all|in the slightest|in the least|one bit|a bit)"
 _ONE_BIT = r"(?: at all| either| one bit| a bit| in the least| in the slightest)?"
 _GRANT = re.compile(
-    rf"\b(?:(?:(?:for me )?(?:it |that )?is )?no (?:problems?|issues?|objections?|worries|biggie|big deal|sweat|complaints?|concerns?|bother)"
+    rf"\b(?:(?:(?:for me )?(?:it |that )?is )?no (?:problems?|issues?|objections?|worries|biggie|big deal|sweat|complaints?|concerns?|bother|trouble)"
     rf"(?: at all| here| whatsoever| either| from me)*{_WITH_IT}"
     rf"|(?:it is |that is )?not (?:a|an) (?:problem|issue|big deal)(?: at all)?{_WITH_IT}"
     rf"|(?:i|we){_LY} (?:(?:do|would) not{_LY} have (?:a |any )|have not got (?:a |any )|(?:would )?have (?:got )?no |see no |do not see (?:a |any ))"
@@ -413,7 +413,7 @@ _RAISED = [re.compile(p) for p in [
     rf"\b(?:{_RECORDING}|{_RECORD}) (?:{_THIS_TALK})\b",
     r"\b(?:recorder|recorded line|on tape|the recording|this recording|that recording|any recording)\b",
     rf"\b(?:i|we|you) (?:(?:can|could|may|would|will|want to|like to|going to|have to|need to|{_ADVERB}) ){{0,4}}{_RECORD}",
-    rf"\bis (?:this|that|it|somebody|someone|anybody|anyone)(?: thing)? {_RECORDING}|\bwho is {_RECORDING}",
+    rf"\bis (?:this|that|it|somebody|someone|anybody|anyone)(?: thing)? {_RECORDING}|\bwho is {_RECORDING}|\bis there an? (?:recording|recorder)\b",
     # With nobody named: "just recording so I don't forget", "recording is on".
     r"^(?:(?:just|hey|okay|so|hi|and|but|by the way|only|still) )*recording (?:so|now|today|here|because|for|helps?|lets|makes|saves|is on)\b",
     r"\b(?:hit|hitting|press|pressing|pressed|push|pushed) record\b|\bkeeps? (?:a|the) recording\b|\bsays? (?:that )?(?:it is |we are )?recording\b",
@@ -492,7 +492,7 @@ _ORDER = re.compile(
 )
 # The same thing said so that it needs nobody to have mentioned recording.
 _UNPROMPTED = [re.compile(p) for p in [
-    rf"\b{_RECORDING} (?:me|us) without\b|\b(?:there is |we have )?no {_RECORDING} (?:in|at|allowed in) (?:this|my|our)\b",
+    rf"\b(?:nobody|no one) (?:records|tapes|gets to {_RECORD}|is {_RECORDING}) (?:me|us)\b|\b{_RECORDING} (?:me|us) without\b|\b(?:there is |we have )?no {_RECORDING} (?:in|at|allowed in) (?:this|my|our)\b",
     rf"\bif (?:you|we|this|it|that) (?:\w+ ){{0,4}}?(?:{_RECORD}|{_RECORDING}|{_RECORDED})(?! (?:the|a|an|my|his|her|their)\b)[^.?!;]{{0,40}}\b(?:leaving|done|over|gone|hang\w*|walking out)\b",
     rf"\b(?:if|as long as|only|unless)\b[^.?!;]{{0,20}}\b(?:not|no|stop) (?:being |getting )?(?:{_RECORDED}|{_RECORDING})(?! (?:the|a|an|my|his|her|their)\b)",
     r"\b(?:take|taken|taking|leave|left|cut|keep|kept) (?:\w+ ){0,3}?(?:out of|off) (?:the|that|this|your) recording\b",
@@ -513,7 +513,7 @@ _UNEASY = re.compile(
     r"^(?:(?:oh|well|okay|um|uh|hmm),? )*(?:then|in that case|if so|if (?:it|that) is(?: so)?)\b|\b(?:another|some other) time\b|\bcall (?:me|you) back\b|\buneasy\b"
     r"|\b(?:opt|want) out\b|\bsay no\b|\bdid i (?:say|agree|tell|sign)\b|\bwho (?:said|says|told)\b|\bdo not (?:have|recall|remember) (?:my|agreeing|saying)\b"
     r"|\b(?:creepy|creeps?|creeped|weird|nervous|uncomfortable|not cool|illegal|legal|against the law|not allowed|privacy|invasive|intrusive|sneaky|spying|spy|wiretap\w*|bugged|surveillance"
-    r"|not a fan|hate|not love|not trust|let you do (?:that|this|it)|not sign up|seriously|unbelievable|(?:we|i) (?:are|am) done(?: here| talking)?|between (?:us|you and me|ourselves)|pen and paper"
+    r"|not a fan|hate|not love|not trust|let you do (?:that|this|it)|not sign up|seriously|unbelievable|(?:we|i) (?:are|am) (?:done(?: here| talking)?|out(?: of here)?)|between (?:us|you and me|ourselves)|pen and paper"
     r"|(?:i am|i will|going to|like to|want to|have to) (?:hang|hanging|end|leave|leaving))\b"
 )
 # "Wait, what?" on being told. A clear yes from the same person settles it.
@@ -697,11 +697,12 @@ _REASON = re.compile(
     r"|and (?:they|it) stays?\b|by law\b|before we\b|if (?:that|you|it)\b|and i do not have to\b|and i can (?:focus|listen)\b"
     # What it is a recording of, and why: "us talking about the move", "like last time".
     r"|about (?:the|our|your|my|this|that)\b|like (?:last time|before|always|usual|we did|the \w+ (?:said|suggested|asked))\b"
-    r"|(?:talking|going over|discussing|walking through|\w{2,}ing (?:your|the|this|that|our|my|a|about|on))\b|(?:too|also|as well)$|(?:just )?(?:this|our) \w+$"
+    r"|(?:talking|going over|discussing|telling|reading|practicing|walking through|working on)\b|(?:too|also|as well)$|(?:just )?(?:this|our) \w+$"
     r"|i (?:always |never |usually |keep )?(?:forget|forgetting|lose track|remember (?:anything|numbers))\b|i do not want to (?:miss|forget|lose|mess)\b"
     r"|and (?:it )?(?:takes|writes|does) (?:the |my )?notes\b)"
 )
 _FREE_REASON = re.compile(
+    r"\bso (?:that )?(?:i|we) can share (?:it|them|the \w+|my \w+) with you\b|"
     r"\bso (?:that )?(?:i|we) can (?:send|email|get|give) (?:you|everyone|everybody|us both) (?:an?|the|my|some) (?:\w+ )?(?:summary|recap|notes|write up|highlights|transcript|copy|minutes|details|follow up)\b|"
     r"\b(?:so (?:that )?|and |because )(?:i|we)"
     r" (?:am not|are not|can|do not|does not|will not|have it|am able to|could|do not have to|have a record|have an accurate)\b"
@@ -718,11 +719,25 @@ _PURPOSE = re.compile(
 )
 
 
+_EVERY_ONE_OF_THEM = re.compile(rf"^(?:all|every|each|most|any)(?: of)?(?: (?:my|our|the|these))?(?: \w+)? {_TALK}\b ?")
+# "Can I record you telling me how you make the sauce?" Whatever it is they are
+# doing is what is recorded, unless it is putting a name to something or "and".
+_DOING_SOMETHING = re.compile(
+    r"(?:tell|read|practic|practis|sing|talk|explain|go|walk|play|do|describ|say|mak|teach|show|runn|work|pitch)ing (?:me|us|him|her|them|your|the|this|that|our|my|a|about|on)\b"
+    r"(?!.*\b(?:and|or|sign\w*|shar\w+|sell\w*|post\w*|pay\w*|then|is that|okay|if)\b)[^?]*$"
+)
+
+
 def _only_reasons(gap: str) -> bool:
     """Whether what follows the announcement only explains it."""
     for i, part in enumerate(re.split(r"[.!;]+", gap)):
         part = re.sub(rf"^(?:(?:um|uh)\b,? ?)*(?:{_DEAR}(?:,|$))?", "", part.strip(" ,:")).strip()
         if not part:
+            continue
+        part = _EVERY_ONE_OF_THEM.sub("", part) if not i else part
+        if not part:
+            continue
+        if not i and not gap.lstrip().startswith(",") and _DOING_SOMETHING.match(part):
             continue
         if "?" in part or not _REASON.match(part) or i and not _PURPOSE.search(part):
             return False
@@ -734,7 +749,7 @@ def _only_reasons(gap: str) -> bool:
 _ANNOUNCE = [re.compile(p) for p in [
     # I record these calls, I'm recording this, I'd like to record our talk
     rf"(?<!did )(?<!do )(?<!when )(?<!how )(?<!what )(?<!where )(?<!why )(?<!until )(?<!unless )(?<!can )(?<!could )(?<!may )(?<!should )(?<!if )(?<!am )(?<!are )"
-    rf"\b(?:i|we)(?: (?:{_ADVERB}|do|like to|tend to|will|would like to|would love to|want to|am|are|be|need to|have to|going to"
+    rf"\b(?:i|we)(?: (?:{_ADVERB}|do|like to|tend to|will|would like to|would love to|(?:would )?prefer to|want to|am|are|be|need to|have to|going to"
     rf"|have started|have been|started|start|go ahead and|hit|press|push|hitting|pressing)){{0,6}} (?:{_RECORD}|{_RECORDING})\b"
     rf"(?P<what> (?:(?:all|every|each|most|any)(?: of)? )?{_THIS_TALK}| it)?"
     r"(?=\s*(?:$|[,.?!;:]|\b(?:for|so|to|because|just|only|on|if|as|while|okay|is|are|do|and|today|now|right|here|with|unless|by|but"
@@ -746,7 +761,7 @@ _ANNOUNCE = [re.compile(p) for p in [
     r"(?<!not )(?<!never )\bon (?:a )?recorded line\b|\b(?:this|it) is (?:on )?a recorded (?:line|call)\b",
     # I've got the recorder on
     r"\b(?:i|we) (?:have|have got|am using|use|am running|turned on|started|put on)(?: got)? (?:the|my|a|this) (?:little |voice )?(?:recorder|recording)(?: (?:on|going|running|here))?\b",
-    r"\b(?:the|my|this) (?:little |voice )?(?:recorder|recording) is (?:on|running|going|started|rolling)\b",
+    r"(?:\b(?:the|my|this) (?:little |voice )?|^)(?:recorder|recording) is (?:on|running|going|started|rolling)\b",
     rf"^(?:(?:just|hey|okay|so|hi|and|by the way) )*{_RECORDING} {_THIS_TALK}\b(?! is\b)",
 ]]
 
@@ -754,6 +769,9 @@ _NOW_ON = r"(?:on|going|running|rolling|started)"
 # The recorder or the tape as a thing that is used, rather than the verb.
 _USES_IT = (
     rf"(?:(?:(?:mak|tak|keep|gett|hav|start|runn)(?:e|es|ing|s)?|get|run) (?:a (?:little |quick |voice )*recording|(?:a|the|my|this) (?:little |quick |voice )*recorder)(?: {_NOW_ON}(?! the\b))?(?: of (?:{_THIS_TALK}))?"
+    rf"|(?:keep|make|take|have|having|want|get|getting)(?:s|ing)? a (?:tape|recording) (?:of (?:(?:all|every|each)(?: of)? (?:my |our |the )?{_TALK}|{_THIS_TALK})|to (?:look|listen|go) back (?:on|to|over))"
+    r"|roll(?:ing)? (?:the|my|this) (?:recorder|tape)"
+    rf"|(?:keep|make|take|have)(?:s|ing)? recordings(?: of (?:{_THIS_TALK}))?"
     rf"|(?:start|run|keep)(?:s|ing|ning)? (?:the|this|these|my) recordings?(?: {_NOW_ON}(?! the\b))?"
     rf"|us(?:e|ing) (?:a|the|my|this) (?:little |voice )*recorder(?: of (?:{_THIS_TALK}))?"
     rf"|(?:put|get|have|putt?ing|getting|having) (?:{_THIS_TALK}|it)(?: all)? (?:down )?{_RECORDED}"
@@ -763,7 +781,7 @@ _USES_IT = (
 # The same thing said more loosely. Good enough to ask "is that okay?" about. Kept
 # apart because in somebody else's mouth these are as likely to be a complaint.
 _ANNOUNCE_LOOSELY = [re.compile(p) for p in [
-    rf"(?<!did )(?<!do )(?<!when )(?<!can )(?<!could )(?<!should )(?<!if )\b(?:i|we)(?: (?:{_ADVERB}|do|am|are|will|be|was|were|have|like|love|need|want|try|trying|tend|plan|planning|going|hoping|would|to)){{0,6}} {_USES_IT}(?! (?:from|that|which|you|about)\b)",
+    rf"(?<!did )(?<!do )(?<!when )(?<!can )(?<!could )(?<!should )(?<!if )\b(?:i|we|let me|let us)(?: (?:{_ADVERB}|do|am|are|will|be|was|were|have|like|love|need|want|try|trying|tend|plan|planning|going|hoping|would|to)){{0,6}} {_USES_IT}(?! (?:from|that|which|you|about)\b)",
     rf"\b(?:i|we) (?:was|were|am|are|have been) (?:going to|planning to|hoping to|planning on|thinking of) (?:{_RECORD}|{_RECORDING})(?: {_THIS_TALK})?(?=\s*(?:$|[,.?!;]|\b(?:so|for|if|is|okay|and|because)\b))",
     # my phone is recording us, it's recording, it records the conversation
     rf"\b(?:the|my|this|our)(?: \w+)? {_DEVICE}(?: (?:right )?(?:here|on the (?:table|desk|counter)))? is (?:{_ADV}){{0,2}}{_RECORDING}(?: {_THIS_TALK})?",
@@ -777,7 +795,8 @@ _ANNOUNCE_LOOSELY = [re.compile(p) for p in [
     rf"\bi (?:have|have got|got) (?:the|my|a|this) (?:little |voice )?recorder(?: {_NOW_ON}(?! the\b))?(?: (?:here|on the (?:table|desk|counter)(?: here)?))?\b",
     r"\bi (?:always |usually )?(?:like to |try to )?keep a recording\b",
     rf"\b(?:let me|i will|i am going to) (?:just )?(?:hit|press|push|start) {_RECORD}(?: here)?\b",
-    rf"\blet me (?:just )?{_RECORD}(?: {_THIS_TALK})?",
+    rf"\blet (?:me|us) (?:just )?{_RECORD}(?: {_THIS_TALK})?",
+    rf"^(?:(?:hey|hi|okay|so|and|just|\w+),? ){{0,3}}?(?:got|have) (?:the|my|this) (?:little )?recorder {_NOW_ON}\b",
     rf"\beverything (?:i|we) (?:do|say)(?: here)? is {_RECORDED}",
     # and with nobody named
     rf"^(?:(?:just|hey|okay|so|hi|and|by the way|still) )*{_RECORDING}(?: {_THIS_TALK})?(?: (?:now|today|here))?(?=\s*(?:$|[,.?!;]|\b(?:so|for|if|um|uh|any|okay|is|for)\b))",
@@ -787,7 +806,7 @@ _ANNOUNCE_LOOSELY = [re.compile(p) for p in [
 # Questions that ask permission and name the recording, so they stand alone.
 _IT = rf"(?: {_THIS_TALK})?"
 _OKAY_OR_GOOD = r"(?:okay|all right|fine|cool|good|acceptable)"
-_AT_EASE = r"(?:okay|all right|fine|cool|good|comfortable|happy|agreeable|content|on board|open|willing)"
+_AT_EASE = r"(?:okay|all right|fine|cool|good|comfortable|happy|agreeable|content|on board|open|willing|good to go)"
 _YOU_ARE = rf"(?:you|we|everyone|everybody|anyone)(?: (?:are|is|both|all|guys|folks|two)){{0,3}} (?:be |feel )?{_ADVS}"
 _SOME_RECORDER = rf"(?:the|my|a|this) (?:little |voice )?{_RECORDER}"
 _WE_DO = (
@@ -821,12 +840,13 @@ _ASK_FULL_OKAY = (
     rf"|(?:do )?(?:you )?want me to {_RECORD}{_IT}"
     rf"|(?:do|can|could|may) (?:i|we) {_ADVS}(?:have|get) (?:your |the )?(?:permission|consent|agreement|okay) (?:to {_RECORD}{_IT}|(?:for|to) {_YOU_RECORDING}))"
 )
-_ANY_BAD = r"(?:objections?|problems?|issues?|concerns?)"
+_ANY_BAD = r"(?:objections?|problems?|issues?|concerns?|trouble)"
 _ASK_FULL_MIND = (
-    rf"(?:(?:(?:do|would|will)? ?you(?: do not| would not| guys| all| both)? mind(?: terribly| awfully| very much| at all)?|^mind|(?<=[,.] )mind"
+    rf"(?:(?:(?:do|would|will)? ?you(?: do not| would not| guys| all| both)? (?:mind|care)(?: terribly| awfully| very much| at all)?|^mind|(?<=[,.] )mind"
     rf"|(?:would|does|will) (?:it|that) bother (?:you|anyone|anybody|either of you)(?: all| both| guys)?"
     rf"|(?:would|do|does) (?:you|anyone|anybody)(?: guys| all| both)? (?:object|have (?:a |any )?{_ANY_BAD})"
-    rf"|(?:is|will|would) there (?:be )?(?:a|any) {_ANY_BAD}|(?:is|would|will) (?:it|that)(?: be)? (?:a|any) (?:problem|issue)|any {_ANY_BAD}|how (?:do|would) you (?:all )?feel(?= about)) {_DOING_IT})"
+    rf"|(?:is|will|would) there (?:be )?(?:a|any) {_ANY_BAD}|(?:is|would|will) (?:it|that)(?: be)? (?:a|any) (?:problem|issue)|any {_ANY_BAD}|how (?:do|would) you (?:all )?feel(?= about)) {_DOING_IT}"
+    rf"|(?:is there |do you have )?any reason (?:not to|(?:i|we) (?:should|can) not) {_WE_DO}{_IT})"
 )
 # Short ones, which ask permission for whatever was said just before them.
 _LEAD = (
@@ -841,19 +861,22 @@ _ASK_SHORT_OKAY = (
     rf"|{_OKAY} (?:with|by) (?:you all|everyone|everybody|you both|you two|you folks)"
     rf"|(?:(?:are |is )?{_YOU_ARE})?{_AT_EASE} (?:with|to)(?: (?:that|this|it)|(?=\s*$))"
     r"|you said (?:that )?you (?:are|were) (?:okay|fine|comfortable|good|cool|all right) with (?:that|this|it)"
+    rf"|if (?:you are|that is|it is) {_AT_EASE}(?: with (?:that|this|it))?,? (?:please |just |can you |could you |would you )*say (?:yes|okay)"
+    rf"|(?:please |just |can you |could you )*say (?:yes|okay) if (?:you (?:are|agree)|that is|it is)(?: {_AT_EASE})?(?: (?:with|to) (?:that|this|it))?"
     # "You good?" straight after the announcement. Never "are you okay?", which
     # is what people ask when somebody coughs.
     r"|(?:are |is )?(?:everyone|everybody)(?: still)? (?:okay|fine|good|cool|all right)|you(?: both| all| guys)?(?: still)? (?:good|cool)"
     # "This is recorded. Are you okay to continue?" On those terms, it means.
     rf"|(?:(?:are you|is it|is that)(?: both| all| still)* {_AT_EASE}(?: with (?:that|this|it))?(?: for (?:me|us))?|do you (?:consent|agree)|do (?:i|we) have your (?:permission|consent|okay)) to (?:continue|proceed|go ahead|keep going|carry on)"
-    r"|are you(?: both| all)? comfortable|are we(?: still| all)? (?:good|okay)|(?:still|that) good"
+    r"|are you(?: both| all)? comfortable|are we(?: still| all)? (?:good|okay)|(?:still|that) good|good(?=\s*\?)"
     r"|is (?:that|this) (?:something )?you (?:are|would be) (?:okay|fine|comfortable|good|cool|all right) with"
-    r"|do (?:i|we) have (?:your )?(?:permission|consent|okay)(?: (?:to|for) (?:that|this|do that|do so))?"
+    r"|do (?:i|we) have (?:it|that)(?! right)|do (?:i|we) have (?:your )?(?:permission|consent|okay)(?: (?:to|for) (?:that|this|do that|do so))?"
     r"|do you (?:both |all )?(?:understand and )?(?:consent|agree|approve|accept|give (?:me |us )?(?:your )?(?:permission|consent))(?: (?:to )?(?:that|this|it))?)"
 )
 _ASK_SHORT_MIND = (
     rf"{_LEAD}(?:(?:do |would )?you (?:guys |all |both |do not )?mind(?: that| this| at all)?(?: do you)?|you (?:do|would) not mind(?: that| do you)?"
     rf"|(?:(?:(?:do|does) (?:you|anyone|anybody) have )?(?:any|no)|(?:do|does) (?:you|anyone|anybody) have an?) {_ANY_BAD}(?: (?:with|to|about) (?:that|this|it))?"
+    rf"|(?:is|would|will) there (?:be )?(?:an?|any) {_ANY_BAD}(?: (?:with|to|about) (?:that|this|it))?"
     rf"|(?:is|would) (?:that|this|it)(?: be)? (?:a|an|any) (?:problem|issue){_WITH_YOU}|(?:does|would|will) (?:that|this|it) bother (?:you|anyone|anybody|either of you))"
 )
 _NAME = r"(?:, ?\w+(?: \w+)?)?"
@@ -903,14 +926,15 @@ _KNOWN = frozenset(
     " make sure know tell need as long always again quick quickly first something anything someone one time call calls line conversation conversations"
     " meeting meetings chat talk session sessions discussion appointment interview consultation visit review phone video zoom voice audio button press hit"
     " turn keep run use little recorder sound sounds work works seem feel own notes note records"
-    " say yes how stay stays staying supposed required habit policy practice usual usually normally typically".split()
+    " say yes how chance lately possibly prefer every each properly today's having"
+    " say yes how chance stay stays staying supposed required habit policy practice usual usually normally typically".split()
 )
 _EASE = re.compile(
     r"\b(?:okay|all right|fine|cool|good|great|acceptable|comfortable|happy|agreeable|content|on board|open|willing|agree\w*|consent\w*|accept|approve"
-    r"|approval|permission|permitted|allowed|allow|let|okayed|game|welcome|free)\b|\b(?:can|may|could|shall|might) (?:i|we)\b|\bif (?:i|we) (?:can|may|could)\b|\b(?:how about|what if) (?:i|we)\b"
+    r"|approval|permission|permitted|allowed|allow|let|okayed|game|welcome|free)\b|\b(?:can|may|could|shall|might) (?:i|we)\b|\bif (?:i|we) (?:can|may|could)\b|\b(?:how about|what if|any chance) (?:i|we)\b"
 )
 _UNEASE = re.compile(
-    rf"\b(?:minds?|{_ANY_BAD}|object|opposed|against|bothers?|bothered|troubles?|troubled|uncomfortable|weird|awkward|rude)\b"
+    rf"\b(?:minds?|care|{_ANY_BAD}|object|opposed|against|bothers?|bothered|troubles?|troubled|uncomfortable|weird|awkward|rude)\b"
 )
 _THE_ACT = re.compile(
     rf"(?<!\byou )(?<!\byou all )(?<!\bthe )(?<!\bthat )(?<!\ba )(?<!\byour )\b(?:{_RECORD}|{_RECORDING})|\bif (?:i|we) {_RECORDED}|\b(?:be|being|is|get|gets|are|am) {_RECORDED}"
@@ -923,8 +947,13 @@ def _made_of_known_words(text: str) -> bool:
     return all(w in _KNOWN for w in _WORD.findall(text))
 
 
+# "Hey Walt, ..." It does not matter what the name is.
+_SPOKEN_TO = re.compile(r"^(?:(?:hey|hi|hello|okay|so|and|now) )?(?:(?:mr|mrs|ms|miss|dr) )?\w+, (?=\w)")
+
+
 def _own_words(sentence: str, fits: Callable[[str], bool]) -> str:
     """The part of a sentence about recording this that `fits`, if the rest only gives a reason."""
+    sentence = _SPOKEN_TO.sub("", sentence)
     act = _THE_ACT.search(sentence)
     if not act or _something_else(sentence[act.end():]):
         return ""
@@ -983,12 +1012,12 @@ def _points_back_at_it(sentence: str) -> str:
     return MIND if unease else OKAY
 
 
-_NOT_YET = re.compile(r"\b(?:if|would|could|can|may|might|should|shall|or|want|like|let|need|hope|hoping|ask|asking|tell|you|used)\b")
+_NOT_YET = re.compile(r"\b(?:if|would|could|can|may|might|should|shall|or|want|like|let|need|hope|hoping|ask|asking|tell|you|used|possibly)\b")
 
 
 def _tells_in_its_own_words(sentence: str) -> bool:
     """"I'm in the habit of recording my calls." """
-    return bool(_own_words(sentence, lambda t: bool(re.search(r"\b(?:i|we|this|our|everything)\b", t))
+    return bool(_own_words(sentence, lambda t: bool(re.search(r"\b(?:i|we|this|our|my|everything)\b", t))
                            and not _NOT_YET.search(t))) and not sentence.endswith("?")
 
 
@@ -1034,17 +1063,18 @@ class Ask:
 
 
 _ECHOES = [(re.compile(p), echo) for p, echo in [
-    (r"\b(?:do|can|could|may) (?:i|we) (?:have|get) (?:permission|consent|the okay)\b", r"you (?:do|have it|have permission)"),
+    (r"\bdo (?:i|we) have (?:it|that)\b|\b(?:do|can|could|may) (?:i|we) (?:have|get) (?:permission|consent|the okay)\b", r"you (?:do|have it|have permission)"),
     (r"\b(?:do|does|will|would) (?:you|everyone|everybody|anyone)(?: \w+){0,3}? (?:consent|agree|approve|accept|give|let|allow)\b",
      r"(?:i|we) (?:do|will|would)(?: (?:consent|agree|approve|accept)| (?:allow|let you do) (?:it|that))?|(?:i|we) (?:consent|agree|approve|accept)"),
     (r"\bam i\b", r"you are"),
     (r"\bare we\b|\bwe (?:good|okay|cool)\b", r"(?:we are(?: good| okay| fine)?|i am)"),
     (r"\byour (?:\w+ )?(?:permission|consent|okay|agreement|approval)\b", r"you (?:do|have it|have got it|can|may)"),
     (r"\bwant me to\b", r"i do"),
-    (r"\b(?:would|will) (?:you|everyone|everybody|anyone)\b", r"(?:i|we) (?:would|will)(?: be)?"),
+    (r"\byou would\b", rf"(?:i|we) would(?: be)?(?: {_AT_EASE})?"),
+    (r"\b(?:would|will) (?:you|everyone|everybody|anyone)\b", rf"(?:i|we) (?:would|will)(?: be)?(?: {_AT_EASE})?"),
     (r"\b(?:you|everyone|everybody|you both)(?: are| all)? (?:okay|fine|comfortable|good|cool|all right)\b"
      r"|\bare you\b", r"(?:i|we) (?:am|are)"),
-    (r"\b(?:can|may|could) (?:i|we)\b", rf"(?:you|we){_LY} (?:can|may|sure can)"),
+    (r"\b(?:can|may|could) (?:i|we)\b", rf"(?:you|we){_LY} (?:can|may|could|sure can)"),
     (r"\bdoes (?:that|this|it)\b|\bworks? for\b", r"(?:it|that) (?:does|works)"),
     (r"\bis (?:that|this|it)\b|\b(?:that|this|it) is\b", r"(?:it|that) is"),
     (r"\b(?:would|will) (?:that|this|it)\b", r"(?:it|that) (?:would be|would|will be|will)"),
@@ -1053,7 +1083,7 @@ _ECHOES = [(re.compile(p), echo) for p, echo in [
 
 _AGAINST = [(re.compile(p), echo) for p, echo in [
     (r"\bthere (?:be )?any\b", r"there (?:is|are|would be|might be)"),
-    (rf"\b(?:you|not|^) ?mind\b|\bwould you\b|\b(?:do|does) (?:you|anyone|anybody)\b|\bany {_ANY_BAD}",
+    (rf"\b(?:you|not|^) ?(?:mind|care)\b|\bwould you\b|\b(?:do|does) (?:you|anyone|anybody)\b|\bany {_ANY_BAD}",
      r"(?:i|we) (?:do|would|have (?:one|some|a few|several))"),
     (r"\b(?:is|would|does|will) (?:that|this|it)\b", r"(?:it|that) (?:is|would|does|will)"),
 ]]
@@ -1064,7 +1094,7 @@ def _echo(question: str, echoes: list[tuple[re.Pattern, str]] = _ECHOES) -> str:
 
 
 # "..., right?" and "..., would you?" on the end of a question that is already one.
-_TAG = re.compile(r"(?<=\w)(?:(?<!\ball),? right|, (?:do|would|will) you)\s*\?\s*$")
+_TAG = re.compile(r"(?<=\w)(?:(?<!\ball)(?<!\bhave it)(?<!\bhave that),? right|, (?:do|would|will) you)\s*\?\s*$")
 
 
 def _ends_on_recording(text: str) -> bool:
@@ -1079,7 +1109,7 @@ def _requests(sentence: str) -> bool:
     """Whether it asks for something, or for forgiveness, so that a yes may be to that."""
     return not announces(sentence) and (sentence.endswith("?") or bool(re.search(
         r"\b(?:need|want|like) (?:you|your)\b|\byou (?:want|need|agree)\b|\bsay yes\b|\byour (?:\w+ )?(?:okay|permission|consent|approval)\b"
-        r"|\b(?:okay (?:that|if)|all right (?:that|if)|mind)\b", sentence)))
+        r"|\b(?:okay (?:that|if)|all right (?:that|if)|if (?:that|this|it) is|if you|mind)\b", sentence)))
 
 
 def confirms(question: str, answer: str) -> bool:
@@ -1090,7 +1120,7 @@ def confirms(question: str, answer: str) -> bool:
 
 # The owner's own recording, now or next, in a sentence none of the questions fit.
 _WANTS_TO = re.compile(
-    rf"\b(?:(?:if|can|could|may|should|shall|let|will|would) (?:i|we|me|us)|i am|we are|i will|we will) (?:{_ADV}|start |to ){{0,3}}(?:{_RECORD}|{_RECORDING})"
+    rf"\b(?:(?:if|can|could|may|let|will|would) (?:i|we|me|us)|i am|we are|i will|we will) (?:{_ADV}|start |to ){{0,3}}(?:{_RECORD}|{_RECORDING})"
     rf"|\b(?:you|we|everyone|everybody)\b[^.?!]{{0,30}}\bbeing {_RECORDED}[^.!]*\?"
 )
 
@@ -1107,7 +1137,7 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
     """
     kept, offered = [], False
     for sentence in sentences(text):
-        if kept and _OFFER.search(sentence) and not permission_question(sentence):
+        if kept and _OFFER.search(sentence) and "say yes" not in sentence and not permission_question(sentence):
             offered = True
             continue
         if kept and not sentence.endswith("?") and permission_question(kept[-1]) and _only_reasons(sentence):
@@ -1123,7 +1153,7 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
             return Ask(TOLD, names_it, against=r"(?:bad|awful|terrible|not great)")
         if kind == MIND:
             return Ask(MIND, names_it, against=_echo(question, _AGAINST),
-                       none_is_yes=bool(re.search(rf"\b(?:any|no) {_ANY_BAD}|\b(?:bother|trouble|opposed|against)\b", question)))
+                       none_is_yes=bool(re.search(rf"\b(?:any|no|an?) {_ANY_BAD}|\b(?:any reason|bother|trouble|opposed|against|object)\b", question)))
         # After "if you object, say so", a bare yes or no could mean either.
         return Ask(MIND if offered and kind != OKAY else kind, names_it, _echo(question))
 
@@ -1170,21 +1200,22 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
 AGREES, DECLINES, UNSURE, UNCLEAR, NO_ANSWER = "agrees", "declines", "unsure", "unclear", ""
 
 _THAT = r"(?:that|this|it)"
-_NICE = r"(?:fine|okay|all right|good|cool|great|perfect|acceptable|no problem|perfectly fine|totally fine|absolutely fine)"
+_NICE = r"(?:fine|okay|all right|good|cool|great|perfect|nice|lovely|wonderful|acceptable|no problem|perfectly fine|totally fine|absolutely fine)"
 # "No, you're fine" is a yes to "do you mind?" and to nothing else.
 _YOU_ARE_FINE = re.compile(r"^(?:oh,? )?(no,? |nope,? )?you are (?:fine|good|okay|all right|right|grand)(?=\s*(?:$|[.,!]))")
 _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     # Permission, whichever way round the question was put.
     ("permission", rf"{_GRANTED}"),
     ("permission", rf"{_THAT} can(?: (?:stay|be|keep) {_NOW_ON})?"),
-    ("permission", rf"{_THAT} (?:is|would be|will be|sounds|works|all sounds)(?: (?:just|totally|completely|perfectly|absolutely|quite|really|all|still|actually))* {_NICE}(?: (?:with|by|for) (?:me|us))?(?: too)?"),
-    ("permission", rf"(?:{_THAT} )?(?:works|will work|would work)(?: (?:just |perfectly )?(?:fine|great|well))? for (?:me|us)|{_THAT} (?:works|will work)|all good(?: (?:with|by) (?:me|us)| here)?|sounds (?:good|fine|great)(?: to (?:me|us))?|(?:still )?(?:{_NICE}) (?:with|by) (?:me|us)|sounds like a (?:plan|good idea)"),
+    ("permission", rf"(?:{_THAT} is )?something (?:i am|we are|(?:i|we) would be) {_AT_EASE} with"),
+    ("permission", rf"{_THAT} (?:is|would be|will be|should be|sounds|works|all sounds)(?: (?:just|totally|completely|perfectly|absolutely|quite|really|all|still|actually))* {_NICE}(?: (?:with|by|for) (?:me|us))?(?: too)?"),
+    ("permission", rf"(?:{_THAT} )?(?:works|will work|would work)(?: (?:just |perfectly )?(?:fine|great|well))? for (?:me|us)|{_THAT} (?:works|will work)|all (?:good|fine|okay)(?: (?:with|by) (?:me|us)| here)?|sounds (?:good|fine|great)(?: to (?:me|us))?|(?:still )?(?:{_NICE}) (?:with|by) (?:me|us)|sounds like a (?:plan|good idea)"),
     ("permission", rf"still (?:good|fine|okay|all right)(?! with\b)|(?:i am |we are )?(?:{_OKAY}|good) to (?:go|be {_RECORDED}|{_RECORD}(?: {_THIS_TALK})?)|(?:hit|press) {_RECORD}|(?:(?:still|very|super|perfectly|totally|quite|completely|absolutely|really) )?(?:fine|okay|all right|good|cool|happy|comfortable) with (?:{_YOU_RECORDING}|{_THAT})"),
     ("permission", rf"(?:i|we) would(?: actually| really)? (?:love|like|appreciate) {_THAT}|(?:i am |i would be )?happy to(?: {_THAT})?"),
     ("permission", rf"(?:turn|switch|leave|keep|put|have) (?:it|that|this|the {_RECORDER}) {_NOW_ON}|(?:turn|switch) on (?:it|the {_RECORDER})|(?:start|roll|run) (?:it|the {_RECORDER})|start {_RECORDING}"),
     # "Go ahead", in the words of wherever they are from.
     ("permission", r"(?:tape|record|crack|carry|work|fire) (?:on|away)|(?:that is )?affirmative|very well|hit it|roll it|knock (?:yourself|yourselves) out|have at it|(?:please )?do the needful"),
-    ("permission", rf"(?:please |you )?(?:go (?:right |on )?ahead|go for it|feel free|be my guest|by all means|please do|do it)(?: and (?:{_RECORD}(?: (?:it|{_THIS_TALK}))?|(?:turn|switch) (?:it|that) on|do (?:it|that)|start(?: {_RECORDING})?))?"),
+    ("permission", rf"(?:please |you )?(?:go (?:right |on )?ahead|go for it|feel free|be my guest|by all means|please do(?: (?:that|it|so))?|do it)(?: and (?:{_RECORD}(?: (?:it|{_THIS_TALK}))?|(?:turn|switch) (?:it|that) on|do (?:it|that)|start(?: {_RECORDING})?))?"),
     ("permission", r"agreed|granted|approved|(?:i )?(?:confirm|confirmed)(?: that)?"),
     ("permission", rf"you are (?:okay|good|fine|free|welcome) to (?:do (?:it|that|so)|{_RECORD}(?: (?:it|{_THIS_TALK}))?)"),
     ("permission", rf"(?:i|we)(?: do)?{_LY} (?:understand and )?(?:consent|agree|approve|accept)(?: to (?:{_YOU_RECORDING}|(?:that|this|it)|you {_RECORDING}(?: {_THIS_TALK})?))?"),
@@ -1195,10 +1226,10 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("permission", rf"i (?:do )?give (?:you )?(?:my |you )?(?:permission|consent)(?: to {_RECORD}(?: (?:it|{_THIS_TALK}))?)?"),
     ("permission", _NOT_A_BIT),  # only reached when it was "do you mind?"
     ("yes", r"(?:yes|yeah|yep|aye|indeed|okay dokey|sure thing|for sure|sure|of course|absolutely|definitely|certainly|totally|you bet)(?!,? not\b)"),
-    ("yes", r"sure (?:is|does|can|you can|we can)"),
+    ("yes", r"you(?: have)? got it|sure (?:is|it is|does|can|you can|we can)"),
     ("yes", r"(?:yes|yeah|yep),? (?:you do|(?:it|that) is|i do|we do|i am|we are)(?=\s*(?:$|[,.!]))"),
     # Said on the end of a yes, and worth nothing alone.
-    ("echo", r"you (?:can|may|sure can|certainly may|certainly can)|me too|same here|same for me|why not|with (?:me|us)|by me|i do (?:the same(?: thing)?|that too|it too)(?: (?:at|for) (?:my )?(?:job|work|office))?"
+    ("echo", r"you (?:can|may|sure can|certainly may|certainly can)|me too|same here|same for me|why not|with (?:me|us)|by me|(?:i|we) (?:all )?do (?:the same(?: thing)?|(?:that|it|this) (?:too|myself|ourselves|as well))(?: (?:at|for) (?:my )?(?:job|work|office))?"
      r"|whatever you need|(?:(?:quite|very|totally|perfectly) )?(?:happy|comfortable)|(?:i am|we are) (?:comfortable|fine|okay|all right|happy|good)|(?:i|we) (?:already )?(?:told you|said)(?: (?:already|before|this morning|earlier|last time))?"),
     # A reason to be glad of it. It agrees with nothing by itself.
     ("filler", r"(?:(?:i think )?(?:that|it) (?:is|would be|will be) )?(?:(?:really|very|so|actually|pretty) )?(?:a )?(?:(?:really|very) )?(?:smart|helpful|useful|wise|handy|good idea|great idea|good thinking)(?: actually)?"),
@@ -1213,7 +1244,9 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("no", r"no"),
     ("heard", r"i understand|we understand|understood|got it|i see|i know|i hear you|noted"),
     ("filler", r"um+|uh+|er+|mm+|hmm+|mhm+|ah+|oh|well|okay|all right|so|hey|hi|hello|pleasantry|and|then|now|at all|please|today|fine|good|great|grand|cool|perfect|haha|ha|too|also|as well|goodness|gosh|heavens|shoot"),
-    ("filler", r"(?:that|it) (?:would|will) (?:really )?help(?: me| us)?(?: a lot| out)?"),
+    ("permission", r"(?:that|it) (?:would|will) (?:really )?help(?: me| us)?(?: a lot| out| later)*"),
+    ("permission", rf"happy for you to (?:do (?:it|that|so)|{_RECORD}(?: (?:it|{_THIS_TALK}))?)|go(?=\s*[.!]?$)"),
+    ("filler", r"very much so|(?:i|we) have (?:got )?nothing to hide"),
     ("filler", r"(?:i|we) (?:want to|would like to|would love to|can not wait to) (?:hear it|see it|(?:hear|see|listen to|watch) (?:that|this)|listen)(?: (?:after|afterwards|later|back|too|again))*"),
     ("filler", r"actually|honestly|really(?!\?)|(?:that )?makes sense|let us (?:do (?:it|this)|go|start|begin|get started)|do not worry(?: about (?:it|that))?|as always|always|everything is (?:fine|okay|good|all right)|(?:i am )?(?:all )?ready(?: to go)?|i appreciate you"),
     ("filler", _DEAR),
@@ -1302,13 +1335,33 @@ _PLEASANTRY = re.compile(
 _GREETED = "pleasantry"
 
 
+# "I'm sixty four, by the way." A plain fact about themselves, in one of the few
+# shapes that cannot be an answer to anything.
+_NUMBER = (
+    r"(?:\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+    r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?: \w+)?)"
+)
+_FACT = re.compile(
+    rf"(?:(?:so|and|anyway|now|well|okay|um|uh),? )*(?:(?:i|we) (?:am|are|will be|just turned|turned) {_NUMBER}"
+    r"|(?:i|we) (?:am|are) (?:calling|looking|trying|retiring|retired|married|divorced|widowed|from|moving)"
+    rf"|(?:i|we) (?:have|have got|got) (?:about |around |only )?(?:{_NUMBER}|a|an|my|our|some) \w+"
+    r"|(?:i|we) (?:live|work|worked|retired|bought|sold|moved|paid|called|was born|were born)"
+    r"|my (?:\w+ )?(?:name|birthday|number|address|email|job|doctor|agent|daughter|sister|brother|neighbor|premium|rate)(?:'s)? (?:is|was|went|has|just|said|told))\b"
+)
+_NOT_A_FACT = re.compile(
+    r"\b(?:rights?|reasons?|doubts?|questions?|conditions?|reservations?|request|feeling|favor|say|said|hear\w*|leaving|going|done|out|end|quit|hang\w*"
+    r"|minute|second|moment|bad|sick|tired|enough|offended|furious|choice|too|see|know|guess|think|figured|assume|believe|better|different|ideas?|plan|suggestion|proposal|yesterday|soul)\b"
+)
+
+
 def _is_business(sentence: str) -> bool:
     # "Now, about that annuity": the "that" is the annuity's.
     sentence = re.sub(rf"\babout that (?={_BUSINESS.pattern[2:]})", "about the ", sentence)
     if _NOT_BUSINESS.search(sentence):
         return False
     return bool(_BUSINESS.search(sentence)) or bool(
-        _DAILY_LIFE.search(sentence) and _ITS_OWN_SUBJECT.search(sentence)
+        (_DAILY_LIFE.search(sentence) and _ITS_OWN_SUBJECT.search(sentence)
+         or _FACT.match(sentence) and not _NOT_A_FACT.search(sentence))
         and not any(rx.search(sentence) for rx in (_NOT_DAILY_LIFE, _NEGATIVE, _AVERSE)))
 
 
@@ -1379,12 +1432,13 @@ def read_reply(reply: str, ask: Ask, names: frozenset[str] = frozenset()) -> str
     if ask.against:
         if re.match(rf"(?:(?:yes|yeah|yep|well|actually|um|uh|oh),? )*{ask.against}(?:,? (?:yes|yeah|actually|sorry))*\s*(?:$|[.!,])", reply):
             return DECLINES
-        reply = re.sub(rf"^((?:no,? |oh,? )*){ask.against} not(?=\s*(?:$|[.!]))", rf"\1{_GRANTED}", reply)
+        reply = re.sub(rf"^((?:no,? |oh,? )*){ask.against} not(?=,? ?(?:no)?\s*(?:$|[.!]))", rf"\1{_GRANTED}", reply)
     if kind == MIND:
         if _REPLY_FIRM_AFTER_MIND.search(reply):
             return DECLINES
         reply = re.sub(r"^((?:no,? |oh,? )*)(?:of course|certainly) not\b", rf"\1{_GRANTED}", reply)
-        reply = re.sub(r"^not me(?=\s*(?:$|[.!,]))", _GRANTED, reply)
+        reply = re.sub(r"^((?:no,? )*)not me(?=\s*(?:$|[.!,]))", rf"\1{_GRANTED}", reply)
+        reply = re.sub(r"^((?:no,? |oh,? )*)(?:i|we) (?:do|would) not care(?: at all)?(?=\s*(?:$|[.!,]))", rf"\1{_GRANTED}", reply)
         reply = _YOU_ARE_FINE.sub(rf"\1{_GRANTED}", reply)
     elif re.match(rf"(?:\w+,? )?{_NOT_A_BIT}\b", reply):
         return DECLINES if kind == OKAY else UNSURE
