@@ -281,7 +281,7 @@ class AppServer:
         if info is None:
             return {"applied": False, "error": "no update has been offered; check first"}
         try:
-            message = update.apply_update(info)
+            message = update.apply_update(info, data_dir=self.controller.base_dir)
         except update.UpdateError as exc:
             return {"applied": False, "error": str(exc)}
         threading.Timer(1.5, self._shutdown_for_update).start()
