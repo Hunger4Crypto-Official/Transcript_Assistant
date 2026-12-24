@@ -155,6 +155,12 @@ def test_what_has_expired_is_shown_then_deleted(app):
         pipe.close()
 
 
+def test_the_list_of_what_expired_says_when_only_a_file_name_dates_it(app):
+    _fill(app, **{"Marcus DOB 2001-05-06 quote": CLIENT_CALL})
+    seen = app.drive("retention")
+    assert "dated 2001-05-06 by its file name alone" in seen["due"]
+
+
 def test_choosing_a_model_for_this_computer(app):
     seen = app.drive("models", "palette", model="qwen2.5:14b")
     assert "recommended here" in seen["models"] and "This computer has" in seen["models"]
