@@ -138,10 +138,10 @@ def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
         return phrases.UNSURE if objects else phrases.NO_ANSWER
     answer = phrases.read_reply(turn.text, ask, names)
     if answer == phrases.DECLINES and (ask.guessed or not objects and (
-            interrupted or ask.kind == phrases.LOOSE)):
+            interrupted or ask.kind in (phrases.LOOSE, phrases.WARY))):
         # A bare no, and it is not certain that recording is what it is about.
         return phrases.UNSURE
-    if answer == phrases.DECLINES and ask.kind == phrases.TOLD and phrases.only_second_hand(turn.text):
+    if answer == phrases.DECLINES and ask.kind in (phrases.TOLD, phrases.WARY) and phrases.only_examples(turn.text):
         # Told, not asked: "If they say no, I turn it off" is a trainee's answer to something else.
         return phrases.UNSURE
     if answer == phrases.AGREES and (interrupted or ask.kind == phrases.LOOSE):
@@ -161,7 +161,8 @@ class _Exchange:
     agree_quote: str = ""
 
 
-def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None) -> _Exchange:
+def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
+            owner: str = "") -> _Exchange:
     """
     Walk the turns, matching each reply to the question it answers.
 
@@ -175,7 +176,9 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None)
     interrupted = strayed = seconded = False
     for i, turn in enumerate(turns):
         who = turn.speaker
-        if ask.kind and who != asker:
+        if ask.kind == phrases.WARY and _is_owner(who, owner):
+            pass  # The owner has nothing to object to in their own recording.
+        elif ask.kind and who != asker:
             answer = _answer(turn, ask, names, who in settled, interrupted)
             if seconded and phrases.seconds(turn.text):
                 answer = phrases.AGREES
@@ -239,7 +242,7 @@ def _took_the_offer(turns: list[_Turn], owner: str, owner_identified: bool) -> t
 
 def _asked_and_answered_alone(turn: _Turn, names: frozenset[str]) -> bool:
     """
-    Whether one label holds both the question and a no to it. With diarization
+    Whether one label holds both the question and an answer against it. With diarization
     off nobody can say who spoke, so this can only ever be a doubt.
     """
     said = phrases.sentences(turn.text)
@@ -250,6 +253,8 @@ def _asked_and_answered_alone(turn: _Turn, names: frozenset[str]) -> bool:
     asks = [phrases.read_ask(" ".join(said[:k]), False) for k in range(1, len(said))]
     return any(
         ask.kind == phrases.OKAY and phrases.read_reply(reply, ask, names) == phrases.DECLINES
+        # "Are you upset that I'm recording? Yes."
+        or ask.kind == phrases.WARY and not ask.offer and phrases.says_yes(reply)
         for ask, reply in zip(asks, said[1:], strict=True)
     )
 
@@ -271,13 +276,15 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
     for i, turn in enumerate(turns):
         raised = any(phrases.raises_recording(t.text) for t in turns[max(0, i - 2):i + 1])
         by_owner = _is_owner(turn.speaker, owner)
-        found = phrases.objection(turn.text, raised, by_owner)
+        # Whether they are answering the owner's announcement or question about it.
+        direct = not by_owner and i > 0 and turns[i - 1].speaker != turn.speaker and phrases.about_this(turns[i - 1].text)
+        found = phrases.objection(turn.text, raised, by_owner, direct)
         if found == phrases.REFUSED:
             # Quote the segment that said it when one did, rather than opening
             # with whatever else the speaker happened to say first.
             return _refused(result, next(
                 (s.text for s in turn.segments
-                 if phrases.objection(phrases.normalise(s.text), raised, by_owner)
+                 if phrases.objection(phrases.normalise(s.text), raised, by_owner, direct)
                  == phrases.REFUSED),
                 turn.verbatim,
             ))
@@ -316,7 +323,7 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
 
     labels = {t.speaker for t in turns}
     names = phrases.names_in(" ".join([*labels, owner]))
-    heard = _listen(turns, names, announced_at)
+    heard = _listen(turns, names, announced_at, owner)
     if heard.refused_by:
         return _refused(result, heard.refused_by.verbatim)
     for turn in heard.unsure.values():

@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # ---- one form for everything ----------------------------------------------
 
@@ -374,7 +374,7 @@ _REFUSE = [re.compile(p) for p in [
     rf"(?<!not )(?<!i )(?<!i will )(?<!did you )\b(?:turn|switch|shut|leave|power) off (?:the|that|your|this) {_RECORDER}\b",
     rf"\b(?:can|could|let us|rather|prefer|prefer to|like to|want to|please|just) {_ADVS}(?:we |you |i )?{_ADVS}(?:do|talk|have|speak|go|chat|meet|continue|proceed|keep|discuss)"
     rf" (?:\w+ ){{0,3}}?without (?:the |a |any |you |us |it |me |being |your )*(?:{_RECORDING}|{_RECORDED}|recorder)\b",
-    rf"(?:^|[,.?!;] ?|\b(?:absolutely|please|so|and|but|okay|said|want|definitely|then|just|sorry|hey|positively) )no (?:{_RECORDING}|recordings|recorder|recorders|tapes)\b",
+    rf"(?:^|[,.?!;] ?|\b(?:absolutely|please|so|and|but|okay|says|said|(?:rule|policy|answer) is|want|definitely|then|just|sorry|hey|positively) )no (?:{_RECORDING}|recordings|recorder|recorders|tapes)\b",
     r"\b(?:please |can we |could we |let us |rather |prefer to |want to |like to |just )(?:\w+ ){0,3}?off the record\b|\boff the record,? please\b",
     # off with you: take me off, keep me out of it
     rf"\b(?:take|keep|leave) (?:me|us|this|that|it|my \w+) (?:off|out)(?: of)? (?:the|that|your|this|any) {_RECORDER}\b",
@@ -535,19 +535,17 @@ _PLAYED_BACK = re.compile(
 )
 # Somebody else's recording, or somebody else's words, told as a story.
 _BACK_THEN = r"(?:last (?:week|month|year|time|night|summer|winter)|yesterday|the other day|(?:years|months|weeks|days|\w+ (?:years|months|weeks|days)) ago|one time|used to|back (?:when|in|then))"
-_NOT_YOU = rf"(?!(?:you|your)\b)(?!(?:\w+ )?{_DEVICE}\b)"
+_NOT_YOU = rf"(?!(?:you|your|the|this|that|him|her|them)\b)(?!(?:\w+ )?{_DEVICE}\b)"
+# As far as the speaker's own part in it: "..., but I don't want to be recorded."
+_UNTIL_ME = r"(?:(?!,? (?:and|but|so) (?:i|we|please)\b)[^.?!;])*"
 _STORY = [re.compile(p) for p in [
-    r"\b(?:the|a|this|that|some|one) (?:\w+ )?\w+ (?:goes|went|was like|is like|is all),? (?:i|we|no|do not|you)\b[^.?!;]*",
+    rf"\b(?:the|a|this|that|some|one) (?:\w+ )?\w+ (?:goes|went|was like|is like|is all),? (?:i|we|no|do not|you)\b{_UNTIL_ME}",
     rf"\b(?:my|his|her|their|the|this|some|one) {_NOT_YOU}(?:\w+ ){{1,2}}(?:used to (?:secretly )?(?:record|tape)|(?:secretly |once |always )?(?:recorded|taped)) (?:me|us|him|her|them)\b[^,.?!;]*",
-    rf"\b{_BACK_THEN},? (?:\w+ )?i (?:told|asked|warned|begged|said to) {_NOT_YOU}(?:\w+ ){{1,3}}(?:that )?(?:i did not|i would not|i was not|not to|to not|to stop)\b[^.?!;]*",
-    rf"\bi (?:told|asked|warned|begged|said to) {_NOT_YOU}(?:\w+ ){{1,3}}(?:that )?(?:i did not|i would not|i was not|not to|to not|to stop)\b[^.?!;]*\b{_BACK_THEN}\b[^.?!;]*",
+    rf"\b{_BACK_THEN},? (?:\w+ )?i (?:told|asked|warned|begged|said to) {_NOT_YOU}(?:\w+ ){{1,3}}(?:that )?(?:i did not|i would not|i was not|not to|to not|to stop)\b{_UNTIL_ME}",
+    rf"\bi (?:told|asked|warned|begged|said to) {_NOT_YOU}(?:\w+ ){{1,3}}(?:that )?(?:i did not|i would not|i was not|not to|to not|to stop)\b[^.?!;]*\b{_BACK_THEN}\b{_UNTIL_ME}",
 ]]
-# Reported, but with nothing to say when or whether it still holds.
-_REPORTED = re.compile(
-    rf"\bi (?:told|asked|warned|begged|said to) {_NOT_YOU}(?:\w+ ){{1,3}}(?:that )?(?:i did not|i would not|i was not)\b"
-    r"|\b(?:the|a|this|that|some|one) (?:\w+ )?\w+ (?:says|said),? (?:i|we) (?:do|will|would|can|am|are) not\b"
-    r"|\bnot (?:that|saying|because) (?:i|we)\b"
-)
+# "It's not that I mind being recorded." Said about an objection, and not to make one.
+_NOT_AS_SUCH = re.compile(r"\bnot (?:that|saying|because) (?:i|we)\b")
 
 # Talk about what to do when a client objects is the subject of a coaching session,
 # and has every word of an objection in it. Nobody in it is objecting to this
@@ -560,6 +558,7 @@ _A_CLIENT = (
 _SAYS = r"(?:say|says|said|saying|tell|tells|told|ask|asks|asked|goes|went|go|is like|was like|is all)"
 _THEM = rf"(?:he|she|they|{_A_CLIENT})"
 _THIRD_PARTY = re.compile(rf"\b(?:them|they|their|he|she|{_A_CLIENT})\b")
+_HYPOTHETICAL = re.compile(rf"\b(?:if|when|whenever|once|suppose|imagine|pretend|let us say) {_THEM}\b")
 _ONE_OF_US = re.compile(r"\b(?:i|we|me|us|my|our|this|here)\b")
 _IN_GENERAL = re.compile(
     rf"\b(?:if|when|whenever|unless|once|always|suppose|imagine|pretend|never {_RECORD})\b|^(?:(?:so|and|just|but|you) )*do not {_RECORD}"
@@ -567,37 +566,93 @@ _IN_GENERAL = re.compile(
 _SECOND_HAND = [re.compile(p) for p in [
     # "Some clients will say, please don't record this." "A woman I called last week said no recording."
     rf"\b{_A_CLIENT} (?:\w+ ){{0,5}}?{_SAYS}\b",
-    r"\bif the answer is\b|\b(?:the|an|every|common|usual) (?:objection|pushback|line) (?:\w+ )?(?:is|was)\b",
-    # "My manager told me not to record calls in Florida."
-    r"\b(?:manual|handbook|policy|law|rules?|book|script|training|compliance|legal|manager|boss|company|trainer|coach|teacher) (?:\w+ )?"
-    rf"{_SAYS}\b(?!.*\b(?:{_RECORD}|{_RECORDING}) (?:this|us|me)\b)",
+    r"\bif the answer is\b|\b(?:the|an|every|common|usual) (?:objection|pushback|line) (?:\w+ )?(?:is|was)\b|\bthe (?:\w+ )?rule (?:\w+ )?(?:is|was)\b",
     # "If they say don't record me", "let's say he says turn that off"
     rf"\b(?:if|when|where|whenever|once|suppose|imagine|pretend|let us say|say) {_THEM} (?:\w+ ){{0,2}}?{_SAYS}\b",
     r"\b(?:he|she|they) (?:\w+ )?(?:go|goes|went|is like|was like|is all|says is|said is)\b",
     # "He asked me not to record the call, so I didn't." Not "record this", which is now.
     rf"\b(?:he|she|they) (?:\w+ )?(?:asked|told|begged) (?:me|us|him|her|them|his|the \w+)\b(?!.*\b(?:{_RECORD}|{_RECORDING}) (?:this|us|me)\b)",
     r"\b(?:he|she|they) (?:\w+ )?(?:said|told (?:me|us)|mentioned)(?: that)? (?:he|she|they) (?:did|would|was|were|had|could|never)\b",
+    # "Mrs. Alvarez asked me not to record", "my manager told us never to record": whoever is told that has the recorder.
+    rf"\b(?!(?:i|we|you)\b)\w+ (?:asked|told|begged|warned|asks|tells) (?:me|us|him|her|them)(?: please)? (?:not|never) to {_RECORD}(?! (?:this|us|me)\b)",
+    # "He didn't want the call recorded so I turned it off": over, and dealt with.
+    r"\b(?!(?:i|we|you)\b)\w+ did not want\b(?!.*\b(?:this|us|me)\b).*\b(?:so|and|then) (?:i|we) (?:\w+ed|wrote|took|shut|put|cut|did|never)\b",
+    r"^(?:(?:so|and|just|then|always) )*(?:tell|let|remind|warn) (?:them|clients|customers|people|callers|prospects)\b",
 ]]
+# "Legal told us never to record without consent." Somebody the speaker answers to:
+# second hand when it is about the calls they make, and their own no when it is not.
+_BY_THE_BOOK = re.compile(
+    r"\b(?:manual|handbook|policy|law|rules?|book|script|training|compliance|legal|manager|boss|company|trainer|coach|teacher) (?:\w+ )?"
+    rf"{_SAYS}\b(?!.*\b(?:{_RECORD}|{_RECORDING}) (?:this|us|me)\b)(?=.*\b(?:calls|clients|customers|prospects|callers|them|without)\b)"
+)
+# An example of what somebody might say, in their words: "they say, I don't want to be
+# recorded". Only what one person cannot say about another. "My boss says I'm not
+# allowed to be recorded" has the same shape and is the speaker's own refusal.
+_NOT_THE_SPEAKER = r"(?:(?!(?:i|we|my|our|me|us)\b)\w+ )"
+_QUOTED = re.compile(
+    rf"(?:\b{_THEM} {_NOT_THE_SPEAKER}{{0,3}}?{_SAYS}(?: (?:to )?(?:me|us|you|him|her|them))?(?: (?:that|like|things like|something like|is))?"
+    r"|\b(?:objection|pushback|line)(?: \w+)? (?:is|was)(?: \w+)?|\bif the answer is),? (?:(?:oh|hey|no|well|look|wait|actually|honestly|please|sorry),? )*"
+    r"(?:(?:i|we) (?:(?:really |just |would |do |did |will |honestly )*(?:not (?:want|like|consent|agree|feel)|rather|prefer|refuse|object)|never (?:agreed|consented|said)|am not (?:comfortable|okay|happy))"
+    r"|do not|stop|turn|no recording)\b(?:(?!,? (?:and|but|so|because) (?:i|we|please)\b)[^,.?!;])*"
+)
+# A refusal in the first person. Whatever else is in the sentence, and whoever it
+# gives as the reason, the person who does not want to be recorded is the one speaking.
+_MY_OWN = [re.compile(p) for p in [
+    rf"\b(?:i|we) {_ADVS}(?:{_NOT}|(?:should|may|must|might|shall|need|dare) {_ADVS}not) (?:\w+ ){{0,6}}?(?:{_RECORDED}|{_AGENT} (?:{_RECORD}|{_RECORDING}))",
+    rf"\b(?:i|we) {_ADVS}(?:(?:do|will|would|must|have to) )?{_ADVS}(?:refuse|decline|object|oppose|mind|forbid)\b[^.?!;]{{0,40}}\b(?:{_RECORDED}|{_RECORDING}|{_RECORD})",
+    rf"\b(?:i|we) (?:would )?{_ADVS}(?:rather|prefer)\b[^.?!;]{{0,40}}\bnot\b[^.?!;]{{0,30}}\b(?:{_RECORDED}|{_RECORDING}|{_RECORD})",
+    rf"\b(?:stop|quit) {_RECORDING} (?:me|us)\b|\b(?:do not|never) {_RECORD} (?:me|us)\b",
+    rf"\b(?:my|our) {_PERMISSION}\b",
+]]
+# "She told me you record, please stop recording." An order of the speaker's own.
+_AND_STOP = re.compile(
+    rf"(?:^|, |\b(?:so|and|but|please) )(?:(?:please|just|can you|could you|will you|would you),? )*(?:(?:do not|never) {_RECORD}|(?:stop|quit) {_RECORDING}|(?:turn|switch|shut) (?:the|that|your) {_RECORDER} off)\b"
+)
 # What the speaker adds in their own name: "... and I don't want to be recorded either."
 _IN_MY_OWN_NAME = re.compile(r"\b(?:so|and|but)\b,? (?=(?:please|(?:i|we) (?:\w+ )?(?:do|will|would|am|are|can|object|refuse))\b)")
 _SO_STOP = re.compile(r"\bso,? (?=(?:please |just |can you |could you )*(?:turn|stop|switch|shut|do not)\b)")
 # "Did the doorbell stop recording?" It is a question about a machine.
 _DID_IT_STOP = re.compile(rf"\b(?:did|does|when|why) (?!(?:you|we|i)\b)(?:\w+ ){{1,3}}stop {_RECORDING}[^.!]*\?")
-# A register, not a recorder: "I won't be recorded as absent, will I?"
-_FILED_AS = re.compile(r"\brecorded as (?!(?:long|soon|well|far|much|we|you|i|it|this|if|part|always|usual|such|agreed)\b)")
+# A register, not a recorder: "I won't be recorded as absent, will I?" Named one by
+# one, because "recorded as my job forbids it" is a reason and not an entry.
+_FILED_AS = re.compile(
+    r"\brecorded as (?:(?:a|an|being|having|either) )*(?:absent|absence|present|late|tardy|sick|missing|excused|unexcused|no show|paid|unpaid|sold|single|married|divorced"
+    r"|income|expenses?|loss|profit|sale|gift|resident|deceased|male|female)\b"
+)
 
 
-def _second_hand(sentence: str) -> bool:
-    """Whether an objection in this sentence is somebody else's, or only an example of one."""
+def _still_refuses(text: str) -> bool:
+    return _imperative(text) or _finds(_REFUSE, text)
+
+
+def _own_refusal(sentence: str) -> bool:
+    """Whether the speaker says in the first person that they are not to be recorded."""
+    return any(rx.search(_QUOTED.sub(" ", sentence)) for rx in _MY_OWN)
+
+
+def _second_hand(sentence: str, direct: bool = False) -> bool:
+    """
+    Whether an objection in this sentence is somebody else's, or only an example of one.
+
+    Never when any part of it is the speaker's own: a doubt can be released by a click
+    and a refusal cannot. `direct` is a sentence said straight back to the owner's
+    question or announcement. "My manager said no recording" is an answer there, so
+    only a plain example ("if they say no, I turn it off") is second hand.
+    """
     if _FILED_AS.search(sentence):
-        return True
-    told = any(rx.search(sentence) for rx in _SECOND_HAND)
+        return not _still_refuses(_FILED_AS.sub(" ", sentence))
+    if _own_refusal(sentence):
+        return False
     general = bool(_IN_GENERAL.search(sentence))
+    if direct and not _QUOTED.search(sentence) and not _HYPOTHETICAL.search(sentence):
+        return False
+    told = _BY_THE_BOOK.search(sentence) or any(rx.search(sentence) for rx in _SECOND_HAND)
     if not told and not (general and _THIRD_PARTY.search(sentence) and not _ONE_OF_US.search(sentence)):
         return False
+    if not general and _AND_STOP.search(_QUOTED.sub(" ", sentence)):
+        return False
     rest = _IN_MY_OWN_NAME.split(sentence)[1:] + ([] if general else _SO_STOP.split(sentence)[1:])
-    return not any(_imperative(r) or _finds(_REFUSE, r) or any(rx.search(r) for rx in _REFUSE_ONCE_RAISED)
-                   for r in rest)
+    return not any(_still_refuses(r) or any(rx.search(r) for rx in _REFUSE_ONCE_RAISED) for r in rest)
 
 
 def raises_recording(text: str) -> bool:
@@ -614,12 +669,13 @@ def _imperative(text: str) -> bool:
     return False
 
 
-def objection(text: str, raised: bool, by_owner: bool = False) -> str:
+def objection(text: str, raised: bool, by_owner: bool = False, direct: bool = False) -> str:
     """
     Whether this turn says, or may say, "do not record this".
 
     `raised` is whether recording this conversation came up in this turn or just
-    before it. `by_owner` narrows what counts: the person holding the recorder
+    before it. `direct` is whether it is said straight back to the owner's question or
+    announcement: see `_second_hand`. `by_owner` narrows what counts: the person holding the recorder
     says "record" all day, announces, and offers people a way out, and none of
     that is an objection to it.
     """
@@ -632,8 +688,8 @@ def objection(text: str, raised: bool, by_owner: bool = False) -> str:
             here = raises_recording(sentence)
             continue
         said_not_to = _imperative(sentence) or _finds(_REFUSE, _DID_IT_STOP.sub(" ", sentence))
-        second_hand = _second_hand(sentence)
-        if said_not_to and not _REPORTED.search(sentence) and not second_hand:
+        second_hand = _second_hand(sentence, direct)
+        if said_not_to and not _NOT_AS_SUCH.search(sentence) and not second_hand:
             return REFUSED
         maybe = maybe or said_not_to
         if by_owner:
@@ -790,7 +846,7 @@ _PLEASE_DO = re.compile(
     r"\bif (?:you (?:do|would) not mind|it is not (?:a problem|too much(?: trouble)?)|(?:that|it) is (?:okay|all right|fine)|you (?:could|would|can))\b"
 )
 _YES_STOP = (
-    r"(?:yes|yeah|yep|sure|please|definitely|absolutely|of course|certainly|i (?:would|do)(?: (?:really )?(?:like|prefer|appreciate|love|want) (?:that|it|you to))?"
+    r"(?:yes|yeah|yep|sure|please do(?: (?:that|it|so))?|please|definitely|absolutely|of course|certainly|i (?:would|do)(?: (?:really )?(?:like|prefer|appreciate|love|want) (?:that|it|you to))?"
     r"|(?:it|that) would(?: be (?:better|great|good|nice|easier|best|lovely|perfect|wonderful|helpful))?|do (?:that|it)|stop(?: (?:it|that))?|(?:turn|switch|shut) (?:it|that) off"
     r"|i think (?:so|you should|that would be (?:best|better))|you should)"
 )
@@ -798,12 +854,19 @@ _PLAIN_STOP = re.compile(
     rf"(?:(?:{_YES_STOP}|{_DEAR}|oh|um|uh|well|actually|honestly|thanks|thank you|very much|for now|right now|now|then|okay|go ahead)[\s,.!]+)*"
     rf"{_YES_STOP}(?:[\s,.!]+(?:{_YES_STOP}|{_DEAR}|actually|honestly|thanks|thank you|very much|for now|right now|now|then|okay|go ahead))*[\s.!]*"
 )
-_KEEP_GOING = re.compile(
+# "Please do" is a yes to an offer. "Yes, that's fine" may be one, or may mean carry on.
+_KEEP_GOING = re.compile(rf"\b(?:you are|i am|we are|all|everything is) {_ADVS}(?:fine|okay|all right|good|cool)\b|{_GRANTED}")
+_SAID_YES = re.compile(r"(?:(?:oh|um|uh|well|okay|actually),? )*(?:yes|yeah|yep|sure|please|definitely|absolutely|of course|certainly)\b")
+_LEAVE_IT = re.compile(
     rf"\b(?:no|not|nope|never)\b|\b(?:leave|keep) (?:(?:it|that|the {_RECORDER}) )?(?:on|going|running|rolling|{_RECORDING})\b|\bcarry on\b"
-    rf"|\b(?:you are|it is|that is|i am|we are|all|everything is) {_ADVS}(?:fine|okay|all right|good|cool)\b|^(?:fine|cool|good)\b"
-    rf"|\b(?:go ahead and|you can|you may|happy to) (?:keep )?(?:{_RECORD}|{_RECORDING})\b|\b(?:record|recording) is (?:fine|okay|good)\b|{_GRANTED}"
+    rf"|\bleave (?:it|that|the {_RECORDER})(?: be| alone)?(?=\s*(?:$|[,.!]))|\b(?:go ahead and|you can|you may|happy to) (?:keep )?(?:{_RECORD}|{_RECORDING})\b|\b(?:record|recording) is (?:fine|okay|good)\b"
 )
 _ONLY_NOISE = re.compile(rf"(?:(?:oh|um+|uh+|hmm+|well|so|{_DEAR}|thanks|thank you|hi|hello|hey|what|sorry|pardon)[\s,.!?]*)+")
+
+
+def says_yes(reply: str) -> bool:
+    """Whether a reply opens with a yes."""
+    return bool(_SAID_YES.match(reply))
 
 
 def accepts_stopping(reply: str, offer: str) -> str:
@@ -812,12 +875,15 @@ def accepts_stopping(reply: str, offer: str) -> str:
     if objects(reply):
         return DOUBTFUL
     reply = _hear_grants(reply)
-    if re.match(r"(?:yes|yeah|yep),? (?:maybe |probably |please )*not\s*(?:$|[.!])", reply):
+    if re.match(r"(?:(?:yes|yeah|yep),? (?:please )*|(?:\w+,? )?(?:maybe|probably|perhaps|best|better) )(?:maybe |probably )?not\s*(?:$|[.!])", reply):
         return DOUBTFUL  # "Should I not?" "Yeah, maybe not."
-    if _KEEP_GOING.search(reply) or _ONLY_NOISE.fullmatch(reply):
+    if _ONLY_NOISE.fullmatch(reply):
         return NOTHING
     if _PLAIN_STOP.fullmatch(reply):
         return offer
+    if _KEEP_GOING.search(reply) or _LEAVE_IT.search(reply):
+        # "Yes, I'm okay with that": the yes came first, and it was asked about stopping.
+        return DOUBTFUL if _SAID_YES.match(reply) and not _LEAVE_IT.search(reply) else NOTHING
     return NOTHING if all(map(_is_business, sentences(reply))) else DOUBTFUL
 
 
@@ -1157,8 +1223,8 @@ _ASKED_AS_A_STATEMENT = re.compile(
 _SOMEBODY_ELSE_RECORDS = re.compile(
     rf"\b(?:you|everyone|everybody|anyone|anybody|one)\b(?:(?! (?:me|us|my|our|i|we|with|about|(?:being|be) (?:recorded|taped))\b) \w+){{0,6}}? (?<!on )(?:{_RECORD}|{_RECORDING})"
     rf"|\b(?:am i|are we|is it|is this|is that|my|our) (?:{_ADV}){{0,2}}{_RECORDING} (?:sound|work|go|seem|okay|all right|fine|good|cool)"
-    rf"|\b(?:the|that|your|my|a|our) (?:\w+ ){{1,2}}{_RECORDING}[\s?]*$"
-    r"|\byou know if\b"
+    rf"|\b(?:the|that|your|my|a|our) (?:(?!(?:i|we|am|are|is|it|this)\b)\w+ ){{1,2}}{_RECORDING}[\s?]*$"
+    r"|\byou know if\b|\b(?:if|do|did) you (?:\w+ )?know\b"
 )
 
 
@@ -1214,6 +1280,7 @@ def announces(text: str) -> bool:
 OKAY = "okay"          # "is that okay?"
 MIND = "mind"          # "do you mind?", where a bare yes or no says nothing
 TOLD = "told"          # a flat statement that it is being recorded
+WARY = "wary"          # it asks something else about the recording: a yes may be an objection
 LOOSE = "loose"        # it asks to record, with words this module cannot place
 NOTED = "noted"        # an acknowledgement: the subject is still open, the question is not
 EXPLAINED = "explained"  # why it is recorded: the question still stands
@@ -1237,6 +1304,10 @@ class Ask:
     # Nothing here knows how it was asked, only that it was. Neither a yes nor a
     # no to it can be relied on.
     guessed: bool = False
+    # A plain no to this one has nothing against the recording: "are you upset?" "No."
+    no_is_fine: bool = False
+    # It offered not to record. Only `accepts_stopping` can read what is said to that.
+    offer: str = ""
 
 
 _ECHOES = [(re.compile(p), echo) for p, echo in [
@@ -1302,8 +1373,112 @@ _WANTS_TO = re.compile(
 )
 
 
+# ---- a question about the recording that does not ask to make it ----------------------
+#
+# "Is it a problem that I'm recording?" "Do you want to be recorded?" "Are you upset?"
+# There is no end to these, so none of them is listed as safe. A question that touches
+# the recording and is not one of the permission questions above is never an
+# announcement, a yes to it is never consent, and whatever is said to it is reported
+# unless it is plainly a no or plainly about something else.
+_QUESTION_START = re.compile(
+    rf"^(?:(?:so|and|but|now|well|okay|um|uh|oh|hey|hi|wait|sorry|honestly|actually|{_DEAR}),? )*"
+    r"(?:(?:is|are|am|do|does|did|would|will|can|could|should|shall|has|have|had|was|were)(?: not)? (?:i|we|you|it|that|this|they|he|she|there|anyone|anybody|everyone|everybody|the|my|me)\b"
+    r"|(?:what|why|how|who|when|where)\b)"
+)
+# How somebody might feel about it. In a question these only pick what a plain no
+# means; the question is held whether or not its word is here.
+_FEELING = re.compile(
+    r"\b(?:hates?|dislikes?|uncomfortable|weird|weirds|weirded|creepy|creeps?|creeped|nervous|anxious|worr(?:y|ied|ies|ying)|concern(?:s|ed|ing)?|bother(?:s|ed|ing)?"
+    r"|upset(?:s|ting)?|angry|mad|unhappy|scare[sd]?|scary|awkward|strange|sneaky|annoy(?:s|ed|ing)?|offen(?:d|ds|ded|sive)|afraid|uneasy|irritat\w+|disturb\w*|stress\w*"
+    r"|embarrass\w*|self conscious|odd|awful|bad|terrible|horrible|funny|regret|spied|problems?|issues?|trouble[sd]?|wrong|rude|silly|unfair|resent|freak\w*|bug(?:s|ged)?|suspicious|hurts?|put off|too much|intrusive|invasive|objections?)\b"
+)
+_ADDRESSED = re.compile(r"\b(?:you|your|anyone|anybody|everyone|everybody|either of you|any of you)\b")
+_TO_STOP = re.compile(
+    rf"\b(?:{_STOPS}|off|away|without)\b|\bnot (?:{_ADV}){{0,2}}(?:be |being )?(?:{_RECORDED}|{_RECORDING}|{_RECORD})"
+)
+# "Is it still recording?" "How long have we been recording?" Whether the machine works,
+# and not whether anybody minds. The only questions about it that are let go by.
+_LOGISTICS = re.compile(
+    rf"^(?:(?:so|and|but|now|well|okay|um|uh|oh|hey|hi|wait|sorry),? )*(?:(?:(?:is|was|did|does|has|are|were|do) (?:it|this|that|they|we|the (?:\w+ )?\w+|my (?:\w+ )?\w+)|am i|did i|do i)"
+    rf" (?:(?:{_ADVERB}|been|being|get|to|have|need to|press|hit|start|stop) ){{0,4}}(?:{_RECORD}|{_RECORDING}|{_RECORDED}|{_NOW_ON}|working)(?: (?:it|this|that|us|everything|anything|okay|all right|now|properly|yet|today|here|{_THIS_TALK})){{0,3}}\s*[?.]*$"
+    r"|(?:where|when|which|who|how (?:long|much|many|far|do i|do we|did i|did we)|what (?:time|app|button|day)|why (?:am i|are we|is it|is this))\b)"
+)
+_IDEA = re.compile(r"\b(?:how about|what if|what about|help|helps|better|easier|happier|nicer|prefer|rather)\b")
+# "Do you not want to be recorded?" Either answer can mean no.
+_NOT_YOU_ASKED = re.compile(r"\b(?:do|would|are|did|will|can) not (?:you|anyone|anybody)\b|\b(?:you|anyone|anybody)(?: all| guys| both)? (?:do |would |are )?(?:\w+ly )?not\b")
+# "Are you recording this?" and "did you record it?" are about somebody else's recorder.
+_YOURS = re.compile(rf"\b(?:are|were|do|did|have|if|can|could|will|would|why are|when) (?:not )?you (?:{_ADV}|still |even |going to |able to ){{0,3}}(?:{_RECORD}|{_RECORDING}|recorded)\b")
+# A recording that was made, sent or kept: a thing, and nobody is being recorded by it.
+_A_RECORDING = re.compile(r"\b(?:a|an|the|that|your|my|his|her|their|our|any|some|last) (?:\w+ )?recordings?\b|\bcounty recorder\b|\b(?:your|my|his|her|their|a|the) recorded calls?\b")
+_AN_OLD_ONE = re.compile(rf"\brecordings? (?:of (?:\S+ ){{0,3}}{_OTHER_THING}|from|(?:that )?(?:i|we|you|he|she|they) (?:sent|made|have|had|did|took|saved))\b|\b(?:{_RECORDED}).*\b{_BACK_THEN}\b")
+_WE_RECORD = re.compile(rf"\b(?:i|we|me|us|my|our|this|you|everyone|everybody|anyone|anybody)\b[^.?!;]*?\b(?:{_RECORDED}|{_RECORDING}|(?<!a )(?<!the )(?<!on ){_RECORD})")
+# Straight after the announcement: "does that make you uncomfortable?", "are you upset?"
+_THEN_POINTS = re.compile(
+    r"^(?:(?:so|and|but|well|okay|um|uh|now),? )*(?:does|would|will|did) (?:not )?(?:that|this|it)\b"
+)
+
+
+# "So you don't have to worry about notes."
+_DENIED = re.compile(r"\b(?:not|no|never) (?:have to |need to |want you to )?(?:be |get )?\w+")
+
+
+def _is_question(sentence: str) -> bool:
+    """Speech models drop the question mark, so how it starts counts as well."""
+    return sentence.endswith("?") or bool(_QUESTION_START.match(sentence))
+
+
+def _touches_it(sentence: str) -> bool:
+    """Whether a question is about this conversation being recorded, now or next."""
+    if raises_recording(sentence) and (_FEELING.search(sentence) or _TO_STOP.search(sentence)):
+        return True
+    if _LOGISTICS.search(sentence):
+        return False
+    act = _A_RECORDING.sub(" ", sentence)
+    we_record = any(not _something_else(act[m.end():]) and not _SOME_RECORD.search(m.group(0)) for m in _WE_RECORD.finditer(act))
+    return raises_recording(act) or we_record
+
+
+def _unplaced(sentence: str) -> bool:
+    """Whether a sentence raises how somebody feels about the recording, without asking to make it."""
+    announced = _affirmative_announcements(sentence)
+    if _YOURS.search(sentence) or _AN_OLD_ONE.search(sentence):
+        return False
+    if not _is_question(sentence):
+        # "I know you hate that I'm recording this." A yes agrees with that.
+        feels = _FEELING.search(_DENIED.sub(" ", sentence))
+        return bool(feels and _ADDRESSED.search(sentence) and (announced or raises_recording(sentence)))
+    return bool(announced) or _touches_it(sentence)
+
+
+def _asks_how_that_feels(sentence: str) -> bool:
+    """The same with the recording only pointed at, just after it was announced."""
+    if _is_business(sentence) or _APPLIANCE.search(sentence):
+        return False
+    feels = _FEELING.search(sentence if _is_question(sentence) else _DENIED.sub(" ", sentence))
+    if not _is_question(sentence):
+        return bool(feels and _ADDRESSED.search(sentence))
+    return bool(_THEN_POINTS.match(sentence) or feels and (
+        re.search(r"\b(?:that|this|it|me)\b", sentence) or not sentence[feels.end():].strip(" ?.!")))
+
+
+def _wary(sentence: str, names_it: bool) -> Ask:
+    feels, stops = bool(_FEELING.search(sentence)), bool(_TO_STOP.search(sentence))
+    return Ask(WARY, names_it, guessed=stops,
+               no_is_fine=(feels or stops or bool(_IDEA.search(sentence))) and not _NOT_YOU_ASKED.search(sentence))
+
+
 def read_ask(text: str, open_subject: bool, strayed: bool = False,
              names: frozenset[str] = frozenset()) -> Ask:
+    """What a reply to this turn would be a reply to, and whether the turn offered not to record."""
+    ask = _read_ask(text, open_subject, strayed, names)
+    if offer := offers_to_stop(text):
+        ask.offer = offer
+        if ask.kind in (ELSEWHERE, NOTED, EXPLAINED):
+            ask.kind, ask.names_it = WARY, raises_recording(text)
+    return ask
+
+
+def _read_ask(text: str, open_subject: bool, strayed: bool, names: frozenset[str]) -> Ask:
     """
     What a reply to this turn would be a reply to.
 
@@ -1317,7 +1492,7 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
         if kept and _OFFER.search(sentence) and "say yes" not in sentence and not permission_question(sentence):
             offered = True
             continue
-        if kept and not sentence.endswith("?") and permission_question(kept[-1]) and _only_reasons(sentence):
+        if kept and not sentence.endswith("?") and (permission_question(kept[-1]) or _unplaced(kept[-1])) and _only_reasons(sentence):
             continue  # "Can I record this? I always forget the numbers."
         kept.append(sentence)
     said = _TAG.sub("", " ".join(kept))
@@ -1344,11 +1519,17 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
     last = last_sentence(said)
     if own_words := _asks_in_its_own_words(last):
         return found(own_words, True, last)
+    # "Are you upset that I'm recording? Is that okay?" The yes may be to the first.
+    felt = next((s for s in kept[:-1] if _unplaced(s) and _FEELING.search(s) and not permission_question(s)), "")
+    if felt:
+        return _wary(felt, True)
     short = _SHORT_ENDS.search(said)
     ways = [(OKAY if short.group("okay") else MIND, short.group(0), said[:short.start()].strip())] if short else []
     if pointing := _points_back_at_it(last):
         ways.append((pointing, last, said[:-len(last)].strip()))
     for kind, question, before in ways:
+        if _unplaced(opening := last_sentence(before)) and _FEELING.search(opening) and not permission_question(opening):
+            return _wary(opening, True)
         if _ends_on_recording(before) or open_subject and (
                 not before or _ACK_ONLY.match(before) or _only_reasons(_LEADING_ACK.sub("", before))):
             if strayed and not announces(before):
@@ -1359,9 +1540,13 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
         # They were told, and then asked something this cannot place. A yes is
         # worth nothing, and whatever else they say may well be about that.
         return Ask(LOOSE, guessed=True) if announces(ways[-1][2]) else Ask(ELSEWHERE)
+    if _unplaced(kept[-1] if kept else ""):
+        return _wary(kept[-1], True)  # with its "do you?", which `last` has lost
+    if _asks_how_that_feels(last) and (open_subject or announces(said)):
+        return _wary(last, announces(said))
     if _affirmative_announcements(said) and _ends_on_recording(said) or _tells_in_its_own_words(last):
         # "Shall we do Tuesday? I'm recording this, by the way." A yes is to Tuesday.
-        return Ask(LOOSE, True) if any(map(_requests, kept)) or _SORRY.search(said) else found(
+        return Ask(LOOSE, True) if any(_requests(s) or _unplaced(s) for s in kept) or _SORRY.search(said) else found(
             TOLD, True, last if re.search(r"\byour (?:permission|consent|okay)\b", last) else "")
     if permission_question(said):
         return Ask(LOOSE)
@@ -1372,6 +1557,11 @@ def read_ask(text: str, open_subject: bool, strayed: bool = False,
     if open_subject and _only_reasons(_LEADING_ACK.sub("", said)):
         return Ask(EXPLAINED)
     return Ask(ELSEWHERE)
+
+
+def about_this(text: str) -> bool:
+    """Whether what is said next is said to an announcement, or to a question about it."""
+    return read_ask(text, False).kind not in (ELSEWHERE, NOTED, EXPLAINED)
 
 
 # ---- the reply -----------------------------------------------------------------------
@@ -1591,9 +1781,9 @@ def objects(reply: str) -> bool:
     return any(rx.search(reply) for rx in _REPLY_OBJECTS) or bool(_CHANGED_MIND.search(reply))
 
 
-def only_second_hand(reply: str) -> bool:
-    """Whether every objection in a reply is reported, or an example of one."""
-    return objects(reply) and not objects(" ".join(s for s in sentences(reply) if not _second_hand(s)))
+def only_examples(reply: str) -> bool:
+    """Whether every objection in a reply is an example of one, and not the speaker's own."""
+    return objects(reply) and not objects(" ".join(s for s in sentences(reply) if not _second_hand(s, direct=True)))
 
 
 _PLAIN_NO = re.compile(rf"(?:(?:oh|um|uh|well|goodness|gosh|heavens),? )*no(?:,? {_DEAR})?\s*[.!]?")
@@ -1611,8 +1801,14 @@ def read_reply(reply: str, ask: Ask, names: frozenset[str] = frozenset()) -> str
     AGREES and DECLINES are both earned. UNSURE has a no, a condition or a
     hedge in it and may be an objection. UNCLEAR is simply not an answer.
     """
+    if ask.kind == WARY:
+        return _read_wary(reply, ask, names)
     if objects(reply):
         return DECLINES
+    if ask.offer and not _LEAVE_IT.search(reply):
+        # "I can stop if you want." "Yes, that's fine." It may be fine to stop.
+        answer = read_reply(reply, replace(ask, offer=""), names)
+        return UNSURE if answer == AGREES else answer
     kind, reply = ask.kind, _hear_grants(reply)
     if ask.against:
         if re.match(rf"(?:(?:yes|yeah|yep|well|actually|um|uh|oh),? )*{ask.against}(?:,? (?:yes|yeah|actually|sorry))*\s*(?:$|[.!,])", reply):
@@ -1657,6 +1853,28 @@ def read_reply(reply: str, ask: Ask, names: frozenset[str] = frozenset()) -> str
         return UNSURE
     open_question = leftover.endswith("?") and (kind != TOLD or bool(_SURPRISED.search(reply)))
     return UNSURE if open_question or "no" in kinds or _REPLY_OPEN.search(leftover) else UNCLEAR
+
+
+def _read_wary(reply: str, ask: Ask, names: frozenset[str]) -> str:
+    """
+    What is said to a question about the recording that did not ask to make it.
+
+    Never AGREES. A plain no to "are you upset?" and a sentence that is plainly about
+    something else claim nothing, and all the rest is for a person to hear.
+    """
+    if ask.offer:
+        return UNSURE if accepts_stopping(reply, ask.offer) else UNCLEAR
+    if objects(reply):
+        return DECLINES
+    heard = _hear_grants(reply)
+    if _ONLY_NOISE.fullmatch(heard) or all(map(_is_business, sentences(heard))):
+        return UNCLEAR
+    kinds, leftover = _words_of(heard, names)
+    plain_no = "no" in kinds or "none" in kinds or bool(re.match(rf"(?:\w+,? )?{_NOT_A_BIT}\b", heard)) or _GRANTED in heard
+    if ask.no_is_fine and plain_no and "yes" not in kinds and (
+            not leftover or not _REPLY_OPEN.search(re.sub(_NOT_A_BIT, " ", leftover))):
+        return UNCLEAR
+    return UNSURE
 
 
 def seconds(reply: str) -> bool:
