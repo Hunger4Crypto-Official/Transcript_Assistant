@@ -393,6 +393,19 @@ def test_a_dropped_quote_is_counted_and_not_logged(tmp_path, monkeypatch):
     assert "dropped 1 quote(s)" in log and "marmalade" not in log
 
 
+def test_a_key_the_model_made_up_is_counted_and_not_logged(tmp_path, monkeypatch, caplog):
+    class Rambling(CoachingLLM):
+        def __call__(self, cfg, system, user, local_only=False, max_tokens=None):
+            payload, response = super().__call__(cfg, system, user, local_only, max_tokens)
+            return {**payload, "he said marmalade": 1}, response
+
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, Rambling())
+    drop(cfg, "dinner.txt", FAMILY_DINNER)
+    with caplog.at_level("DEBUG", logger="plaud_bridge"):
+        _run(cfg)
+    assert "ignoring 1 unexpected key(s)" in caplog.text and "marmalade" not in caplog.text
+
+
 def test_words_an_earlier_version_put_in_error_messages_are_removed(sandbox):
     cfg, _ = sandbox
     drop(cfg, "dinner.txt", FAMILY_DINNER)

@@ -118,6 +118,28 @@ def test_unusable_score_entries_are_ignored_and_keywords_carry_full_weight(
     assert result.cost_usd == pytest.approx(0.001)
 
 
+def test_a_reply_that_breaks_partway_counts_for_nothing_and_is_not_repeated(
+        tmp_path, monkeypatch, caplog):
+    """
+    The conversion error quotes the value it could not convert, which is something
+    a model wrote about the conversation, and the log is not the vault. The score
+    before it is not an answer either: a model said 0.9 and then stopped.
+    """
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _install(monkeypatch, {"scores": [
+        {"profile_id": "insurance_agent", "score": 0.9, "evidence": ["marmalade"]},
+        {"profile_id": "husband", "score": "high, he told her about marmalade"},
+    ]})
+    with caplog.at_level(logging.DEBUG):
+        result = route(_transcript(DENSE_WORK), cfg)
+
+    assert any("not in the expected shape (ValueError)" in r.getMessage() for r in caplog.records)
+    assert "marmalade" not in caplog.text
+    assert result.classified is False
+    agent = next(m for m in result.matches if m.profile_id == "insurance_agent")
+    assert agent.llm_score == 0.0 and "marmalade" not in str(agent.evidence)
+
+
 def test_nothing_clearing_its_threshold_files_under_the_fallback(tmp_path, monkeypatch, caplog):
     cfg, _ = build_sandbox(tmp_path, monkeypatch)
     _install(monkeypatch, {"scores": [

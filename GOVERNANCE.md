@@ -728,7 +728,9 @@ both go through those two, so a store that is in neither is a leak.
    keyword matching. Any keyword of a profile that forbids the cloud keeps the
    recording local, and any keyword of one that encrypts encrypts it
    (`Recording.routing_doubts`). With no such word it is still local, unless the
-   person named the file after a profile that permits the cloud.
+   person named the file after a profile that permits the cloud. Routing asks once per
+   episode, so one episode without an answer is enough
+   (`Recording.partly_unclassified`), and a reply that breaks partway is no answer.
 3. *An id is checked before it finds or deletes anything* (`models.is_recording_id`),
    and nothing outside the data folders is played, the rule ADR-020 has for deleting.
 4. *An error message holds none of what was said.* Not what a model answered, not a

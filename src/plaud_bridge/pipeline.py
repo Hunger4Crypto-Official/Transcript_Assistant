@@ -454,6 +454,7 @@ class Pipeline:
                 if current is None or match.confidence > current.confidence:
                     best[match.profile_id] = match
             rec.routing_doubts += [p for p in result.doubts if p not in rec.routing_doubts]
+            rec.partly_unclassified = rec.partly_unclassified or not result.classified
 
         rec.routes = sorted(best.values(), key=lambda m: -m.confidence)
         rec.stage = Stage.ROUTED

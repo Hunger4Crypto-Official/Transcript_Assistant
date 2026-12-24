@@ -316,6 +316,9 @@ class Recording:
     # Profiles whose words are in this recording and that no model ruled out. Not
     # matches: they do not govern it. See router.route.
     routing_doubts: list[str] = field(default_factory=list)
+    # Some of it was matched on keywords alone: routing asks a model once per
+    # episode, and an answer about the morning says nothing about the evening.
+    partly_unclassified: bool = False
     analyses: list[ProfileAnalysis] = field(default_factory=list)
 
     total_cost_usd: float = 0.0
@@ -370,6 +373,7 @@ class Recording:
             transcript=Transcript.from_dict(d["transcript"]) if d.get("transcript") else None,
             routes=[RouteMatch.from_dict(r) for r in d.get("routes") or []],
             routing_doubts=list(d.get("routing_doubts") or []),
+            partly_unclassified=bool(d.get("partly_unclassified", False)),
             compliance=ComplianceVerdict.from_dict(d.get("compliance") or {}),
             analyses=[ProfileAnalysis.from_dict(a) for a in d.get("analyses") or []],
             total_cost_usd=float(d.get("total_cost_usd", 0.0)),
@@ -464,6 +468,7 @@ class Recording:
             "transcript": transcript,
             "routes": routes,
             "routing_doubts": self.routing_doubts,
+            "partly_unclassified": self.partly_unclassified,
             "episodes": episodes,
             "compliance": compliance,
             "analyses": analyses,

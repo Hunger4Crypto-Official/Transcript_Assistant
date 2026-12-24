@@ -51,6 +51,8 @@ class RoutingResult:
     # Profiles whose keywords appear and that no model scored: not matched, and
     # not ruled out either. The gate decides what that means for privacy.
     doubts: list[str] = field(default_factory=list)
+    # Whether a model weighed this text at all. With no text there was nothing to weigh.
+    classified: bool = True
 
 
 @dataclass
@@ -167,8 +169,15 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
                 llm_scores[pid] = max(0.0, min(1.0, float(entry.get("score", 0.0))))
                 evidence[pid] = [str(e) for e in (entry.get("evidence") or [])][:4]
         except (LLMError, AttributeError, ValueError, TypeError) as exc:
-            log.warning("LLM routing failed, falling back to keywords only: %s", exc)
+            # Python quotes the value it could not convert, and here that is what a
+            # model wrote about the conversation. Only our own errors are repeated.
+            log.warning("LLM routing failed, falling back to keywords only: %s",
+                        exc if isinstance(exc, LLMError)
+                        else f"the reply was not in the expected shape ({type(exc).__name__})")
             use_llm = False
+            # Half a reply is not half an answer: what it said before it broke
+            # would otherwise read as a model having classified the recording.
+            llm_scores, evidence = {}, {}
 
         # A reply that parsed but scored nothing usable is the same situation as
         # a reply that never arrived, and it has to be treated the same way.
@@ -247,4 +256,4 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
         matches = [RouteMatch(profile_id=fallback, confidence=0.0, evidence=["no confident match"])]
 
     log.info("routed to %s", ", ".join(f"{m.profile_id}={m.confidence:.2f}" for m in matches))
-    return RoutingResult(matches=matches, cost_usd=cost_usd, doubts=doubts)
+    return RoutingResult(matches=matches, cost_usd=cost_usd, doubts=doubts, classified=use_llm)

@@ -319,7 +319,8 @@ def extract(transcript: Transcript, profile: Profile, cfg,
 
     unexpected = set(data) - set(profile.field_keys)
     if unexpected:
-        log.debug("profile %s: ignoring unexpected keys %s", profile.id, sorted(unexpected))
+        # Counted, not named: a model can put anything in a key, what was said included.
+        log.debug("profile %s: ignoring %d unexpected key(s)", profile.id, len(unexpected))
 
     return ProfileAnalysis(
         profile_id=profile.id,

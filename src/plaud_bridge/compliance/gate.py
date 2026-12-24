@@ -278,11 +278,13 @@ class ComplianceGate:
                 "local-only: it uses words from " + ", ".join(private)
                 + ", and no model ruled that out"
             )
-        if any(r.llm_score > 0 for r in rec.routes):
+        scored = any(r.llm_score > 0 for r in rec.routes)
+        if scored and not rec.partly_unclassified:
             return False, ""
         named, _why = named_for_cloud(self.cfg, rec.source_name)
         return not named, "" if named else (
-            "local-only: matched on keywords alone, because no model could classify it"
+            "local-only: matched on keywords alone, because no model could classify "
+            + ("part of it" if scored else "it")
         )
 
     def redact_for_llm(self, text: str, profile) -> tuple[str, dict[str, int]]:

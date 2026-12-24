@@ -54,7 +54,8 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
   which may use the cloud. Every one of them now decides from all of a recording's
   profiles. The digest and brief say how many they left out. Entries already in a
   memory ledger are removed before it is next used for a cloud prompt.
-- **A recording no model could classify is not sent to the cloud.** With a cloud key
+- **A recording no model could classify is not sent to the cloud**, and neither is one
+  where the model answered for some of the day and not the rest. With a cloud key
   and no local model, a few everyday words were enough to file a family recording
   as Sales Trainer, unencrypted, and send it. Now it stays local, and is encrypted
   if it uses any word of a profile that encrypts. To have a coaching session

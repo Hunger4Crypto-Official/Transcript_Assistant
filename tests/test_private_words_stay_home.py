@@ -254,6 +254,46 @@ def test_without_any_private_word_a_guess_still_does_not_reach_the_cloud(tmp_pat
     assert any("matched on keywords alone" in r for r in filed["compliance"]["reasons"])
 
 
+COACHING_MORNING = "\n".join(
+    f"[00:{m:02d}:00] Sasson: Let us roleplay the close, then debrief the script." for m in range(8))
+PRIVATE_EVENING = "\n".join(
+    f"[03:{m:02d}:00] Dana: We were close to splitting up, and every activity is a script. "
+    "Next time just say it." for m in range(8))
+
+
+@pytest.mark.parametrize("evening,kept_local", [("silent", True), ("broken", True), ("scored", False)])
+def test_a_model_that_read_the_morning_has_not_read_the_evening(
+    tmp_path, monkeypatch, evening, kept_local
+):
+    """
+    Routing asks once per episode. One answer used to stand for the whole day, so
+    an evening the model never classified went to the cloud on the morning's score.
+    """
+    analysed = []
+
+    def flaky(cfg, system, user, local_only=False, max_tokens=None):
+        if '"scores"' not in user:
+            analysed.append(local_only)
+            return {"session_type": "roleplay"}, LLMResponse(provider="stub", model="stub")
+        scores = [{"profile_id": "sales_trainer", "score": 0.95}] + [
+            {"profile_id": p, "score": 0.0} for p in ("husband", "father", "insurance_agent")]
+        if "splitting up" in user and evening == "silent":
+            raise LLMError("the model is busy")
+        if "splitting up" in user and evening == "broken":
+            scores[1]["score"] = "high"
+        return {"scores": scores}, LLMResponse(provider="stub", model="stub")
+
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, flaky)
+    filed = _filed(cfg, "REC0099.txt", f"{COACHING_MORNING}\n{PRIVATE_EVENING}\n")
+    assert len(filed["episodes"]) > 1 and filed["routes"][0]["llm_score"] == 0.95
+    assert not set(filed["routing_doubts"]) & {"husband", "father"}, "the case has changed"
+    assert filed["compliance"]["force_local_processing"] is kept_local
+    assert analysed and set(analysed) == {kept_local}
+    assert any("classify part of it" in r for r in filed["compliance"]["reasons"]) is kept_local
+    # Asked again from the stored record, the gate has to be able to say the same.
+    assert Recording.from_dict(filed).partly_unclassified is kept_local
+
+
 def test_naming_the_file_is_how_a_person_permits_the_cloud(tmp_path, monkeypatch):
     sent = []
 
