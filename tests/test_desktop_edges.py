@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import os
 import socket
 import sys
 import threading
@@ -395,7 +396,7 @@ def test_a_successful_apply_reports_it_and_schedules_the_servers_own_exit(live, 
                       checksum_url="http://127.0.0.1:9/z.sha256")
     monkeypatch.setattr(update, "check_for_update", lambda **_kw: info)
     applied = []
-    monkeypatch.setattr(update, "apply_update", lambda i: applied.append(i.version) or "restarting")
+    monkeypatch.setattr(update, "apply_update", lambda i, data_dir: applied.append((i.version, data_dir)) or "restarting")
     stopped = threading.Event()
     monkeypatch.setattr(live.app, "_shutdown_for_update", stopped.set)
 
@@ -404,7 +405,8 @@ def test_a_successful_apply_reports_it_and_schedules_the_servers_own_exit(live, 
     status, body, _ = _req(live, "/api/update/apply", method="POST", body={})
     assert status == 200
     assert json.loads(body) == {"applied": True, "message": "restarting"}
-    assert applied == ["v99.0.0"]
+    # Where the recordings are goes along, so an update never replaces that folder.
+    assert applied == [("v99.0.0", live.controller.base_dir)]
     assert stopped.wait(10), "the server never scheduled its own shutdown after applying"
 
 
@@ -1183,13 +1185,12 @@ def test_the_frozen_windows_apply_stages_verifies_writes_the_script_and_hands_of
         message = update.apply_update(_info(base), spawn=spawned.append)
 
     assert message == "updating to v99.0.0; the app will restart itself"
-    assert spawned == [staging / "apply-update.bat"]
+    script = staging / "apply-update.ps1"
+    running = Path(sys.executable)
+    assert spawned == [update.updater_command(
+        script, staging / update.ASSET_NAME, running.resolve().parent, running.name, os.getpid())]
     assert (staging / update.ASSET_NAME).read_bytes() == bundle
-    script = spawned[0].read_text(encoding="utf-8")
-    exe = Path(sys.executable).name
-    assert f'ren "%EXE%" "{exe}.old"' in script
-    assert str(staging / update.ASSET_NAME) in script
-    assert str(Path(sys.executable).resolve().parent) in script
+    assert script.read_text(encoding="ascii") == update.UPDATER_SCRIPT
 
 
 def test_a_frozen_windows_apply_with_a_bad_checksum_spawns_nothing(tmp_path, monkeypatch):
@@ -1205,5 +1206,4 @@ def test_a_frozen_windows_apply_with_a_bad_checksum_spawns_nothing(tmp_path, mon
         with pytest.raises(UpdateError, match="checksum"):
             update.apply_update(_info(base), spawn=spawned.append)
     assert spawned == []
-    assert not (staging / "apply-update.bat").exists()
-    assert not (staging / update.ASSET_NAME).exists()
+    assert not staging.exists(), "the refused download was left on disk"

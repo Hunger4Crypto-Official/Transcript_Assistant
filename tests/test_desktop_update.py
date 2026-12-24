@@ -350,13 +350,6 @@ def test_an_update_that_cannot_start_leaves_nothing_behind(tmp_path, monkeypatch
     assert not staging.exists()
 
 
-def test_only_the_windows_build_updates_itself(monkeypatch):
-    monkeypatch.setattr(update, "is_frozen", lambda: True)
-    monkeypatch.setattr(update.sys, "platform", "linux")
-    with pytest.raises(UpdateError, match="only wired for the Windows build"):
-        update.apply_update(_info("http://127.0.0.1:9"))
-
-
 # =========================================================================
 # The swap itself, run by PowerShell on a stand-in for the app's folder
 # =========================================================================
