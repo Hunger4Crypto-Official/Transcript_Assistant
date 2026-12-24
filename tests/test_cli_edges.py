@@ -17,7 +17,7 @@ import runpy
 import shutil
 import sys
 import wave
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -672,7 +672,7 @@ def test_forget_all_reports_a_refused_deletion_and_leaves_the_index_alone(held, 
 # retention --execute
 # =========================================================================
 def _expire_everything(cfg) -> list[Path]:
-    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     db = Database(cfg.path("database"))
     try:
         with db.tx() as cur:

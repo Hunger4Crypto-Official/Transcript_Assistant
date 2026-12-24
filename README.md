@@ -40,8 +40,8 @@ which is not a decision software should make.
 
 ```bash
 git clone <your-repo> plaud-bridge && cd plaud-bridge
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate      # Python 3.11 or newer
+pip install --require-hashes -r requirements/runtime.txt
 
 # ffmpeg is required
 brew install ffmpeg          # macOS
@@ -55,6 +55,22 @@ python run.py doctor
 
 `doctor` tells you exactly what is missing and what will break as a result.
 Fix every `FAIL` before your first real run.
+
+### Versions
+
+`requirements/runtime.txt` holds the exact version and checksum of every package,
+the ones CI tests, on Python 3.11 to 3.14. `requirements.txt` holds the same list as
+ranges that stop before the next major version. `requirements/dev.txt` is what the
+tests need and `requirements/windows.txt` what the Windows app is built from.
+
+On a Mac the locked versions need Apple silicon and macOS 14 or newer. On an older or
+Intel Mac, install the ranges instead: `pip install -r requirements.txt`.
+
+`make lock` resolves all three again (it needs [uv](https://docs.astral.sh/uv/)), and
+`make lock UPGRADE=1` moves them to the newest versions the ranges allow. Dependabot
+opens a pull request for both once a month. Warnings about a package with a known
+hole are a separate switch only the repository's owner has: on GitHub, **Settings >
+Advanced Security**, enable **Dependabot alerts** and **Dependabot security updates**.
 
 ### See it working before you record anything
 
@@ -604,7 +620,7 @@ older version will then refuse to read it, so the copy is the only way back:
    **before** you pull. A `backup` made by the old version is not enough: before
    this release it left out memory and `data/inbox/_processed`. One made by the
    new version is not a way back either, because making it converts the index.
-3. Pull, `pip install -r requirements.txt`, and run `python run.py doctor`.
+3. Pull, `pip install --require-hashes -r requirements/runtime.txt`, and run `python run.py doctor`.
 4. If you have a cron line that says `plaud-bridge run`, change it to
    `plaud-bridge watch --once`.
 

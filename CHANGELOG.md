@@ -7,6 +7,25 @@ to `watch --once`.
 
 ## Unreleased: versions, locks, and the Windows package
 
+- **Python 3.11 is the oldest version supported.** 3.10 stopped getting security
+  fixes in October 2026. 3.14 is tested now.
+- **Installs are reproducible.** `requirements/` has a lock file with checksums for
+  running, developing, and building the Windows app, and CI, the Windows build, and
+  the README install from them. Every range stops before the next major version.
+  Dependabot proposes updates.
+- **The Windows app can find what it carries.** The build left out the voice
+  detection model, so every local transcription would have failed, and put ffmpeg in
+  a folder the app never looked in. `PlaudBridge.exe --probe` uses each part and
+  fails when one does not work; the build runs it before offering the download.
+- **An update cannot leave the app broken.** It waits for the app's own process to
+  end, where it used to take a rename as proof, unpacks beside the old version
+  instead of over it, swaps the folders, and puts the old one back if the new one
+  does not start. It refuses to run when the recordings are inside the app's folder.
+- **Updates work from a private repository** with a token. The download ignored it.
+  The token goes to GitHub and is not repeated to the storage host it redirects to.
+- **The licence is declared in the form setuptools keeps.** The old one stops
+  building in February 2027.
+
 - **Speaker labels work with pyannote.audio 4, and need it.** Version 4 renamed the
   token argument and wrapped the result, so every recording came back in one voice
   with only a line in the log. An older version is now named by the readiness

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -54,7 +54,7 @@ def _process(cfg, pipe, name: str, body: str) -> str:
 
 
 def _expire(db, recording_id: str, *kinds: str) -> None:
-    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     with db.tx() as cur:
         for kind in kinds or ("transcript", "analysis", "source", "audio"):
             cur.execute("UPDATE artifacts SET expires_at=? WHERE recording_id=? AND kind=?",

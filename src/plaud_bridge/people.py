@@ -38,7 +38,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import viz
@@ -495,7 +495,7 @@ def _roster_charts(people: list[Person], today=None) -> str:
     """
     if not people:
         return ""
-    today = today or datetime.now(timezone.utc).date()
+    today = today or datetime.now(UTC).date()
     shown = people[:_ROSTER_CHART_LIMIT]
 
     rows = [
@@ -548,7 +548,7 @@ def _person_charts(person: Person) -> str:
 
 
 def _roster_markdown(people: list[Person], heading: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     out: list[str] = [f"# {heading}", ""]
 
     if not people:

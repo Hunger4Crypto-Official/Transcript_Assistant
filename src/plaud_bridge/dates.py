@@ -14,7 +14,7 @@ two dates that are possible the earlier is the better one.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Where a date came from, as stored in the record and shown beside it.
@@ -30,7 +30,7 @@ _IN_NAME = re.compile(
     r"(?:[ _T-]+(?:at[ _]+)?([01]\d|2[0-3])[-:._h]?([0-5]\d)(?:[-:._]?([0-5]\d))?(?!\d))?"
 )
 _SLACK = timedelta(days=1)      # clocks, time zones, and a recorder that rounds
-_EARLIEST = datetime(2000, 1, 1, tzinfo=timezone.utc)
+_EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 def from_name(name: str, file_date: datetime) -> datetime | None:
@@ -45,10 +45,10 @@ def from_name(name: str, file_date: datetime) -> datetime | None:
         return None             # the thirtieth of February
     if hour is not None:
         return date.replace(hour=int(hour), minute=int(minute),
-                            second=int(second or 0)).astimezone(timezone.utc)
+                            second=int(second or 0)).astimezone(UTC)
     if file_date.astimezone().date() == date.date():
         return file_date        # the same day, and the file knows the time
-    return date.replace(hour=12).astimezone(timezone.utc)
+    return date.replace(hour=12).astimezone(UTC)
 
 
 def recorded_when(name: str, file_date: datetime,
@@ -70,12 +70,12 @@ def parse_given(text: str, now: datetime | None = None) -> datetime:
     except ValueError as exc:
         raise ValueError("that is not a date") from exc
     try:
-        when = when.astimezone(timezone.utc)
+        when = when.astimezone(UTC)
     except (OSError, OverflowError, ValueError) as exc:
         # The last day there is, or on Windows any day before 1970, which its
         # own time zone cannot be worked out for.
         raise ValueError("a recording cannot have that date") from exc
-    if when > (now or datetime.now(timezone.utc)) + _SLACK:
+    if when > (now or datetime.now(UTC)) + _SLACK:
         raise ValueError("a recording cannot have been made in the future")
     if when.year < 1900:
         raise ValueError("that date is too long ago to be right")

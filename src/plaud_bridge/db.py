@@ -20,7 +20,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -358,7 +358,7 @@ class Database:
                    ON CONFLICT(content_hash) DO UPDATE SET
                      recording_id=excluded.recording_id, scope=excluded.scope,
                      at=excluded.at""",
-                (content_hash, recording_id, scope, datetime.now(timezone.utc).isoformat()),
+                (content_hash, recording_id, scope, datetime.now(UTC).isoformat()),
             )
 
     def release_scope(self, content_hash: str) -> str | None:
@@ -538,7 +538,7 @@ class Database:
                     kind,
                     self._stored(path),
                     1 if encrypted else 0,
-                    datetime.now(timezone.utc).isoformat(),
+                    datetime.now(UTC).isoformat(),
                     expires_at.isoformat() if expires_at else None,
                 ),
             )
@@ -555,7 +555,7 @@ class Database:
         with self.tx() as cur:
             cur.execute(
                 "INSERT INTO spend(at,source,provider,model,cost_usd) VALUES (?,?,?,?,?)",
-                (datetime.now(timezone.utc).isoformat(), source, provider, model,
+                (datetime.now(UTC).isoformat(), source, provider, model,
                  float(cost_usd or 0.0)),
             )
 
@@ -564,7 +564,7 @@ class Database:
         with self.tx() as cur:
             cur.execute(
                 "INSERT INTO audit(at,recording_id,action,detail,actor) VALUES (?,?,?,?,?)",
-                (datetime.now(timezone.utc).isoformat(), recording_id, action, detail, actor),
+                (datetime.now(UTC).isoformat(), recording_id, action, detail, actor),
             )
 
     # ---- reads ------------------------------------------------------------
@@ -587,7 +587,7 @@ class Database:
             sql.append("AND rt.profile_id = ?")
             params.append(profile_id)
         if since_days is not None:
-            cutoff = (datetime.now(timezone.utc) - timedelta(days=since_days)).isoformat()
+            cutoff = (datetime.now(UTC) - timedelta(days=since_days)).isoformat()
             sql.append("AND COALESCE(r.recorded_at, r.ingested_at) >= ?")
             params.append(cutoff)
         if until is not None:
@@ -659,7 +659,7 @@ class Database:
             sql.append("AND actor = ?")
             params.append(actor)
         if since_days is not None:
-            cutoff = (datetime.now(timezone.utc) - timedelta(days=since_days)).isoformat()
+            cutoff = (datetime.now(UTC) - timedelta(days=since_days)).isoformat()
             sql.append("AND at >= ?")
             params.append(cutoff)
         sql.append("ORDER BY at DESC, id DESC LIMIT ?")
@@ -670,7 +670,7 @@ class Database:
             return [dict(r) for r in cur.fetchall()]
 
     def expired_artifacts(self, now: datetime | None = None) -> list[dict[str, Any]]:
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         with self.tx() as cur:
             cur.execute(
                 "SELECT a.*, r.stage FROM artifacts a JOIN recordings r ON r.id = a.recording_id "

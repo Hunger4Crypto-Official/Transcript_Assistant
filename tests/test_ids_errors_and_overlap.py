@@ -10,6 +10,7 @@ import io
 import json
 import socket
 import threading
+from datetime import UTC
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -395,7 +396,7 @@ def test_a_recording_held_by_an_earlier_version_gets_its_date_written_down(sandb
 
 
 def test_a_held_recording_dropped_in_again_keeps_the_date_it_had(sandbox):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     cfg, _ = sandbox
     text = CLIENT_CALL.split("\n", 2)[2]
@@ -406,7 +407,7 @@ def test_a_held_recording_dropped_in_again_keeps_the_date_it_had(sandbox):
         [row] = pipe.db.artifacts_for(rid := pipe.db.query()[0]["id"])
         page = cfg.path("quarantine") / rid / "WHY.md"
         # Held a while ago, and nobody has decided.
-        soon = datetime.now(timezone.utc) + timedelta(days=5)
+        soon = datetime.now(UTC) + timedelta(days=5)
         pipe.db.record_artifact(rid, row["kind"], row["path"], True, soon)
         written = page.read_text(encoding="utf-8")
         drop(cfg, "held.txt", text)

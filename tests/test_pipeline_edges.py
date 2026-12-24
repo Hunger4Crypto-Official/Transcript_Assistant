@@ -11,7 +11,7 @@ queue to one bad file, and never quietly leave something in the clear.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -45,7 +45,7 @@ def pipe(tmp_path, monkeypatch):
 def _rec(rid="rec_hand", *, profile="sales_trainer", encrypt=False, text="spoken words") -> Recording:
     rec = Recording(id=rid, source_name=f"{rid}.txt", source_path=f"/inbox/{rid}.txt",
                     content_hash=f"hash-{rid}", kind="text",
-                    recorded_at=datetime(2026, 1, 2, tzinfo=timezone.utc))
+                    recorded_at=datetime(2026, 1, 2, tzinfo=UTC))
     rec.transcript = Transcript(segments=[Segment(0.0, 2.0, text, "Sasson")])
     rec.routes = [RouteMatch(profile_id=profile, confidence=0.9)]
     rec.compliance = ComplianceVerdict(governing_profile=profile, encrypt_at_rest=encrypt)

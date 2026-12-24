@@ -37,8 +37,8 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from enum import Enum
+from datetime import UTC, datetime, timedelta
+from enum import Enum, StrEnum
 from pathlib import Path
 
 import yaml
@@ -58,7 +58,7 @@ from ..storage import Vault, VaultError
 log: logging.Logger = get("desktop")
 
 
-class Brain(str, Enum):
+class Brain(StrEnum):
     """Which providers the analysis is allowed to use."""
 
     OFFLINE = "offline"   # a local model only; nothing leaves the machine
@@ -882,7 +882,7 @@ class AppController:
             until = sweeper.expires_at(art["kind"], cfg.profile(governing), when)
             db.record_artifact(recording_id, art["kind"], art["path"],
                                bool(art["encrypted"]), until)
-            if until and until <= datetime.now(timezone.utc):
+            if until and until <= datetime.now(UTC):
                 overdue.append({"audio": "original", "source": "original"}.get(
                     art["kind"], art["kind"]))
         return overdue

@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -18,7 +18,7 @@ from plaud_bridge.audio.prepare import probe_created
 from plaud_bridge.cli import main
 from plaud_bridge.pipeline import Pipeline
 
-UTC = timezone.utc
+UTC = UTC
 COPIED = datetime(2026, 12, 23, 18, 0, tzinfo=UTC)
 
 

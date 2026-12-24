@@ -44,7 +44,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -425,7 +425,7 @@ def _days_since(stamp: str) -> int:
         seen = date.fromisoformat(stamp[:10])
     except ValueError:
         return 0
-    return max(0, (datetime.now(timezone.utc).date() - seen).days)
+    return max(0, (datetime.now(UTC).date() - seen).days)
 
 
 # =========================================================================
@@ -555,7 +555,7 @@ def set_status(cfg, vault: Vault, followup_id: str, status: str, *,
 
     saved = _load_state(cfg, vault)
     match = _resolve(followup_id, items or [], saved)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     entry = dict(saved.get(match.id) or {})
     entry.update({
@@ -763,7 +763,7 @@ def _charts(items: list[FollowUp]) -> str:
 
 
 def _render_markdown(items: list[FollowUp], heading: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ordered = sorted(items, key=sort_key)
     open_items = [i for i in ordered if i.is_open]
     closed = [i for i in ordered if not i.is_open]
@@ -1127,7 +1127,7 @@ def _render_draft(items: list[FollowUp], subject: str, body: str, phrased_by: st
 
 
 def _draft_path(cfg, items: list[FollowUp], recording_id: str | None, fmt: str) -> Path:
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
     if recording_id:
         stem = recording_id
     elif len(items) == 1:

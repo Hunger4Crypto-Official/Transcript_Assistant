@@ -12,13 +12,13 @@ import json
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def new_id(prefix: str) -> str:
@@ -52,7 +52,7 @@ def format_stamp(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
 
 
-class Sensitivity(str, Enum):
+class Sensitivity(StrEnum):
     """Ordered. Higher ordinal wins when profiles collide on one recording."""
 
     LOW = "low"
@@ -65,7 +65,7 @@ class Sensitivity(str, Enum):
         return {"low": 0, "medium": 1, "high": 2, "maximum": 3}[self.value]
 
 
-class Stage(str, Enum):
+class Stage(StrEnum):
     INGESTED = "ingested"
     PREPARED = "prepared"
     TRANSCRIBED = "transcribed"
@@ -78,7 +78,7 @@ class Stage(str, Enum):
     FAILED = "failed"
 
 
-class ConsentStatus(str, Enum):
+class ConsentStatus(StrEnum):
     DETECTED = "detected"
     NOT_DETECTED = "not_detected"
     NOT_REQUIRED = "not_required"

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -117,7 +117,7 @@ def held(cfg, body: str = UNANNOUNCED, name: str = "held.txt") -> str:
 def test_a_held_original_is_encrypted_indexed_and_gone_from_the_inbox(box):
     cfg, _ = box
     path = drop(cfg, "held.txt", UNANNOUNCED)
-    twelve_years = datetime.now(timezone.utc) - timedelta(days=12 * 365)
+    twelve_years = datetime.now(UTC) - timedelta(days=12 * 365)
     os.utime(path, (twelve_years.timestamp(),) * 2)
     assert cli(cfg, "run") == 0
 
@@ -132,7 +132,7 @@ def test_a_held_original_is_encrypted_indexed_and_gone_from_the_inbox(box):
     # Old enough that the ordinary clock ran out years ago. It still gets its
     # days in front of a person, and then it goes.
     def due(days):
-        when = datetime.now(timezone.utc) + timedelta(days=days)
+        when = datetime.now(UTC) + timedelta(days=days)
         return db_do(cfg, lambda db: [i.path for i in RetentionSweeper(cfg, db).plan(when).items])
     assert due(0) == [] and due(29) == []
     assert due(31) == [str(source)]
@@ -146,7 +146,7 @@ def test_the_shorter_of_the_two_clocks_applies_to_a_held_original(box, held_days
     cfg._d["retention"]["held_days"] = held_days
     profile = cfg.profile("husband")
     profile.raw_audio_days = audio_days
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     until = RetentionSweeper(cfg, None).held_until(profile, now)
     assert until == (now + timedelta(days=expected) if expected else None)
 
@@ -251,7 +251,7 @@ def test_recordings_an_earlier_version_held_in_the_clear_are_put_away(box, monke
 def test_a_released_recording_is_processed_by_the_next_ordinary_run(box):
     cfg, _ = box
     path = drop(cfg, "held.txt", UNANNOUNCED)
-    last_week = datetime.now(timezone.utc) - timedelta(days=7)
+    last_week = datetime.now(UTC) - timedelta(days=7)
     os.utime(path, (last_week.timestamp(),) * 2)
     assert cli(cfg, "run") == 0
     rid = rows(cfg)[0]["id"]
@@ -422,7 +422,7 @@ def test_watch_leaves_a_failure_alone_for_a_while(box, monkeypatch):
     def age(db):
         with db.tx() as cur:
             cur.execute("UPDATE audit SET at=? WHERE action='failure'",
-                        ((datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(),))
+                        ((datetime.now(UTC) - timedelta(hours=2)).isoformat(),))
     db_do(cfg, age)
     monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", PASSPHRASE)
     assert cli(cfg, "watch", "--once") == 0

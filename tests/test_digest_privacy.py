@@ -14,7 +14,7 @@ import re
 import threading
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -218,7 +218,7 @@ def busy(tmp_path, monkeypatch):
     cfg, _ = build_sandbox(tmp_path, monkeypatch, overrides={"digest": {"max_items_per_section": 40},
                                                              "brief": {"max_items_per_section": 40}})
     db = Database(cfg.path("database"))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for n in range(45):
         rec = Recording(id=f"rec_{n:02}", source_name=f"call-{n:02}.txt", content_hash=f"h{n}",
                         kind="text", recorded_at=now - timedelta(hours=n + 1), duration_seconds=600,
@@ -328,7 +328,7 @@ def test_a_review_reads_every_recording_in_its_window(tmp_path, monkeypatch, cap
     """It stopped at two hundred, and the statement that needed review was the 201st."""
     cfg, _ = build_sandbox(tmp_path, monkeypatch)
     db = Database(cfg.path("database"))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for n in range(203):
         rec = Recording(id=f"rec_{n:03}", source_name=f"call-{n:03}.txt", content_hash=f"h{n}",
                         recorded_at=now - timedelta(minutes=n + 1), stage=Stage.COMPLETE)

@@ -148,7 +148,10 @@ deliberately, confirm the test fails, restore. Restore with a `cp` backup —
 ## Environment
 
 - Remote container, recycled without warning. Rebuild: `python3 -m venv .venv &&
-  .venv/bin/pip install -e ".[dev]"`.
+  .venv/bin/pip install --require-hashes -r requirements/dev.txt &&
+  .venv/bin/pip install --no-deps --no-build-isolation -e .`
+- Changing a dependency: edit `pyproject.toml` and `requirements.txt` (or the `.in`
+  file), then `make lock`. `tests/test_packaging.py` fails when they disagree.
 - Network policy blocks huggingface.co, groq, azure. pypi and github work.
 - ffmpeg installs via apt. faster-whisper installs via pip.
 - Branch: `claude/build-out-feature-udg7jl`. Push with

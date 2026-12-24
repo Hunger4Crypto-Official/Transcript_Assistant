@@ -15,7 +15,7 @@ import io
 import json
 import shutil
 import tarfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -108,7 +108,7 @@ def test_state_files_is_empty_when_the_index_directory_does_not_exist(tmp_path):
 
 
 def test_the_default_backup_path_is_dated_and_lands_in_the_home_directory():
-    when = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
+    when = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
     path = default_backup_path(when)
     assert path.name == "plaud-backup-20260304-050607.pbb"
     assert path.parent == Path.home()

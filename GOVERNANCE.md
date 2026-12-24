@@ -791,6 +791,28 @@ decide, so the app says what fits and changes the config only when asked.
 
 ---
 
+## ADR-036: Versions are locked, and a new major version is a decision
+
+**Decision.** `pyproject.toml` and `requirements.txt` give ranges that stop before the
+next major version. `requirements/*.txt` give the exact versions and checksums that
+CI, the Windows build, and the README install.
+
+Two libraries broke this project without a commit. One release of av dropped an
+argument and every local transcription failed; one of pyannote.audio renamed an
+argument and every recording came back in one voice. Both installed cleanly.
+
+**What looks ahead.** A lock hides the next break as well as preventing it, so one CI
+job installs the newest versions the ranges allow and decodes real audio, and compares
+the published pyannote.audio with what this project calls. The stand-ins in the tests
+accept only what that comparison lists.
+
+**A library that reports use is told not to, in code.** pyannote.audio sends its makers
+the length of each recording unless an environment variable says otherwise. It is set
+before the library is imported and before each use, and is not a setting. Read what a
+new major version sends before raising its cap.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,

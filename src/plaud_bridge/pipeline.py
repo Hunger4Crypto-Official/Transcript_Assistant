@@ -22,7 +22,7 @@ import re
 import shutil
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .asr import transcribe
@@ -171,7 +171,7 @@ class Pipeline:
             return True
         last = self.db.audit_log(recording_id=existing["id"], action="failure", limit=1)
         return not last or (
-            datetime.now(timezone.utc) - datetime.fromisoformat(last[0]["at"])
+            datetime.now(UTC) - datetime.fromisoformat(last[0]["at"])
             >= timedelta(seconds=retry_wait)
         )
 
@@ -205,7 +205,7 @@ class Pipeline:
             size_bytes=stat.st_size,
             kind=kind,
         )
-        file_date = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+        file_date = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
         rec.recorded_at, rec.date_source = recorded_when(
             path.name, file_date,
             probe_created(path, self.audio.ffprobe) if kind == "audio" else None)

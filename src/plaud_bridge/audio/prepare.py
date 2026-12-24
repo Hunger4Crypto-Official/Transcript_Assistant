@@ -18,7 +18,7 @@ import math
 import shutil
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..logging_setup import get
@@ -96,7 +96,7 @@ def probe_created(path: Path, ffprobe: str = "ffprobe") -> datetime | None:
         when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (AudioError, KeyError, TypeError, ValueError):
         return None
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
 class AudioPreparer:

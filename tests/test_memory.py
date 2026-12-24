@@ -11,7 +11,7 @@ them fail rather than pass quietly.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -29,7 +29,7 @@ from plaud_bridge.memory import (
 from plaud_bridge.pipeline import Pipeline
 from plaud_bridge.storage import Vault, VaultError
 
-NOW = datetime(2026, 7, 27, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 7, 27, 9, 0, tzinfo=UTC)
 
 
 def _record(recording_id, profile_id, fields, *, when=NOW, source_name="rec.txt",

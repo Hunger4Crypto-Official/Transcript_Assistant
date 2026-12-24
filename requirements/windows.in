@@ -1,0 +1,4 @@
+# What the Windows app is built from and with.
+-r ../requirements.txt
+pyinstaller>=6.22,<7
+pillow>=13,<14

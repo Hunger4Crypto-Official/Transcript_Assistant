@@ -18,7 +18,7 @@ answers are encrypted, and without it those recordings are left whole.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ..db import holds_words
@@ -123,7 +123,7 @@ class RetentionSweeper:
 
     def expires_at(self, kind: str, profile, created: datetime | None = None) -> datetime | None:
         """Per-profile retention wins over the pipeline default."""
-        created = created or datetime.now(timezone.utc)
+        created = created or datetime.now(UTC)
         if kind in ("audio", "source"):
             # "source" is an imported transcript file. It is the same thing to
             # the person who dropped it in: the original they handed over.
@@ -151,14 +151,14 @@ class RetentionSweeper:
             return None
         if profile.raw_audio_days > 0:
             days = min(days, profile.raw_audio_days)
-        return (now or datetime.now(timezone.utc)) + timedelta(days=days)
+        return (now or datetime.now(UTC)) + timedelta(days=days)
 
     def plan(self, now: datetime | None = None, dry_run: bool = True) -> RetentionPlan:
         if not self.enabled:
             log.info("retention sweeping is disabled in config")
             return RetentionPlan(dry_run=dry_run)
 
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         plan = RetentionPlan(dry_run=dry_run)
         for row in self.db.expired_artifacts(now):
             path = Path(row["path"])
@@ -322,7 +322,7 @@ class RetentionSweeper:
         LONGEST window any profile asks for is the only reading that never
         deletes a record something still needs.
         """
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         days = max(
             [p.audit_log_days for p in self.cfg.profiles.values() if p.audit_log_days > 0]
             or [int(self.cfg.get("retention.default_audit_days", 730))]

@@ -38,7 +38,7 @@ the model sees, never to the copy you read.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import viz
@@ -540,7 +540,7 @@ def build_brief(cfg, db, archive, *, days: int = 7, include_personal: bool = Fal
     brief = Brief(
         days=int(days),
         include_personal=include_personal,
-        generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        generated_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M"),
     )
     notes: list[str] = []
 

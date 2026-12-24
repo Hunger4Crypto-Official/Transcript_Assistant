@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -301,7 +301,7 @@ def _age_days(row: dict[str, Any], now: datetime) -> float:
     except ValueError:
         return 0.0
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        when = when.replace(tzinfo=UTC)
     return max(0.0, (now - when).total_seconds() / 86400.0)
 
 
@@ -507,7 +507,7 @@ def retrieve(question: str, cfg, db, archive, *, profile: str | None = None,
             if entry not in result.unopened:
                 result.unopened.append(entry)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     candidates: list[Candidate] = []
 
     for row in rows:
@@ -1074,10 +1074,10 @@ def save_answer(answer: Answer, cfg, vault: Vault | None = None) -> Path:
             "plaintext. Set PLAUD_BRIDGE_PASSPHRASE and ask again."
         )
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     payload = json.dumps(
         {
-            "asked_at": datetime.now(timezone.utc).isoformat(),
+            "asked_at": datetime.now(UTC).isoformat(),
             "question": answer.question,
             "answer": answer.text,
             "confidence": answer.confidence,

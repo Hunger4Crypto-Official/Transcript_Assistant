@@ -22,7 +22,7 @@ Two guardrails you should know about before you share a digest with anyone:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..asr.confidence import Assessment
@@ -303,7 +303,7 @@ class DigestBuilder:
         if sections is None:
             sections = self._collect(opts)
         voice = self.cfg.voice
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         start = now - timedelta(days=opts.days)
 
         if opts.title:

@@ -37,7 +37,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import viz
@@ -493,7 +493,7 @@ def trend(cfg, db, archive, *, profile: str | None = None, days: int = DEFAULT_T
 
     report = TrendReport(
         days=days, owner_label=owner,
-        generated=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        generated=datetime.now(UTC).strftime("%Y-%m-%d %H:%M"),
     )
 
     total = db.count_recordings(profile_id=profile, since_days=days)
@@ -530,7 +530,7 @@ def trend(cfg, db, archive, *, profile: str | None = None, days: int = DEFAULT_T
     report.owner_recordings = len([m for m in report.recordings if m.owner_metrics])
     report.overall = _aggregate(report.recordings)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     edge = (now - timedelta(days=DELTA_WINDOW_DAYS)).date().isoformat()
     floor = (now - timedelta(days=2 * DELTA_WINDOW_DAYS)).date().isoformat()
     report.current = _aggregate([m for m in report.recordings if m.when >= edge])

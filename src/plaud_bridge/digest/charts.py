@@ -39,7 +39,7 @@ bookkeeping.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .. import viz
 from ..viz import fmt_minutes
@@ -112,7 +112,7 @@ def charts_html(
     """
     if not sections:
         return ""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
 
     def say(key: str, default: str) -> str:
         value = voice.get(f"digest.charts.{key}", default)

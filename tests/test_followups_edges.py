@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -51,7 +51,7 @@ class Bench:
         rec = Recording(
             id=recording_id, source_name=f"{recording_id}.txt",
             source_path=f"/inbox/{recording_id}.txt", content_hash=f"hash-{recording_id}",
-            kind="text", recorded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+            kind="text", recorded_at=datetime.now(UTC) - timedelta(days=days_ago),
         )
         rec.transcript = Transcript(segments=[Segment(0.0, 2.0, "spoken words", "Sasson")])
         rec.routes = [RouteMatch(profile_id=profile_id, confidence=0.9)]

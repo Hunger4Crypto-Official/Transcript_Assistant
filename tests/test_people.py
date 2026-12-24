@@ -14,7 +14,7 @@ open is reported rather than guessed at.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -83,7 +83,7 @@ def add_row(cfg, db, vault, recording_id, *, speakers, profile_id="insurance_age
         source_path=f"/inbox/{recording_id}.txt",
         content_hash=f"hash-{recording_id}",
         kind="text",
-        recorded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        recorded_at=datetime.now(UTC) - timedelta(days=days_ago),
     )
     rec.transcript = Transcript(segments=[
         Segment(i * 10.0, i * 10.0 + 6.0, f"talking about premiums and quotes {i}", spk)

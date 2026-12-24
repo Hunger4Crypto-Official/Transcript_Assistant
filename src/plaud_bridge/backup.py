@@ -47,7 +47,7 @@ import sqlite3
 import tarfile
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
@@ -109,7 +109,7 @@ class RestoreReport:
 
 
 def default_backup_path(now: datetime | None = None) -> Path:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     return Path.home() / f"plaud-backup-{now:%Y%m%d-%H%M%S}.pbb"
 
 
@@ -231,7 +231,7 @@ def create_backup(cfg, config_dir: Path, out: Path,
         manifest = {
             "format": FORMAT,
             "format_version": FORMAT_VERSION,
-            "created_at": (created_at or datetime.now(timezone.utc)).isoformat(),
+            "created_at": (created_at or datetime.now(UTC)).isoformat(),
             "tool_version": __version__,
             "pieces": {name: {"files": n} for name, n in counts.items()},
         }
