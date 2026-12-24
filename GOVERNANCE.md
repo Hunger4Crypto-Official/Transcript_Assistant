@@ -724,11 +724,12 @@ both go through those two, so a store that is in neither is a leak.
    drafts, briefs, digests, people, insights, search, and answers ask them there.
    A private recording is not filed into the memory of a profile whose prompts may
    use the cloud, and is taken out of one where an earlier version put it.
-2. *A match no model made never permits the cloud.* Routing without a local model is
+2. *A match no model made never permits the cloud, and is encrypted.* Routing without a local model is
    keyword matching. Any keyword of a profile that forbids the cloud keeps the
    recording local, and any keyword of one that encrypts encrypts it
-   (`Recording.routing_doubts`). With no such word it is still local, unless the
-   person named the file after a profile that permits the cloud. Routing asks once per
+   (`Recording.routing_doubts`). With no such word it is still both, unless the
+   person named the file after a profile that permits the cloud: a guess that is not
+   good enough to send the words out is not good enough to leave them readable. Routing asks once per
    episode, so one episode without an answer is enough
    (`Recording.partly_unclassified`), and a reply that breaks partway is no answer.
 3. *An id is checked before it finds or deletes anything* (`models.is_recording_id`),

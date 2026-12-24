@@ -286,7 +286,8 @@ almost nothing goes out:
   from it later: a memory briefing, a draft, a brief, an answer.
 - **A recording no model could classify stays local.** Without a local model,
   routing runs on keywords, and four everyday words are enough for Sales Trainer.
-  So a match on words alone never uses the cloud. With only a cloud key, naming
+  So a match on words alone never uses the cloud, and what is stored is encrypted,
+  which needs the passphrase. With only a cloud key, naming
   the file after the profile (`sales_trainer-july.mp3`) is what sends its analysis
   there; everything else is stored and searchable, and waits for a local model.
 
