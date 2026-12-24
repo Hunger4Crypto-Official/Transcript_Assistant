@@ -91,6 +91,14 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
   with a condition, an objection, or anything else in it ("Yes, if my wife
   agrees"). If several people answer, each has to have said yes. Expect some
   recordings that used to pass to be held.
+- **The question can be put many more ways.** "Would you be comfortable if I
+  recorded this?", "I've got the recorder going, any concerns?", "Permission to
+  record?" and the like are understood, and so are the ways people say yes to them:
+  "that'd be fine", "works for me", "I'm good with that", "no" to "any objections?".
+  A bare "okay", and a bare "yes" or "no" to "do you mind?", are still held.
+- **Two false yeses are gone.** "Yes, hello?" from somebody who did not hear the
+  question, and a yes to something raised after the announcement in a sentence of
+  its own ("So we can close Friday, is that alright?").
 - **Saying you do not mind is a yes.** "I don't have a problem with you recording"
   was held as a refusal, which no click releases. So were "I don't think it
   recorded", "don't let me forget to record the game", and your own "I don't want
@@ -100,7 +108,10 @@ to `watch --once`. ADR-034 has the reasoning for what follows.
   no", "not a chance" or "I have a problem with that" in reply.
 - **A possible objection is reported.** On a client call it holds the recording.
   On the other profiles the recording is processed, and the run says somebody may
-  have objected and around what time. Other warnings from the compliance gate now
+  have objected and around what time. That now includes any reply to "can I record
+  this?" that cannot be read, "that makes me nervous", "delete that", and "turn
+  that off" with nothing else it could be about, so expect the odd report about
+  nothing. Other warnings from the compliance gate now
   appear in the same place, instead of only in the log.
 
 ## Unreleased: what is kept, for how long, and under which passphrase

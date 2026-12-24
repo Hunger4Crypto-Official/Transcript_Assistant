@@ -168,11 +168,13 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None)
     announcer = turns[announced_at].speaker if announced_at is not None else None
     ask, asker = phrases.Ask(phrases.ELSEWHERE), ""
     settled: set[str] = set()
-    interrupted = strayed = False
+    interrupted = strayed = seconded = False
     for i, turn in enumerate(turns):
         who = turn.speaker
         if ask.kind and who != asker:
             answer = _answer(turn, ask, names, who in settled, interrupted)
+            if seconded and phrases.seconds(turn.text):
+                answer = phrases.AGREES
             if answer == phrases.DECLINES:
                 heard.refused_by = turn
                 return heard
@@ -181,6 +183,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None)
             if answer == phrases.AGREES:
                 settled.add(who)
                 heard.unsure.pop(who, None)
+            seconded = answer == phrases.AGREES
             to_owner = asker == announcer and announced_at is not None and i > announced_at
             if to_owner and answer != phrases.NO_ANSWER:
                 heard.answers[who] = answer
@@ -192,7 +195,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None)
 
         just_said = phrases.last_sentence(turns[i - 1].text) if i else ""
         still_open = bool(ask.kind) or phrases.raises_recording(just_said)
-        now = phrases.read_ask(turn.text, still_open, strayed)
+        now = phrases.read_ask(turn.text, still_open, strayed, names)
         if now.kind in (phrases.NOTED, phrases.ELSEWHERE) and phrases.confirms(just_said, turn.text):
             now = phrases.Ask(phrases.TOLD)
         if who == asker or not ask.kind or now.names_it:
@@ -200,7 +203,8 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None)
                 interrupted = False  # "Just for my notes." The question stands.
                 continue
             strayed = strayed and not now.names_it
-            ask, asker, settled, interrupted = now, who, set(), False
+            ask, asker, settled = now, who, set()
+            interrupted = seconded = False
     return heard
 
 
@@ -244,7 +248,9 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
                  == phrases.REFUSED),
                 turn.verbatim,
             ))
-        if found == phrases.DOUBTFUL:
+        if found == phrases.DOUBTFUL or not by_owner and phrases.pushes_back(
+                turn.text, turns[i - 1].text if i else "",
+                turns[i + 1].text if i + 1 < len(turns) else ""):
             _doubt(result, turn)
 
     # Whose announcement counts. COMPLIANCE section 1 requires that YOU announce

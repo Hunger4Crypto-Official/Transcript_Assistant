@@ -622,7 +622,9 @@ every word of the reply has to be one the parser knows, so a new way of saying n
 can never be read as a yes. A refusal needs a negative that governs recording this
 conversation, or a no to somebody who asked to. What may be an objection and is
 not clearly one holds a client call, and elsewhere is reported to the person as a
-problem of the run, because nothing later would bring it up. And when no routing model
+problem of the run, because nothing later would bring it up. A reply to the
+question that the parser cannot read is one of those: a report about nothing costs
+a minute, and an objection nobody hears about cannot be put right. And when no routing model
 ruled on a consent-requiring profile, any of its keywords is enough to apply its
 rule, because the alternative was a client call filed where nobody asks.
 

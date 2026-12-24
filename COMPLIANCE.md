@@ -50,13 +50,19 @@ The consent detector scans the first 90 seconds for three things:
    | "Is that okay?" | "I'm not sure", "I guess", "Yes, if my wife agrees" | not consent |
    | "Do you mind?" | "Not at all", "Go ahead" | consent |
    | "Do you mind?" | a bare "Yes" or "No" | not consent |
+   | "Any objections?" | "No", "None" | consent |
+   | "Would it bother you?" | "It would", "Yes, it would" | **refusal** |
+   | any of them | "Okay", "Mm-hm", "Fine", and nothing else | not consent |
+   | any of them | something it does not understand | not consent, and reported as a possible objection |
    | "Is this a good time?" | anything | not consent |
 
    **Every word of the yes has to be understood.** A reply is consent when it is
    plain agreement and nothing else: one condition, one "but", or one clause the
    software cannot place, and it is not consent. A sentence of its own that goes
-   straight on to business ("Yes, that's fine. My premium went up") does not
-   spoil it.
+   straight on to business or to everyday things ("Yes, that's fine. My premium
+   went up", "Sure. How was your weekend?") does not spoil it. Anything the
+   software cannot place does, so expect to release some honest yeses by hand:
+   "Of course. My memory's not what it was" waits for you.
 
    **The yes has to answer the question about recording**, or follow a plain
    statement that you are recording. A yes to your *next* question is not an
@@ -123,7 +129,10 @@ it even legal to record me?" is not clearly a refusal. On a client call it is no
 consent either, so the recording is held, and the reason says around what time to
 listen. On every other profile the recording is processed, and the run tells you,
 in the app and on the command line, that somebody may have objected, when, and
-how to delete everything if they did. Phrases are matched, so an unusual way of
+how to delete everything if they did. When somebody has just been told or asked
+about the recording, a reply the software cannot read is reported too, and so are
+short orders that may be about the recorder ("turn that off", "delete it"). That
+means some reports are about nothing. Phrases are matched, so an unusual way of
 objecting can still be missed on those profiles. Listen to the start of a
 recording if you have any doubt about it.
 
