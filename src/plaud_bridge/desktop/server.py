@@ -169,6 +169,8 @@ class AppServer:
         # a default for a tool holding recordings.
         self._extra_hosts: set[str] = set()
         self.lan_url = ""
+        # The page that brought the browser here. See launch._open_browser.
+        self.forwarder: Path | None = None
         self.controller.ensure_installed()
 
     def enable_phone(self, lan_ip: str, port: int) -> str:
@@ -385,6 +387,8 @@ class AppServer:
                                         b"This address alone is not enough, because other people "
                                         b"may share this computer.", "text/plain")
                         return
+                    if app.forwarder:
+                        app.forwarder.unlink(missing_ok=True)
                     self._send(200, _PAGE.replace("__TOKEN__", app.token)
                                .replace("__MAX_UPLOAD__", str(_MAX_UPLOAD_BYTES)).encode("utf-8"),
                                "text/html; charset=utf-8")
@@ -924,7 +928,15 @@ _PAGE = r"""<!doctype html>
     border-radius:99px; border:1px solid var(--line); color:var(--muted); }
   .badge.refusal, .badge.failed { color:var(--on); background:var(--bad); border-color:transparent; }
   .badge.possible-objection { color:var(--on); background:var(--bad); border-color:transparent; }
-  .said { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; margin:.5rem 0; }
+  .said { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; margin:.5rem 0; scroll-margin-top:5rem; }
+  /* On a phone the held list stacks, so that no word of what was said is off the edge. */
+  @media (max-width:640px) {
+    #heldlist table, #heldlist tbody, #heldlist tr:not([hidden]), #heldlist td { display:block; }
+    #heldlist tr:first-child { display:none; }
+    #heldlist td { border:0; padding:3px 0; }
+    #heldlist td:last-child { border-bottom:1px solid var(--line); padding-bottom:9px; }
+    .said { scroll-margin-top:11rem; }
+  }
   .badge.no-announcement { color:var(--on); background:var(--warn); border-color:transparent; }
   .badge.static-gate { color:var(--on); background:var(--warn); border-color:transparent; }
   .badge.personal { color:#fff; background:#9f3a6d; border-color:transparent; }
@@ -1226,9 +1238,9 @@ _PAGE = r"""<!doctype html>
         <button class="small" onclick="loadHeld()">Refresh</button>
       </div>
       <p class="detail">The consent gate held these. Releasing one is you affirming, as a person,
-      that consent was actually obtained. Where someone <b>may</b> have objected, you are shown what
-      was said first. Recordings where someone <b>objected</b> cannot be
-      released here at all.</p>
+      that consent was actually obtained, so you are shown what was said at the start first. The app
+      does not know every way to object: read it even where it found nothing. Recordings where
+      someone <b>objected</b> cannot be released here at all.</p>
       <div id="heldlist" class="empty" aria-live="polite">loading...</div>
     </div>
   </div>
@@ -1804,27 +1816,31 @@ async function loadHeld(){
     if(e.released) act='<span class="detail">released; press Process</span>';
     else if(e.klass==="refusal") act='<span class="detail">not releasable here</span>';
     else if(e.blocked) act=`<div class="detail">Not releasable yet: ${esc(e.blocked)}</div>`;
-    else if(e.has_media&&e.klass==="possible-objection")
-      act=`<button class="small" onclick="heldWords('${esc(e.id)}')">Read what was said</button>`;
-    else if(e.has_media) act=`<button class="small" onclick="heldAct('${esc(e.id)}','release')">Release</button>`;
+    else if(e.has_media) act=`<button class="small" onclick="heldWords('${esc(e.id)}',this)">Read what was said</button>`;
+    else act='<span class="detail">the original is no longer stored</span>';
     act+=` <button class="small danger" onclick="heldForget('${esc(e.id)}')">Forget</button>`;
     html+=`<tr><td>${openLink(e.id,"",e.source)}<div class="detail">${esc(e.when)} · ${esc(e.id)}</div>${
         e.due?'<div class="detail">original deleted on '+esc(e.due)+" if nobody decides</div>":""}</td>
-      <td>${badge}<div class="detail">${esc(e.reason)}</div><div id="said-${esc(e.id)}" aria-live="polite"></div></td><td>${act}</td></tr>`;}
+      <td>${badge}<div class="detail">${esc(e.reason)}</div></td><td>${act}</td></tr>
+      <tr id="said-${esc(e.id)}" hidden><td colspan="3" aria-live="polite"></td></tr>`;}
   el.innerHTML=html+"</table>";}
-async function heldWords(id){
-  const j=await POST("/api/quarantine/act",{id:id,action:"words"}), el=$("said-"+id);
+async function heldWords(id,btn){
+  const row=$("said-"+id), el=row.firstElementChild;
+  /* An earlier version did not keep the words. Reading the start of the audio again takes a while. */
+  row.hidden=false; btn.disabled=true; el.innerHTML='<div class="detail">reading...</div>';
+  const j=await POST("/api/quarantine/act",{id:id,action:"words"}); btn.disabled=false;
   if(!j.ok){el.innerHTML=`<div class="detail">${esc(j.error)}</div>`; return;}
-  el.innerHTML=`<pre class="said">${esc(j.words)}</pre>
-    <label class="detail" for="agreed-${esc(id)}">Read these words. If this person agreed to be recorded, type AGREED:</label>
+  el.innerHTML=`<pre class="said" tabindex="-1">${esc(j.words)}</pre>
+    <label class="detail" for="agreed-${esc(id)}">Read all of it. If this person agreed to be recorded, type AGREED:</label>
     <div class="row"><input id="agreed-${esc(id)}" type="text" autocomplete="off">
     <button class="small">Release</button></div>`;
-  const box=$("agreed-"+id); box.focus();
-  el.querySelector("button").onclick=()=>heldAct(id,"release",box.value);}
-async function heldAct(id,action,confirm){
-  const j=await POST("/api/quarantine/act",{id:id,action:action,confirm:confirm||""});
-  if(!j.ok&&confirm!==undefined){alert(j.error); return;}  /* the words stay on the page */
-  if(!j.ok) alert(j.error); else if(j.note) alert(j.note);
+  /* To where it starts, and not to the box under it, which would scroll past the words. */
+  const box=$("agreed-"+id), said=el.firstElementChild; said.focus({preventScroll:true}); said.scrollIntoView();
+  el.querySelector("button").onclick=()=>heldRelease(id,box.value);}
+async function heldRelease(id,confirm){
+  const j=await POST("/api/quarantine/act",{id:id,action:"release",confirm:confirm});
+  if(!j.ok){alert(j.error); return;}  /* the words stay on the page */
+  if(j.note) alert(j.note);
   loadHeld();}
 async function heldForget(id){
   const typed=prompt("This permanently deletes the recording and every trace of it.\nType FORGET to confirm:");

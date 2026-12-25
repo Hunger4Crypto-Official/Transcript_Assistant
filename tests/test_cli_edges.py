@@ -587,7 +587,7 @@ def test_the_listing_classifies_a_standing_consent_gate_that_is_off(tmp_path, mo
 
     rid = rows(cfg)[0]["id"]
     assert cli(cfg, "quarantine", "--release-all", "--yes") == 0
-    assert "cannot be released while a standing consent flag is off" in capsys.readouterr().out
+    assert "1 recording(s) cannot be released yet" in capsys.readouterr().out
     assert cli(cfg, "release", rid, "--yes") == 1
     assert "not released: the family_consent flag" in capsys.readouterr().out
     assert not list(cfg.path("inbox").iterdir()), "a blocked release still moved the file"

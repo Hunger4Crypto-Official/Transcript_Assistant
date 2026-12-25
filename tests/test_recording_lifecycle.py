@@ -143,7 +143,8 @@ def test_a_held_original_is_encrypted_indexed_and_gone_from_the_inbox(box):
         when = datetime.now(UTC) + timedelta(days=days)
         return db_do(cfg, lambda db: [i.path for i in RetentionSweeper(cfg, db).plan(when).items])
     assert due(0) == [] and due(29) == []
-    assert due(31) == [str(source)]
+    # What was said at the start goes on the same day as the original it came from.
+    assert set(due(31)) == {str(source), str(files(cfg, row["id"])["exchange"])}
 
 
 @pytest.mark.parametrize(("held_days", "audio_days", "expected"),
@@ -188,7 +189,13 @@ def test_a_held_recording_on_a_plaintext_profile_is_moved_and_private(box):
         assert kept.read_text() == UNANNOUNCED
         assert kept.stat().st_mode & 0o077 == 0, "anyone on the machine can read it"
         assert not (cfg.path("inbox") / "held.txt").exists()
-        assert pipe.db.artifacts_for(row["id"])[0]["path"] == str(kept)
+        paths = {a["kind"]: Path(a["path"]) for a in pipe.db.artifacts_for(row["id"])}
+        assert paths["source"] == kept
+        said = paths["exchange"]
+        assert said.parent == kept.parent and said.stat().st_mode & 0o077 == 0
+        assert "elimination period" in said.read_text() and list(cfg.path("vault").rglob("*")) == []
+        assert "elimination period" not in json.dumps(pipe.db.load(row["id"]))
+        assert "elimination period" not in (kept.parent / "WHY.md").read_text()
         # And it releases from there too, rather than from the vault.
         assert _release_media(cfg, pipe.db, row["id"]) == [cfg.path("inbox") / "held.txt"]
         assert not kept.parent.exists()
@@ -232,8 +239,9 @@ def test_recordings_an_earlier_version_held_in_the_clear_are_put_away(box, monke
     """The layout this replaces: a readable copy in the folder, one in the inbox, no artifact."""
     cfg, _ = box
     rid = held(cfg)
-    files(cfg, rid)["source"].unlink()
-    db_do(cfg, lambda db: db.drop_artifact(rid, "source"))
+    for kind, path in files(cfg, rid).items():
+        path.unlink()
+        db_do(cfg, lambda db, kind=kind: db.drop_artifact(rid, kind))
     old = cfg.path("quarantine") / rid / "held.txt"
     old.write_text(UNANNOUNCED)
 
@@ -244,13 +252,13 @@ def test_recordings_an_earlier_version_held_in_the_clear_are_put_away(box, monke
     monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", PASSPHRASE)
     assert cli(cfg, "run") == 0
     assert readable_copies(cfg, "four hundred thousand") == []
-    assert files(cfg, rid)["source"].exists()
+    assert set(files(cfg, rid)) == {"source", "exchange"}
 
     # And again when there is nothing left to put away.
     files(cfg, rid)["source"].unlink()
     db_do(cfg, lambda db: db.drop_artifact(rid, "source"))
     assert cli(cfg, "run") == 0
-    assert files(cfg, rid) == {}
+    assert "source" not in files(cfg, rid)
 
 
 # =========================================================================
@@ -399,7 +407,7 @@ def test_an_inbox_file_that_cannot_be_read_does_not_stop_forget(box, monkeypatch
 
     monkeypatch.setattr(Vault, "fingerprint", staticmethod(refuse))
     removed, failures = db_do(cfg, lambda db: Archive(cfg, db).forget(rid))
-    assert removed == 2 and failures == []
+    assert removed == 3 and failures == []
 
 
 # =========================================================================
@@ -538,7 +546,7 @@ def test_a_finished_recording_the_gate_now_holds_loses_its_transcript(box):
     drop(cfg, "call.txt", UNANNOUNCED)
     assert cli(cfg, "run", "--force") == 0           # the config on disk says quarantine
     assert rows(cfg)[0]["stage"] == "quarantined"
-    assert set(files(cfg, rid)) == {"source"}
+    assert set(files(cfg, rid)) == {"source", "exchange"}
     assert not old["transcript"].exists() and not old["analysis"].exists()
     assert rid not in MemoryStore(cfg).ledger("insurance_agent").seen, "memory still teaches it"
 
@@ -935,7 +943,7 @@ def test_a_hold_that_was_cut_off_is_finished_by_the_next_run(box, monkeypatch):
         again.close()
     finally:
         pipe.close()
-    assert set(files(cfg, rid)) == {"source"} and files(cfg, rid)["source"].exists()
+    assert set(files(cfg, rid)) == {"source", "exchange"} and files(cfg, rid)["source"].exists()
     assert (cfg.path("quarantine") / rid / "WHY.md").exists()
     assert not list(cfg.path("vault").rglob("*.transcript.md.enc"))
     assert rid not in MemoryStore(cfg).ledger("insurance_agent").seen

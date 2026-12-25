@@ -145,7 +145,7 @@ Other commands:
 | `run.py followups --done <id>` | Mark one done so it stops resurfacing |
 | `run.py review` | What the review cadence says is due right now |
 | `run.py review --reaffirm father` | Record a standing-consent reaffirmation |
-| `run.py release <id>` | Release a quarantined recording after review |
+| `run.py release <id>` | Read what was said in a held recording, then release it |
 | `run.py reanalyse` | Redo analyses that failed, from the stored transcripts |
 | `run.py retention` | Dry-run the expiry sweep |
 | `run.py retention --execute` | Actually delete expired artifacts |
@@ -178,7 +178,7 @@ The consequence is deliberate and worth stating plainly: for audio with
 diarization off, the consent detector **cannot tell who announced the
 recording or who agreed**, so it refuses to certify consent. A client call
 where consent was clearly obtained is still held for review, and you release
-it yourself after listening. That is the honest outcome — the alternative is a
+it yourself after reading how it started. That is the honest outcome: the alternative is a
 tool that certifies consent it cannot actually see — but it means a
 consent-requiring profile will fill the Held tab until diarization is on.
 
@@ -642,14 +642,15 @@ call, and the consent gate will hold them — correctly. Triage at scale:
 
 ```bash
 python run.py quarantine                   # everything held, with the reason
-python run.py quarantine --release-all     # bulk release; typed confirmation
+python run.py quarantine --release-all     # bulk release; prints what was said in each, then asks
 python run.py quarantine --forget-all      # bulk delete, through real forget
 ```
 
 `--release-all` never includes an explicit refusal. Someone who said "don't
 record this" is not a batch decision; those release one at a time with
-`release <id>`, or not at all. It leaves out anything that may be an objection too:
-`release <id>`, and the Held tab, show you what was said first. What you release goes back to the inbox cleared:
+`release <id>`, or not at all. It leaves out anything that may be an objection too.
+Whatever a recording is held for, `release <id>`, `--release-all`, and the Held tab show
+you what was said at the start before you confirm. What you release goes back to the inbox cleared:
 the next `run`, or Process in the app, takes it to the end. That applies to every profile, not only client
 calls: an objection in a family, coaching, or unfiled recording is held the same
 way. `COMPLIANCE.md` section 1 has the details.

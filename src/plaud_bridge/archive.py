@@ -43,6 +43,11 @@ _STORED = re.compile(
 _ORIGINALS = ("audio", "source")
 
 
+def our_note(name: str, recording_id: str) -> bool:
+    """Whether a file in a held recording's folder is one the pipeline wrote about it."""
+    return name in ("WHY.md", f"{recording_id}.exchange.txt")
+
+
 def _stored_as(path: Path) -> tuple[str, str]:
     """(recording id, kind) of a file the pipeline named, or two empty strings."""
     m = _STORED.fullmatch(path.name)
@@ -580,7 +585,7 @@ class Archive:
             # of what it was.
             wanted.update(
                 (p.stat().st_size, Vault.fingerprint(p))
-                for p in quarantine.iterdir() if p.is_file() and p.name != "WHY.md"
+                for p in quarantine.iterdir() if p.is_file() and not our_note(p.name, recording_id)
             )
         sizes = {size for size, _ in wanted}
         inbox = self.cfg.path("inbox")

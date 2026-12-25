@@ -146,6 +146,34 @@ ADR-034 has the reasoning for what follows.
   every account on a computer shares it. Use the link in the app's own window.
 - **A damaged encrypted recording fails to play** instead of ending early.
 
+## Unreleased: nothing held is released unread
+
+**Behaviour changes.** ADR-031 has the reasoning, `COMPLIANCE.md` section 1 the rule.
+
+- **You read what was said before you release any held recording.** Only a possible
+  objection was shown, so an objection in words the check did not know was held as "no
+  announcement", and one click released it. The Held tab has one button for all of them
+  now, "Read what was said", and takes the word AGREED under it; the server checks it.
+  `run.py release <id>` prints the same and asks for AGREED where it asked for RELEASE.
+  A refusal is still only released on the command line, with RELEASE.
+- **The whole opening is shown,** with who said it and when, not only the part that may be
+  an objection, which comes first. It is stored with the held original and goes with it.
+  For a recording held earlier it is read from the original again, on this computer.
+- **`quarantine --release-all` prints the opening of each recording** before it asks, and
+  leaves out any it cannot show. `--yes` still releases them all without asking; a run
+  that is not in a terminal leaves the words out, and the audit log says nobody
+  confirmed them.
+- **A transcript shows what was taken as consent**: the question and the answer, with who
+  said each. It quoted only the announcement.
+- **A held recording's transcript stays out of the index** on a profile that does not
+  encrypt, too. The page says when a held original is still in the inbox, or gone.
+- **A release waits for a run in progress,** and so do `memory --rebuild` and `memory
+  --forget`. The run could drop the release, or save its own copy of a memory ledger over
+  the new one and bring back what was just taken out.
+- **The app's link is not in the process list on Linux and macOS.** Starting the browser
+  with it showed it to every account on the computer. The browser is given a page in your
+  home folder that only you can read, which is removed as soon as it has been used.
+
 ## Unreleased: what counts as a yes, and what counts as a no
 
 **Behaviour changes.** ADR-031 has the reasoning, `COMPLIANCE.md` section 1 the rule.
@@ -188,10 +216,8 @@ ADR-034 has the reasoning for what follows.
   first-person refusal that names somebody else, or a reason, in the same sentence.
   The rule for coaching talk had made them a possible objection.
 - **Nobody releases a possible objection without reading it.** It took one click, or
-  `--release-all`. The Held tab and `release <id>` now show what was said, with who
-  said it and when, and ask for the word AGREED; the server checks it. `--release-all`
-  leaves these recordings out. A release given without the words, by an earlier version
-  or for another reason, does not carry a recording past one.
+  `--release-all`, which leaves these recordings out now. A release given without the
+  words, by an earlier version or for another reason, does not carry a recording past one.
 - **Whatever is said back about the recording is read or reported.** "Do you want me not
   to?" / "Yes", "is the recording a problem for you?" / "Yes, it is" and other wording no
   list had were passed over on the profiles that do not require consent. Now a reply is
@@ -211,10 +237,6 @@ ADR-034 has the reasoning for what follows.
   no longer passed over: it may be fine to stop. "Please do" is a refusal.
 - **"I want you to erase this conversation" is reported,** and "I won't be recorded
   as absent" is no longer a refusal.
-- **The words are kept even if the passphrase came later.** A call held for a possible
-  objection while no passphrase was set could never be released in the app. Both runs
-  say the words are missing now, and the first one with the passphrase reads them from
-  the original again.
 - **A yes can be taken back later.** "Actually, can you turn it off?" was ignored when
   a sentence of business came between it and the yes. It is a refusal until the opening
   window closes. "Actually, no", "can we pause it?" and the like cancel the yes and are
@@ -226,8 +248,7 @@ ADR-034 has the reasoning for what follows.
 - **The recorder is known by its other names.** "Turn it off" after "I have my Plaud
   on", "the mic is on", "I'm transcribing this" or "can I use an AI notetaker?" was not
   linked to the recording, so one click released it. So was a no to "can I record the
-  video?". On a client call, "turn it off" before anything was said about recording is
-  shown to you before you can release it.
+  video?".
 - **A possible objection is reported.** On a client call it holds the recording.
   On the other profiles the recording is processed, and the run says somebody may
   have objected and around what time. That now includes any reply to "can I record

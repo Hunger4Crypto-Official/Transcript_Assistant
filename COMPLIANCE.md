@@ -92,14 +92,30 @@ the app's Library, and it expires on its own clock (section 5) if nobody decides
 If the vault is locked at that moment the original stays in the inbox, the run
 says so, and the next run with the passphrase set puts it away.
 
-To release one after you have listened and confirmed consent was actually
-obtained (one with a possible objection in it shows you the words and asks for a
-different word; see below):
+**Nothing held is released unread.** The checks above know some ways to object and not
+others, and "no announcement was found" can be an objection in words they do not know. So
+whatever a recording was held for, you are shown everything that was said in those 90
+seconds, with who said it and when, before you can release it. If a part of it may be an
+objection, that part comes first. In the app: Held, "Read what was said", then type
+AGREED under it. On the command line, which shows the same and asks for the same word
+(a refusal, which only the command line releases, asks for RELEASE):
 
 ```bash
 python run.py release <recording_id>
 python run.py run
 ```
+
+What was said is kept where the held original is, and as long: in the vault, or beside it
+in a file only your account can read. It goes when the recording is released, forgotten,
+or expires, and is never in the index, the log, the audit log, or `WHY.md`. If it is
+missing, because an earlier version held the recording or the vault was locked, it is
+read from the original again, on this computer. The exception is audio already in the
+vault: reading that again would put a readable copy on the disk. Then the app says so and
+does not release it. Listen to it, and use `run.py release <id>`.
+
+`quarantine --release-all` prints what was said in each recording before its one
+confirmation, and leaves out any whose words it cannot show. With `--yes` nobody reads
+them, and the audit log says that.
 
 The release is written to the audit log with `actor=human`, and kept against the
 content of that recording, so the gate accepts it on this run and on any later
@@ -118,13 +134,12 @@ a policy. A spouse, a child, a trainee, or a stranger in a recording nothing
 could classify is as much a party as a client is, so the check for an objection
 runs on every recording: Father, Husband, Insurance Agent, Sales Trainer, and
 Unfiled alike. A hit is quarantined exactly as it is on a client call. It is not
-analysed, it is not remembered, their words are kept out of the plain-file index
+analysed, it is not remembered, their words are kept in the vault
 even on a profile that does not encrypt, `on_missing_consent: flag` does not
 wave it through, and the app has no button that releases it. The only way back
-is `run.py release <id>` on the command line, one recording at a time. A release
-from the app or `--release-all` affirms consent and nothing more, so it does not
-carry a recording past an objection, or a possible one, found when it is
-processed again.
+is `run.py release <id>` on the command line, one recording at a time. No other
+release carries a recording past an objection found when it is processed again, and
+`--release-all` does not carry it past a possible one either.
 
 Ordinary talk is not an objection. The negative has to be about recording this
 conversation ("I don't want you recording this", "I never agreed to be recorded",
@@ -176,16 +191,9 @@ complete, so the software does not try to have the last word. "I hate being reco
 "is it even legal to record me?", and any reply about the recording that it cannot
 place are possible objections:
 
-- **On a profile that requires consent** the recording is held. The Held tab has a
-  button that shows what was said, with who said it and when, and releases the
-  recording only when you type AGREED under it. The command line does the same, and
-  `--release-all` leaves these where they are. The audit log records that the words
-  were shown. If they cannot be shown, because the vault is locked or an earlier
-  version held the recording without keeping them, the app does not release it: listen
-  to it, then use `run.py release <id>`. A recording held while no passphrase was set
-  has no words kept yet, and the run says so. Set the passphrase and run again: they are
-  read from the original once more, on this computer, before it is put away. The words are kept in the vault and go when
-  the recording is released, forgotten, or expires.
+- **On a profile that requires consent** the recording is held, and stored in the vault.
+  You read it before you release it, like any other held recording, with the possible
+  objection first, and `--release-all` leaves these where they are.
 - **On every other profile** the recording is processed, and the run tells you, in the
   app and on the command line, that somebody may have objected, when, what was said,
   and how to delete everything if they did. A run that is not in a terminal leaves the
@@ -197,8 +205,14 @@ to "does it bother you?", a sentence that is plainly about something else) or it
 reported. It does not matter how you put the question. That means some reports are about
 nothing, an "okay" among them, and some honest yeses are held. Phrases are matched, so
 an objection made without the recording being mentioned just before it can still be missed
-("I hate that thing"). Reading the exchange is still your job: listen to the start of a
-recording if you have any doubt about it.
+("I hate that thing"). On a client call that is held you see it anyway, because you read
+the opening before you release it. Where the call went through, or on the other profiles,
+nobody is asked, so listen to the start of a recording if you have any doubt about it.
+
+**A yes can be misread too.** Where a client call goes through because consent was heard,
+its transcript starts with the question and the answer that were taken as the yes, with
+who said each. Look at them when you open it. If that was not consent, `run.py forget <id>`
+deletes the recording and everything made from it.
 
 ### When nothing could classify the recording
 
@@ -209,7 +223,7 @@ consent-requiring profile out, **any** of its keywords is enough to hold the
 recording to that profile's rule: with consent on tape it is processed as a
 client call, and without it is held with "could not classify this with
 confidence" as the first reason. Expect more of your non-client recordings in
-the Held tab until a local model is running. Those can be released normally.
+the Held tab until a local model is running. Those are released like the others.
 
 The same recording also **stays on this machine and is encrypted at rest** if it
 uses any word of a profile that asks for that, whatever profile it was filed

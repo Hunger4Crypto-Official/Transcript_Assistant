@@ -1003,13 +1003,17 @@ class _FakeHTTPD:
         self.calls.append("close")
 
 
-def _launch(monkeypatch, argv, *, lan_url="", serve=None, browser=None):
-    """Run main() against a fake server; returns (rc, app, httpd, build kwargs, opened)."""
+def _launch(monkeypatch, argv, *, lan_url="", serve=None, browser=None, platform="win32"):
+    """
+    Run main() against a fake server; returns (rc, app, httpd, build kwargs, opened).
+
+    On Windows unless told otherwise, where the browser is given the link itself.
+    """
     def interrupted():
         raise KeyboardInterrupt
 
     httpd = _FakeHTTPD(serve or interrupted)
-    app = SimpleNamespace(lan_url=lan_url, token="tok")
+    app = SimpleNamespace(lan_url=lan_url, token="tok", forwarder=None)
     built = []
 
     def fake_build(base_dir=None, host="127.0.0.1", port=0, phone=False):
@@ -1019,6 +1023,7 @@ def _launch(monkeypatch, argv, *, lan_url="", serve=None, browser=None):
     opened = []
     monkeypatch.setattr(launch, "build", fake_build)
     monkeypatch.setattr(launch.webbrowser, "open", browser or opened.append)
+    monkeypatch.setattr(sys, "platform", platform)
     rc = launch.main(argv)
     return rc, httpd, built, opened
 
@@ -1052,6 +1057,54 @@ def test_main_survives_a_browser_that_cannot_open(monkeypatch, capsys):
 
     rc, httpd, _built, _opened = _launch(monkeypatch, [], browser=no_display)
     assert rc == 0 and httpd.calls == ["serve", "shutdown", "close"]
+    assert "http://127.0.0.1:4321/?token=tok" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_the_link_is_not_on_the_browsers_command_line(tmp_path, monkeypatch, platform):
+    """
+    Every account on the computer can read a command line there, and the link is the key.
+    The browser gets a page only this account can read, which is gone once it was used.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", platform)
+    app, httpd, url = launch.build(base_dir=tmp_path / "data")
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    page = tmp_path / "plaud-bridge-opening.html"
+    page.write_text("left by an app that was killed")
+    page.chmod(0o644)
+    opened = []
+    monkeypatch.setattr(launch.webbrowser, "open", opened.append)
+    try:
+        launch._open_browser(app, url)
+        assert opened == [page.as_uri()] and app.token not in opened[0]
+        assert page.stat().st_mode & 0o777 == 0o600 and url in page.read_text()
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(url.split("?")[0])
+        assert page.exists(), "somebody without the link took it away from the browser"
+        assert urllib.request.urlopen(url).status == 200
+        assert not page.exists()
+        assert urllib.request.urlopen(url).status == 200, "a reload stopped working"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_a_page_no_browser_used_goes_when_the_app_stops(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    seen = []
+
+    def linux(uri):
+        seen.append((uri, (tmp_path / "plaud-bridge-opening.html").exists()))
+    _launch(monkeypatch, [], browser=linux, platform="linux")
+    assert seen == [((tmp_path / "plaud-bridge-opening.html").as_uri(), True)]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_home_folder_that_cannot_be_written_never_falls_back_to_the_link(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path / "gone"))
+    rc, _httpd, _built, opened = _launch(monkeypatch, [], platform="linux")
+    assert rc == 0 and opened == []
     assert "http://127.0.0.1:4321/?token=tok" in capsys.readouterr().out
 
 

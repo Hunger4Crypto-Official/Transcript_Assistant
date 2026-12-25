@@ -16,12 +16,14 @@ answered it yesterday.
 
 from __future__ import annotations
 
+import html
 import os
 import socket
 import sys
 import threading
 import urllib.request
 import webbrowser
+from pathlib import Path
 
 from .. import __version__
 from ..http_util import open_url
@@ -94,6 +96,33 @@ def probe(app, httpd, url) -> int:
     return 0 if ok else 1
 
 
+def _open_browser(app, url: str) -> None:
+    """
+    Open the app's page, without the link in a command line.
+
+    The link is the key to this session. A browser is started with the address as an
+    argument, and on Linux and macOS every account on the computer can read those. So
+    it is given a page only this account can read, which goes on to the link, and which
+    the server removes once it has been used. Windows does not show one account the
+    command lines of another, and starts the browser as it always did.
+
+    The page is in the home folder, under a name that does not start with a dot: the
+    browsers Linux ships as snaps can open files there and nowhere more discreet.
+    """
+    if sys.platform.startswith("win"):
+        webbrowser.open(url)
+        return
+    page = Path.home() / "plaud-bridge-opening.html"
+    page.unlink(missing_ok=True)
+    link = html.escape(url)
+    with open(os.open(page, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
+        fh.write('<!doctype html><meta charset="utf-8"><title>Opening Plaud Bridge</title>'
+                 f'<meta http-equiv="refresh" content="0; url={link}">'
+                 f'<p>Opening Plaud Bridge. <a href="{link}">Open it</a> if nothing happens.</p>')
+    app.forwarder = page
+    webbrowser.open(page.as_uri())
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     bundle.use_bundled_tools()
@@ -119,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not no_browser:
         try:
-            webbrowser.open(url)
+            _open_browser(app, url)
         except Exception:  # noqa: BLE001 - a headless box just prints the URL instead
             pass
 
@@ -130,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         httpd.shutdown()
         httpd.server_close()
+        if app.forwarder:
+            app.forwarder.unlink(missing_ok=True)
     return 0
 
 

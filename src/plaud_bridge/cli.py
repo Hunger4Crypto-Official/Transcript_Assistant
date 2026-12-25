@@ -47,7 +47,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
-from .archive import Archive
+from .archive import Archive, our_note
 from .ask import ask, save_answer
 from .brief import build_brief
 from .brief import render as render_brief
@@ -79,6 +79,13 @@ RETRY_WAIT = 3600.0
 # anything deleted under it came back whole after "deleted" had been printed.
 BUSY = ("\nRecordings are being processed right now, so nothing was deleted. "
         "Try again when that has finished.")
+# The same for a release, whose answer the run would drop, and for memory, where the
+# run's own copy would bring back what was just taken out.
+_WAIT = "Recordings are being processed right now. Try again when that has finished."
+
+
+class NotReleased(RuntimeError):
+    """A release that was decided on and did not happen, with the reason."""
 
 
 def _confirm(prompt: str, expected: str) -> bool:
@@ -1173,7 +1180,7 @@ def _quarantine_media(cfg, db, recording_id: str) -> list[Path]:
     The held originals a release would put back.
 
     In the vault for anything encrypted, in the quarantine folder otherwise, and
-    in the folder for anything an earlier version held. WHY.md is ours, not media.
+    in the folder for anything an earlier version held. What we wrote about it is not media.
     """
     held: list[Path] = []
     if (db.load(recording_id) or {}).get("stage") == "quarantined":
@@ -1181,7 +1188,7 @@ def _quarantine_media(cfg, db, recording_id: str) -> list[Path]:
                 if a["kind"] in ("audio", "source")]
     qdir = cfg.path("quarantine") / recording_id
     if qdir.is_dir():
-        held += [p for p in sorted(qdir.iterdir()) if p.is_file() and p.name != "WHY.md"]
+        held += [p for p in sorted(qdir.iterdir()) if p.is_file() and not our_note(p.name, recording_id)]
     return [p for p in dict.fromkeys(held) if p.exists()]
 
 
@@ -1189,6 +1196,10 @@ def _release_blocked(cfg, db, recording_id: str) -> str:
     """Why a release would achieve nothing, or an empty string."""
     from .compliance import ComplianceGate
 
+    if (not _quarantine_media(cfg, db, recording_id) and not db.is_released(recording_id)
+            and Archive(cfg, db).inbox_copies(recording_id)):
+        return ("its original is still in the inbox, because it could not be put away when this "
+                "was held. Set the passphrase and process the inbox once, then read what was said.")
     routes = (db.load(recording_id) or {}).get("routes") or []
     closed = ComplianceGate(cfg).closed_standing_gates([r["profile_id"] for r in routes])
     if not closed:
@@ -1201,6 +1212,23 @@ def _release_blocked(cfg, db, recording_id: str) -> str:
     )
 
 
+def _release(cfg, db, seen: dict, detail: str, scope: str) -> list[Path]:
+    """
+    Release the entry somebody has just decided about, while no run is using it.
+
+    A run holds what it is working on in memory. A release under it could be cleared by
+    the run holding the recording again, and could put back a recording the run had since
+    found an objection in, so it is looked at once more here.
+    """
+    with run_lock(cfg.path("work")) as alone:
+        if not alone:
+            raise NotReleased(_WAIT)
+        now = _quarantine_entry(cfg, db, seen["id"])
+        if any(now[k] != seen[k] for k in ("klass", "released", "blocked", "media")):
+            raise NotReleased("it changed while you were deciding. Look at it again.")
+        return _release_media(cfg, db, seen["id"], detail=detail, scope=scope)
+
+
 def _release_media(cfg, db, recording_id: str, detail: str = "released after human review",
                    scope: str = "consent") -> list[Path]:
     """
@@ -1210,7 +1238,7 @@ def _release_media(cfg, db, recording_id: str, detail: str = "released after hum
     bulk release cannot quietly come to mean something different from a single
     one. What is recorded is somebody's word about this exact content, which is
     what lets the gate accept it next time. `scope="words"` says they were shown
-    what may be an objection first. `scope="refusal"` is the only thing
+    what was said and confirmed it. `scope="refusal"` is the only thing
     that outranks a recorded objection, and only `release <id>` passes it.
     """
     payload = db.load(recording_id) or {}
@@ -1257,7 +1285,8 @@ def _release_media(cfg, db, recording_id: str, detail: str = "released after hum
     db.set_artifact_paths(recording_id, {})
     qdir = cfg.path("quarantine") / recording_id
     if qdir.is_dir():
-        (qdir / "WHY.md").unlink(missing_ok=True)
+        for note in [p for p in qdir.iterdir() if our_note(p.name, recording_id)]:
+            note.unlink()
         if not any(qdir.iterdir()):
             qdir.rmdir()
     db.audit("quarantine_release", f"{detail} (scope: {scope})", recording_id, actor="human")
@@ -1285,36 +1314,35 @@ def cmd_release(args) -> int:
             print("there is no media to release: the original is no longer stored")
             return 1
 
-        refusal, scope = entry["klass"] == _CLASS_REFUSAL, "consent"
+        refusal, doubt = entry["klass"] == _CLASS_REFUSAL, entry["klass"] == _CLASS_DOUBT
+        if not args.yes:
+            print(f"\nAbout to release {entry['source']} back to the inbox.\n")
+            note = cfg.path("quarantine") / args.recording_id / "WHY.md"
+            print(note.read_text(encoding="utf-8") if note.exists() else entry["reason"])
         if refusal:
             print("\nA PARTY OBJECTED TO BEING RECORDED. Releasing this says you listened, and "
                   "that\nthe objection is not what it was taken for.")
-            scope = "refusal"
-        elif entry["klass"] == _CLASS_DOUBT:
-            words, why = _held_words(cfg, db, args.recording_id)
+        elif doubt:
             print("\nSOMEBODY MAY HAVE OBJECTED TO BEING RECORDED.")
-            print(f"What was said:\n\n{words}" if words else
-                  f"What was said cannot be shown: {why}\nListen to the start of it before you decide.")
-            scope = "words"
-        if not args.yes:
-            print(f"\nAbout to release {entry['source']} back to the inbox.\n")
-            why = cfg.path("quarantine") / args.recording_id / "WHY.md"
-            print(why.read_text(encoding="utf-8") if why.exists() else entry["reason"])
-            confirmed = _confirm(
-                f"If this person agreed to be recorded, type {AGREED}: ", AGREED,
-            ) if scope == "words" else _confirm(
-                "Type RELEASE to confirm you verified consent: ", "RELEASE")
-            if not confirmed:
-                return 1
+        words, why = _held_words(cfg, db, args.recording_id)
+        print(f"\n{words}\n" if words else
+              f"\nWhat was said cannot be shown: {why}\nListen to the start of it before you decide.\n")
+        if not args.yes and not (
+                _confirm("Type RELEASE to confirm you verified consent: ", "RELEASE") if refusal else
+                _confirm(f"If this person agreed to be recorded, type {AGREED}: ", AGREED)):
+            return 1
 
-        detail = "released after human review"
-        if scope == "words":
-            detail += ("; the possible objection could not be shown" if not words else
-                       "; the possible objection was printed, and --yes given" if args.yes else
-                       "; the possible objection was shown and confirmed")
+        # Words nobody confirmed say no more than that consent was given. A possible
+        # objection was asked about by name, so --yes answers that too.
+        scope = ("refusal" if refusal else
+                 "words" if doubt or words and not args.yes else "consent")
+        detail = "released " + (
+            "with --yes given; nobody confirmed what was said" if args.yes else
+            "after human review; what was said "
+            + ("was shown and confirmed" if words else "could not be shown"))
         try:
-            released = _release_media(cfg, db, args.recording_id, detail=detail, scope=scope)
-        except (VaultError, OSError) as exc:
+            released = _release(cfg, db, entry, detail, scope)
+        except (VaultError, OSError, NotReleased) as exc:
             print(f"not released: {exc}")
             return 1
         for dest in released:
@@ -1348,7 +1376,7 @@ _CLASS_DOUBT = "possible-objection"
 _CLASS_STATIC_GATE = "static-gate"
 _CLASS_NO_ANNOUNCEMENT = "no-announcement"
 
-# What somebody types to say they have read a possible objection and it was not one.
+# What somebody types to say they have read what was said, and this person agreed.
 AGREED = "AGREED"
 
 _CLASS_TITLES = {
@@ -1387,15 +1415,33 @@ def _classify_verdict(consent_status: str, reasons: list[str]) -> tuple[str, str
 
 
 def _held_words(cfg, db, recording_id: str) -> tuple[str, str]:
-    """(what was said when somebody may have objected, why it cannot be shown): one is empty."""
+    """
+    (what was said at the start of a held recording, why it cannot be shown): one is empty.
+
+    Read from the original again when it was not kept, which is so for everything an
+    earlier version held. That can take a minute for audio, and happens once.
+    """
     kept = next((Path(a["path"]) for a in db.artifacts_for(recording_id)
                  if a["kind"] == "exchange"), None)
-    if kept is None or not kept.is_file():
-        return "", "the words were not kept when this was held."
+    closed = ""     # why what was kept does not open, which outranks why it cannot be read again
     try:
-        return Vault.for_config(cfg).read_text(kept, recording_id), ""
+        if kept and kept.is_file():
+            return (Vault.for_config(cfg).read_text(kept, recording_id) if kept.suffix == ".enc"
+                    else kept.read_text(encoding="utf-8")), ""
     except (VaultError, OSError) as exc:
-        return "", str(exc)
+        closed = str(exc)
+    media = _quarantine_media(cfg, db, recording_id)
+    if not media:
+        return "", "the original is no longer stored."
+    with run_lock(cfg.path("work")) as alone:
+        if not alone:
+            return "", _WAIT
+        pipe = Pipeline(cfg)
+        try:
+            words, why = pipe.read_opening(recording_id, media[0])
+        finally:
+            pipe.close()
+    return words, "" if words else closed or why
 
 
 def _reasons_from_why(qdir: Path) -> list[str]:
@@ -1431,39 +1477,42 @@ def _quarantine_entries(cfg, db) -> list[dict]:
         if row["id"] not in ids:
             ids.append(row["id"])
 
-    entries: list[dict] = []
-    for rid in ids:
-        payload = db.load(rid) or {}
-        media = _quarantine_media(cfg, db, rid)
-        verdict = payload.get("compliance") or {}
-        reasons = list(verdict.get("reasons") or []) or _reasons_from_why(qroot / rid)
-        klass, reason = _classify_verdict(str(verdict.get("consent", "")), reasons)
-
-        held = db.audit_log(recording_id=rid, action="quarantine", limit=1)
-        when = (held[0]["at"] if held else payload.get("ingested_at") or "")[:16].replace("T", " ")
-        due = [a["expires_at"] for a in db.artifacts_for(rid)
-               if a["kind"] in ("audio", "source") and a["expires_at"]]
-        entries.append({
-            "id": rid,
-            "due": min(due)[:10] if due and media else "",
-            "source": payload.get("source_name")
-                      or next((p.name for p in media), "(unknown source)"),
-            "when": when or "(unknown time)",
-            "klass": klass,
-            "reason": reason,
-            "media": media,
-            "released": db.is_released(rid),
-            "blocked": _release_blocked(cfg, db, rid),
-        })
+    entries = [_quarantine_entry(cfg, db, rid) for rid in ids]
     entries.sort(key=lambda e: e["when"])
     return entries
+
+
+def _quarantine_entry(cfg, db, rid: str) -> dict:
+    payload = db.load(rid) or {}
+    media = _quarantine_media(cfg, db, rid)
+    verdict = payload.get("compliance") or {}
+    reasons = (list(verdict.get("reasons") or [])
+               or _reasons_from_why(cfg.path("quarantine") / rid))
+    klass, reason = _classify_verdict(str(verdict.get("consent", "")), reasons)
+
+    held = db.audit_log(recording_id=rid, action="quarantine", limit=1)
+    when = (held[0]["at"] if held else payload.get("ingested_at") or "")[:16].replace("T", " ")
+    due = [a["expires_at"] for a in db.artifacts_for(rid)
+           if a["kind"] in ("audio", "source") and a["expires_at"]]
+    return {
+        "id": rid,
+        "due": min(due)[:10] if due and media else "",
+        "source": payload.get("source_name")
+                  or next((p.name for p in media), "(unknown source)"),
+        "when": when or "(unknown time)",
+        "klass": klass,
+        "reason": reason,
+        "media": media,
+        "released": db.is_released(rid),
+        "blocked": _release_blocked(cfg, db, rid),
+    }
 
 
 def _print_entry(entry: dict) -> None:
     note = ""
     if entry["released"]:
         note = "  (already released; `run.py run` processes it)"
-    elif not entry["media"]:
+    elif not entry["media"] and not entry["blocked"]:
         note = "  (the original is no longer stored; releasable never, forgettable always)"
     print(f"  {entry['id']}  {entry['when']}  {entry['source']}{note}")
     print(f"      {entry['reason']}")
@@ -1532,8 +1581,7 @@ def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
         print("  Somebody has to read what was said in each one: run.py release <id> shows it.")
 
     if blocked:
-        print(f"\n{len(blocked)} recording(s) cannot be released while a standing consent "
-              "flag is off:")
+        print(f"\n{len(blocked)} recording(s) cannot be released yet:")
         for entry in blocked:
             _print_entry(entry)
 
@@ -1545,29 +1593,50 @@ def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
         print()
         return 0
 
+    # With --yes nobody is asked, and a scheduled run's output is often sent to a file,
+    # which would keep these words in the clear.
+    shown = not yes or sys.stdout.isatty()
+    unread = []
     print(f"\nAbout to release {len(eligible)} recording(s) back to the inbox:\n")
     for entry in eligible:
         _print_entry(entry)
-    print("\nReleasing is an affirmation, for EVERY recording above, that you verified")
-    print("consent was actually obtained even though the gate could not hear it --")
-    print("not a way to empty a folder. Each release is written to the audit log.")
+        if not shown:
+            continue
+        words, why = _held_words(cfg, db, entry["id"])
+        if words or yes:
+            print("\n      " + (words or f"What was said cannot be shown: {why}").replace("\n", "\n      ") + "\n")
+        else:
+            unread.append(entry)
+            print(f"      LEFT WHERE IT IS: what was said cannot be shown. {why}\n"
+                  f"      Listen to the start of it, then: run.py release {entry['id']}\n")
+    eligible = [e for e in eligible if e not in unread]
+    if not eligible:
+        print("nothing was released\n")
+        return 0
+    if not shown:
+        print("\nWhat was said in them is shown when this runs in a terminal.")
+    print("\nReading them is the part nobody can do for you: an objection the gate does not know")
+    print("looks like any other call in this list. Releasing is an affirmation, for EVERY")
+    print("recording above, that you verified consent was actually obtained even though the")
+    print("gate could not hear it, not a way to empty a folder. Each release is written to")
+    print("the audit log.")
 
     if not yes and not _confirm(
-        f"\nType {_RELEASE_ALL_PHRASE} to confirm you verified consent for all of them: ",
+        f"\nType {_RELEASE_ALL_PHRASE} to confirm you read them, and that everybody agreed: ",
         _RELEASE_ALL_PHRASE,
     ):
         return 1
 
     print()
+    detail = "released " + ("with --yes given; nobody confirmed what was said" if yes else
+                            "after human review; what was said was shown, and confirmed for all at once"
+                            ) + " (quarantine --release-all)"
     failures = 0
     for entry in eligible:
         try:
-            for dest in _release_media(
-                cfg, db, entry["id"],
-                detail="released after human review (quarantine --release-all)",
-            ):
+            for dest in _release(cfg, db, entry, detail, "consent"):
                 print(f"released -> {dest}")
-        except (VaultError, OSError) as exc:
+        except (VaultError, OSError, NotReleased) as exc:
             failures += 1
             print(f"not released: {entry['source']}: {exc}")
 
@@ -1681,17 +1750,22 @@ def cmd_memory(args) -> int:
     try:
         store = MemoryStore(cfg)
 
-        if args.forget:
-            changed = store.forget_recording(args.forget)
-            print(f"\nremoved {args.forget} from {len(changed)} ledger(s)"
-                  + (f": {', '.join(changed)}" if changed else ""))
-        elif args.rebuild:
-            report = store.rebuild(db, Archive(cfg, db), force=args.force)
-            print("\n" + report.render())
-            if not report.saved:
-                for problem in store.problems:
-                    print(f"\n  {problem}", file=sys.stderr)
-                return 1
+        if args.forget or args.rebuild:
+            with run_lock(cfg.path("work")) as alone:
+                if not alone:
+                    print(f"\nNothing was changed. {_WAIT}")
+                    return 1
+                if args.forget:
+                    changed = store.forget_recording(args.forget)
+                    print(f"\nremoved {args.forget} from {len(changed)} ledger(s)"
+                          + (f": {', '.join(changed)}" if changed else ""))
+                else:
+                    report = store.rebuild(db, Archive(cfg, db), force=args.force)
+                    print("\n" + report.render())
+                    if not report.saved:
+                        for problem in store.problems:
+                            print(f"\n  {problem}", file=sys.stderr)
+                        return 1
 
         for pid in ([args.profile] if args.profile else sorted(cfg.profiles)):
             if args.brief:

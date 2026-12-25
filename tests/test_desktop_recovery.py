@@ -96,8 +96,9 @@ def test_release_then_process_with_nothing_picked_finishes_the_recording(app, ht
     assert controller.process(Brain.CLOUD)["quarantined"] == 1
 
     rid = call("/api/quarantine")[1]["entries"][0]["id"]
-    assert call("/api/quarantine/act", {"id": rid, "action": "release"})[0] == 200
-    status, again = call("/api/quarantine/act", {"id": rid, "action": "release"})
+    agreed = {"id": rid, "action": "release", "confirm": "AGREED"}
+    assert call("/api/quarantine/act", agreed)[0] == 200
+    status, again = call("/api/quarantine/act", agreed)
     assert status == 400 and "already released" in again["error"]
 
     assert call("/api/process", {"brain": "cloud"})[1]["started"]

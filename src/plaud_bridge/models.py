@@ -235,7 +235,8 @@ class ComplianceVerdict:
     consent: ConsentStatus = ConsentStatus.NOT_REQUIRED
     consent_quote: str = ""
     consent_timestamp: float | None = None
-    # What was said when somebody may have objected, for the person who has to decide.
+    # What was said, for the person who has to decide: the whole opening of a held recording,
+    # and the part that may be an objection of one that was processed. See gate.py.
     exchange: str = ""
     force_local_processing: bool = False
 

@@ -156,7 +156,8 @@ def test_an_unannounced_call_releases_back_to_the_inbox(app):
     entry = controller.quarantine()[0]
     assert entry["klass"] != "refusal"
 
-    result = controller.quarantine_release(entry["id"])
+    assert controller.quarantine_release(entry["id"])["ok"] is False, "a click was enough"
+    result = controller.quarantine_release(entry["id"], "AGREED")
     assert result["ok"] is True, result["error"]
     inbox = controller.load_config(Brain.CLOUD).path("inbox")
     assert any(inbox.iterdir()), "released media did not land back in the inbox"

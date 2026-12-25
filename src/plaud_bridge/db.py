@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .logging_setup import get
-from .models import Recording
+from .models import Recording, Stage
 
 log = get("db")
 
@@ -380,11 +380,13 @@ class Database:
     def upsert(self, rec: Recording) -> None:
         # The index is a plain file. A recording whose artifacts are encrypted
         # must not leave its transcript or its extracted quotes sitting here in
-        # the clear; the vault copy is the one that keeps the words.
+        # the clear; the vault copy is the one that keeps the words. Nor may one that
+        # is held: nobody has agreed to it, and what it keeps goes with its original.
         encrypted = rec.is_encrypted
+        withheld = encrypted or rec.stage is Stage.QUARANTINED
         payload = json.dumps(self._with_paths(rec.to_dict(
-            include_transcript=not encrypted,
-            include_analysis_fields=not encrypted,
+            include_transcript=not withheld,
+            include_analysis_fields=not withheld,
         ), self._stored), ensure_ascii=False)
         try:
             self._upsert(rec, payload, encrypted)

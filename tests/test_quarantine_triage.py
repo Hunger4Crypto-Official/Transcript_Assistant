@@ -130,7 +130,7 @@ def test_release_all_excludes_the_refusal_and_says_so(held, capsys):
     # The released media is back in the inbox; the refusal's stays where it is held.
     assert (cfg.path("inbox") / "client-unannounced.txt").read_text() == NO_ANNOUNCEMENT
     assert not (cfg.path("inbox") / "client-refused.txt").exists()
-    assert len(held_files(cfg, refused)) == 1 and held_files(cfg, unannounced) == []
+    assert len(held_files(cfg, refused)) == 2 and held_files(cfg, unannounced) == []
 
 
 def test_release_all_does_not_release_the_same_recording_twice(held, capsys):

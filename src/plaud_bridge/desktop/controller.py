@@ -1123,7 +1123,7 @@ class AppController:
         ]
 
     def quarantine_words(self, recording_id: str) -> dict:
-        """What was said when somebody may have objected, for the person deciding about it."""
+        """What was said at the start of a held recording, for the person deciding about it."""
         from ..cli import _held_words
 
         cfg, db, _archive, _vault = self._stores()
@@ -1142,18 +1142,18 @@ class AppController:
         The CLI lets a refusal be released one at a time behind its own typed
         confirmation; a button is not that. Someone who said "don't record
         this" does not get released by a click, so the app refuses outright and
-        points at the deliberate path. Where somebody only may have objected, a
-        click is not enough either: the words have to be there to read, and
-        `confirm` has to be the word typed under them. Everything else goes through
-        the same release helper the CLI uses, same audit, same actor.
+        points at the deliberate path. A click is not enough for anything else
+        either, whatever it was held for: what was said has to be there to read, and
+        `confirm` has to be the word typed under it. From there it is the same
+        release helper the CLI uses, same audit, same actor.
         """
         from ..cli import (
-            _CLASS_DOUBT,
             _CLASS_REFUSAL,
             AGREED,
+            NotReleased,
             _held_words,
             _quarantine_entries,
-            _release_media,
+            _release,
         )
 
         cfg, db, _archive, _vault = self._stores()
@@ -1175,18 +1175,14 @@ class AppController:
             if not entry["media"]:
                 return {"ok": False, "error": (
                     "there is no media to release: the original is no longer stored")}
-            detail, scope = "released after human review (app)", "consent"
-            if entry["klass"] == _CLASS_DOUBT:
-                if not _held_words(cfg, db, recording_id)[0]:
-                    return self.quarantine_words(recording_id)
-                if confirm != AGREED:
-                    return {"ok": False, "error": (
-                        "somebody may have objected to being recorded. Read what was said, and "
-                        f"if they agreed, type {AGREED}")}
-                detail = "released after the possible objection was shown and confirmed (app)"
-                scope = "words"
-            released = _release_media(cfg, db, recording_id, detail=detail, scope=scope)
-        except (VaultError, OSError) as exc:
+            if not _held_words(cfg, db, recording_id)[0]:
+                return self.quarantine_words(recording_id)
+            if confirm != AGREED:
+                return {"ok": False, "error": (
+                    f"Read what was said, and if this person agreed to be recorded, type {AGREED}")}
+            released = _release(cfg, db, entry, "released after human review; what was said was "
+                                                "shown and confirmed (app)", "words")
+        except (VaultError, OSError, NotReleased) as exc:
             return {"ok": False, "error": str(exc)}
         finally:
             db.close()

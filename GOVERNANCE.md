@@ -629,12 +629,19 @@ a minute, and an objection nobody hears about cannot be put right.
 **A possible objection is judged by a person who has read it.** Three rounds of adding
 wordings each closed the last gaps and showed new ones, and each gap was the same: a
 real refusal read as a maybe, and a maybe released by one click. So the click went. A
-release shows the exchange and takes a typed word, checked by the server, and a bulk
+release shows what was said and takes a typed word, checked by the server, and a bulk
 release leaves these out. Whether a reply raises one no longer depends on how the
 question was worded either: the reply is on the short list of ones that are fine, or it
-is reported. The exchange is the only part of a held recording's transcript that is
-kept, in the vault, with the original's expiry date, because nobody can judge words
-they are not shown.
+is reported.
+
+**And so is every other hold.** A fourth round found the same gap one step further on: an
+objection with no known word in it is not a maybe either, it is "no announcement found",
+and that still took one click. The lists cannot say what they do not know, so nothing
+about a release depends on them any more. Every hold keeps the opening window, where the
+original is and with its expiry date, and every release shows it first. That is the only
+part of a held recording's transcript that is kept, because nobody can judge words they
+are not shown. A yes can be misread too: the transcript of a processed client call quotes
+the question and the answer that were taken as one, where a person can see the mistake.
 
 And when no routing model
 ruled on a consent-requiring profile, any of its keywords is enough to apply its

@@ -204,6 +204,9 @@ def test_real_audio_cannot_confirm_consent_without_diarization(tmp_path, monkeyp
         original = locate_original(cfg, pipe.db, rid)
         assert original.encrypted and original.content_type == "audio/mpeg"
         audio = b"".join(stream_plaintext(cfg, original))
+        # What the recogniser heard is there to read first.
+        kept = next(a["path"] for a in pipe.db.artifacts_for(rid) if a["kind"] == "exchange")
+        assert "Everything said in the first 90 seconds:" in pipe.vault.read_text(Path(kept), rid)
         assert _release_media(cfg, pipe.db, rid) == [cfg.path("inbox") / "client-call.mp3"]
         assert (cfg.path("inbox") / "client-call.mp3").read_bytes() == audio
 

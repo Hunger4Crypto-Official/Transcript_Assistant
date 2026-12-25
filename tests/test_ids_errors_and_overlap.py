@@ -242,12 +242,13 @@ def test_reanalysing_a_recording_with_an_objection_holds_it(sandbox, monkeypatch
     try:
         payload = pipe.db.load(rid)
         assert payload["stage"] == "quarantined"
+        assert payload["artifact_paths"].pop("exchange").endswith(".enc")
         assert payload["artifact_paths"] == {"source": vaulted["source"]}, "the original stays"
         assert Archive(cfg, pipe.db).search_content("mortgage").matches == []
         from pathlib import Path
         assert not Path(vaulted["transcript"]).exists()
         row = pipe.db.artifacts_for(rid)
-        assert [a["kind"] for a in row] == ["source"] and row[0]["expires_at"]
+        assert {a["kind"] for a in row} == {"source", "exchange"} and row[0]["expires_at"]
         _assert_no_traces(cfg, pipe, rid, marked)
         assert Archive(cfg, pipe.db).verify().healthy
     finally:
@@ -404,7 +405,8 @@ def test_a_held_recording_dropped_in_again_keeps_the_date_it_had(sandbox):
     _run(cfg)
     pipe = Pipeline(cfg)
     try:
-        [row] = pipe.db.artifacts_for(rid := pipe.db.query()[0]["id"])
+        rid = pipe.db.query()[0]["id"]
+        [row] = [a for a in pipe.db.artifacts_for(rid) if a["kind"] == "source"]
         page = cfg.path("quarantine") / rid / "WHY.md"
         # Held a while ago, and nobody has decided.
         soon = datetime.now(UTC) + timedelta(days=5)
@@ -412,7 +414,7 @@ def test_a_held_recording_dropped_in_again_keeps_the_date_it_had(sandbox):
         written = page.read_text(encoding="utf-8")
         drop(cfg, "held.txt", text)
         pipe.run()
-        [row] = pipe.db.artifacts_for(rid)
+        [row] = [a for a in pipe.db.artifacts_for(rid) if a["kind"] == "source"]
         assert row["expires_at"] == soon.isoformat(), "a second copy is not a second hold"
         assert page.read_text(encoding="utf-8") == written
 
@@ -424,7 +426,7 @@ def test_a_held_recording_dropped_in_again_keeps_the_date_it_had(sandbox):
             "due for deletion on ", "due for deletion on 2020-01-01, once "), encoding="utf-8")
         drop(cfg, "held.txt", text)
         pipe.run()
-        [row] = pipe.db.artifacts_for(rid)
+        [row] = [a for a in pipe.db.artifacts_for(rid) if a["kind"] == "source"]
         said = page.read_text(encoding="utf-8")
         assert said.count("due for deletion") == 1 and "2020-01-01" not in said
         assert f"due for deletion on {row['expires_at'][:10]}" in said

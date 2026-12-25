@@ -31,7 +31,7 @@ from .asr.confidence import Assessment, assess, prompt_warning
 from .audio import AudioError, AudioPreparer
 from .audio.prepare import probe_created
 from .compliance import ComplianceGate, RetentionSweeper
-from .compliance.consent import MAY_BE_AN_OBJECTION, detect_consent
+from .compliance.consent import detect_consent, opening
 from .config import Config
 from .correct import apply_corrections
 from .dates import FROM_PERSON, in_words, recorded_when
@@ -60,9 +60,8 @@ log = get("pipeline")
 # Between a sentence in `Pipeline.problems` and the words it is about.
 WHAT_WAS_SAID = "\nWhat was said:\n"
 WORDS_LATER = (
-    "{name} may have an objection in it, and what was said could not be kept to show you. Until "
-    "it is, the app does not release this recording. The next run that can store the original "
-    "reads the words from it again."
+    "What was said at the start of {name} could not be kept to show you. Until it is, the app "
+    "does not release this recording. The next run that can store the original reads it again."
 )
 
 
@@ -350,13 +349,17 @@ class Pipeline:
                           opening_only: float = 0.0) -> None:
         """
         Turn audio into a corrected transcript. `opening_only` is how many seconds of it
-        to read, and then never in the cloud: somebody in it may have objected.
+        to read, and then never in the cloud: nobody has agreed to this recording yet.
         """
-        normalised, duration = self.audio.normalise(path, work_dir)
+        if opening_only:
+            # Half a minute more, so that a sentence begun in time is heard to its end.
+            normalised, duration = self.audio.normalise(path, work_dir, opening_only + 30)
+        else:
+            normalised, duration = self.audio.normalise(path, work_dir)
         rec.duration_seconds = duration
         rec.stage = Stage.PREPARED
 
-        local_only, why = ((True, "only its opening, to show what may be an objection")
+        local_only, why = ((True, "only its opening, to show what was said")
                            if opening_only else self._asr_local_only(path))
         log.info("ASR locality for %s: %s (%s)",
                  path.name, "local-only" if local_only else "cloud permitted", why)
@@ -402,12 +405,16 @@ class Pipeline:
         # which is enough to stop the speaker-label heuristics recognising it —
         # and a file containing nothing but a BOM reads as one segment of
         # content that is not there.
-        raw = path.read_text(encoding="utf-8-sig", errors="replace")
-        segments = _parse_text_transcript(raw, path.suffix.lower())
+        self._read_text(rec, path.read_bytes(), path.suffix.lower())
+
+    def _read_text(self, rec: Recording, content: bytes, suffix: str) -> None:
+        """A transcript out of the bytes of a text file, wherever they were stored."""
+        raw = content.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        segments = _parse_text_transcript(raw, suffix)
         rec.transcript = Transcript(
             segments=segments,
             asr_provider="imported",
-            asr_model=path.suffix.lstrip("."),
+            asr_model=suffix.lstrip("."),
             duration_seconds=max((s.end for s in segments), default=0.0),
         )
         rec.duration_seconds = rec.transcript.duration_seconds
@@ -838,7 +845,9 @@ class Pipeline:
             "",
         ]
         if rec.compliance.consent_quote:
-            header += [f"> Consent captured: {rec.compliance.consent_quote}", ""]
+            header += ["> This was taken as consent. If it was not, delete the recording: "
+                       f"`python run.py forget {rec.id}`", ">"]
+            header += [f"> - {line}" for line in rec.compliance.consent_quote.splitlines()] + [""]
         header += ["---", "", "## Transcript", ""]
         return "\n".join(header) + t.labelled_text()
 
@@ -860,7 +869,8 @@ class Pipeline:
             "1. Listen to the opening of the recording and confirm whether consent "
             "was actually obtained. It plays in the app's Library, or: `python run.py "
             f"open {rec.id} --kind {kind} --out <file>`\n"
-            "2. If it was, release it: `python run.py release " + rec.id + "`\n"
+            "2. If it was, release it: `python run.py release " + rec.id + "`. That shows "
+            "what was said at the start and asks you to confirm it.\n"
             "3. If it was not, delete it: `python run.py forget " + rec.id + "`. That is "
             "the correct outcome, not an inconvenience.\n"
             + _due_note(until),
@@ -875,10 +885,9 @@ class Pipeline:
         # and the original still in the inbox, which the next run puts right.
         self.db.upsert(rec)
         if self._hold_original(rec, path, until):
-            self._hold_words(rec, until)
+            self._hold_words(rec, Path(rec.artifact_paths[kind]), until)
             return True
-        if rec.compliance.exchange:
-            self.problems.append(WORDS_LATER.format(name=rec.source_name))
+        self.problems.append(WORDS_LATER.format(name=rec.source_name))
         self.db.audit(
             "held_original_not_stored",
             f"{path.name} is held, but its original could not be stored and is still "
@@ -905,54 +914,83 @@ class Pipeline:
         earlier version held it or its first copy has expired, it gets one, and
         its own page says so, which is where COMPLIANCE.md says to look.
         """
+        kept = self.db.artifacts_for(held.id)
+        dated = any(a["kind"] in ("audio", "source") and a["expires_at"] for a in kept)
+        until = self._due(held)
+        why = self.cfg.path("quarantine") / held.id / "WHY.md"
+        missing = not any(a["kind"] == "exchange" and Path(a["path"]).is_file() for a in kept)
+        storable = not held.is_encrypted or self.vault.ready()[0]
+        failed = ""
+        if missing and storable:
+            held.compliance.exchange, failed = self._words_again(held, path)
+        stored = self._hold_original(held, path, until)
+        if failed:
+            self.problems.append(
+                f"What was said at the start of {held.source_name} was not kept, and could not be "
+                f"read again: {failed} The app does not release it. Listen to it, then use: "
+                f"run.py release {held.id}")
+        elif missing and stored:
+            self._hold_words(held, Path(held.artifact_paths["audio" if held.kind == "audio" else "source"]),
+                             until)
+        elif missing:
+            self.problems.append(WORDS_LATER.format(name=held.source_name))
+        if stored and until and not dated and why.is_file():
+            lines = [line for line in why.read_text(encoding="utf-8").splitlines()
+                     if not line.startswith(_DUE)]
+            why.write_text("\n".join(lines).rstrip() + "\n" + _due_note(until), encoding="utf-8")
+
+    def _due(self, held: Recording) -> datetime | None:
+        """The day a held original goes, which is the day what was said goes too."""
         dated = [a["expires_at"] for a in self.db.artifacts_for(held.id)
                  if a["kind"] in ("audio", "source") and a["expires_at"]]
-        until = (datetime.fromisoformat(min(dated)) if dated
-                 else self.retention.held_until(self._governing(held)))
-        why = self.cfg.path("quarantine") / held.id / "WHY.md"
-        missing = any(MAY_BE_AN_OBJECTION in reason for reason in held.compliance.reasons) and not any(
-            a["kind"] == "exchange" for a in self.db.artifacts_for(held.id))
-        ready = self.vault.ready()[0]
-        if missing and ready:
-            held.compliance.exchange = self._words_again(held, path)
-        stored = self._hold_original(held, path, until)
-        if missing and (not ready or held.compliance.exchange and not stored):
-            self.problems.append(WORDS_LATER.format(name=held.source_name))
-        elif missing:
-            self._hold_words(held, until)
-        if stored and until and not dated and why.is_file():
-            kept = [line for line in why.read_text(encoding="utf-8").splitlines()
-                    if not line.startswith(_DUE)]
-            why.write_text("\n".join(kept).rstrip() + "\n" + _due_note(until), encoding="utf-8")
+        return (datetime.fromisoformat(min(dated)) if dated
+                else self.retention.held_until(self._governing(held)))
 
-    def _words_again(self, held: Recording, path: Path) -> str:
+    def read_opening(self, recording_id: str, original: Path) -> tuple[str, str]:
         """
-        What was said when somebody may have objected, read from the original once more.
+        What was said at the start of a held recording, for one that was held without it.
 
-        Nothing else of a held recording's transcript is kept, so when the words could not
-        be stored at the time, because the vault was locked, this is the only way back to
-        them. Audio is read on this computer whatever its name permits.
+        (the words, why there are none): one is empty. They are stored for next time.
         """
-        again = Recording(id=held.id, source_name=held.source_name, kind=held.kind)
+        held = self._indexed(recording_id)
+        words, why = self._words_again(held, original)
+        if words and self.db.row(recording_id):
+            held.compliance.exchange = words
+            self._hold_words(held, original, self._due(held))
+        return words, why
+
+    def _words_again(self, held: Recording, path: Path) -> tuple[str, str]:
+        """
+        What was said at the start, read from the original once more, or why it cannot be.
+
+        Nothing else of a held recording's transcript is kept, so when it could not be
+        stored at the time, because the vault was locked, or an earlier version did not
+        keep it, this is the only way back to it. Audio is read on this computer whatever
+        its name permits, and not out of the vault: ffmpeg needs a file it can open, and a
+        readable copy of a recording nobody agreed to is not made for this.
+        """
+        sealed = path.suffix == ".enc"
+        suffix = Path(path.name.removesuffix(".enc")).suffix.lower()
+        audio = suffix in {e.lower() for e in self.cfg.get("ingest.audio_extensions", [])}
+        again = Recording(id=held.id, source_name=held.source_name, kind="audio" if audio else "text")
         work_dir = self.cfg.path("work") / scratch_name(held.id)
         try:
-            if held.kind == "audio":
+            if audio and sealed:
+                return "", ("it was not kept when this was held, and reading it again would put a "
+                            "readable copy of the recording on the disk.")
+            if audio:
                 self._transcribe_audio(again, path, work_dir, opening_only=self.gate.window)
+            elif sealed:
+                self._read_text(again, b"".join(self.vault.iter_plaintext(path, held.id)), suffix)
             else:
                 self._load_text(again, path)
-            words = detect_consent(again.transcript, self.gate.window,
-                                   self.cfg.get("diarization.owner_label"), consent_needed=True).exchange
-            why = "" if words else "it reads differently now. "
-        except (AudioError, ASRError, PipelineError, OSError) as exc:
-            words, why = "", f"{exc} "
+            found = detect_consent(again.transcript, self.gate.window,
+                                   self.cfg.get("diarization.owner_label"), consent_needed=True)
+            return opening(again.transcript, self.gate.window, found.exchange), ""
+        except (AudioError, ASRError, PipelineError, VaultError, OSError) as exc:
+            return "", str(exc)
         finally:
             AudioPreparer.cleanup(work_dir)
-        if not words:
-            self.problems.append(
-                f"{held.source_name} may have an objection in it, and what was said was not kept and "
-                f"could not be read again: {why}The app does not release it. Listen to it, then use: "
-                f"run.py release {held.id}")
-        return words
 
     def _hold_original(self, rec: Recording, path: Path, until: datetime | None) -> bool:
         """
@@ -998,27 +1036,33 @@ class Pipeline:
             return False
         return True
 
-    def _hold_words(self, rec: Recording, until: datetime | None) -> None:
+    def _hold_words(self, rec: Recording, original: Path, until: datetime | None) -> None:
         """
-        Keep the exchange a possible objection was in, for whoever decides about it.
+        Keep what was said at the start of a held recording, for whoever decides about it.
 
-        In the vault, beside the original, and for as long. Nothing else of a held
-        recording's transcript is kept, and without this the person asked to judge
-        the words would be asked without seeing them.
+        Where the original is, and for as long: in the vault, or beside it in a file only
+        this account can read. Nothing else of a held recording's transcript is kept, and
+        without this the person asked to judge the words would be asked without seeing them.
         """
-        if not rec.compliance.exchange:
-            return
         day = (rec.recorded_at or rec.ingested_at).strftime("%Y/%m/%d")
+        name, words = f"{rec.id}.exchange.txt", rec.compliance.exchange
+        sealed = rec.is_encrypted or original.suffix == ".enc"
         try:
-            dest = self.vault.write(f"{day}/{rec.id}.exchange.txt", rec.compliance.exchange, rec.id)
+            if sealed:
+                dest = self.vault.write(f"{day}/{name}", words, rec.id)
+            else:
+                dest = self.cfg.path("quarantine") / rec.id / name
+                dest.touch(mode=0o600)
+                dest.chmod(0o600)
+                dest.write_text(words, encoding="utf-8")
         except (VaultError, OSError) as exc:
             self.problems.append(
-                f"{rec.source_name} is held, but the words that may be an objection could not "
+                f"{rec.source_name} is held, but what was said at the start could not "
                 f"be stored: {exc} Listen to the recording itself before you decide.")
             return
         rec.artifact_paths["exchange"] = str(dest)
         self.db.set_artifact_paths(rec.id, rec.artifact_paths)
-        self.db.record_artifact(rec.id, "exchange", str(dest), True, until)
+        self.db.record_artifact(rec.id, "exchange", str(dest), sealed, until)
 
     def _secure_held(self) -> None:
         """
@@ -1027,7 +1071,7 @@ class Pipeline:
         Quiet when the vault is locked: that is reported once, when a recording
         is held, and not again on every pass of `watch`.
         """
-        indexed = {a["recording_id"] for a in self.db.all_artifacts()}
+        indexed = {a["recording_id"] for a in self.db.all_artifacts() if a["kind"] != "exchange"}
         for row in self.db.query(stage=Stage.QUARANTINED.value, limit=10_000):
             old = self.cfg.path("quarantine") / row["id"] / Path(row["source_name"]).name
             if row["id"] in indexed or not old.is_file():

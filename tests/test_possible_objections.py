@@ -95,8 +95,10 @@ def test_the_app_shows_what_was_said_and_takes_a_typed_word(held):
 
     shown = app.quarantine_words(rid)
     assert shown["ok"] and shown["error"] == ""
-    first, second = shown["words"].splitlines()
+    title, first, second, _, whole, *everything = shown["words"].splitlines()
+    assert title == "This may be an objection:" and whole == "Everything said in the first 90 seconds:"
     assert first.endswith(f"Sasson: {ASKED}") and second.endswith(f"Marcus: {SAID}")
+    assert everything[:2] == [first, second] and everything[2].endswith(REST.strip())
 
     for typed in ("", "yes", "agreed", "RELEASE"):
         answer = app.quarantine_release(rid, typed)
@@ -142,23 +144,6 @@ def test_words_that_cannot_be_opened_are_not_released_there(held, monkeypatch):
         assert answer["ok"] is False
         assert "cannot be shown" in answer["error"] and f"run.py release {rid}" in answer["error"]
     assert _audit(cfg, rid) == []
-
-
-def test_a_hold_whose_words_were_never_kept_is_not_released_there(held):
-    cfg, rid, app = held
-    _exchange(cfg, rid)[0].unlink()
-    answer = app.quarantine_release(rid, "AGREED")
-    assert answer["ok"] is False and "were not kept" in answer["error"]
-
-
-def test_a_hold_with_no_objection_in_it_still_takes_one_click(tmp_path, monkeypatch):
-    cfg = _sandbox(tmp_path, monkeypatch)
-    drop(cfg, "call.txt", f"Sasson: Hi Marcus.\nMarcus: Hi, my premium went up.\n{REST}")
-    row, _ = _run(cfg)
-    app = AppController(base_dir=tmp_path, template_dir=tmp_path / "config")
-    [entry] = app.quarantine()
-    assert entry["klass"] == "no-announcement" and _exchange(cfg, row["id"]) == []
-    assert app.quarantine_release(row["id"])["ok"] is True
 
 
 # =========================================================================
@@ -271,16 +256,23 @@ def test_words_that_could_not_be_kept_are_read_again_once_there_is_a_passphrase(
     assert _run(cfg)[0]["stage"] == "complete"
 
 
-@pytest.mark.parametrize("why", ["cannot be read", "reads differently"])
-def test_words_that_cannot_be_read_again_are_said_to_be_gone(tmp_path, monkeypatch, why):
+def test_words_the_detector_makes_nothing_of_any_more_are_shown_all_the_same(tmp_path, monkeypatch):
     cfg, rid, _ = _held_without_a_passphrase(tmp_path, monkeypatch)
     monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-test-passphrase")
-    if why == "cannot be read":
-        def broken(*_args):
-            raise PipelineError("cannot read call.txt: gone.")
-        monkeypatch.setattr(Pipeline, "_load_text", broken)
-    else:
-        monkeypatch.setattr("plaud_bridge.pipeline.detect_consent", lambda *_a, **_k: ConsentResult())
+    monkeypatch.setattr("plaud_bridge.pipeline.detect_consent", lambda *_a, **_k: ConsentResult())
+    assert _run(cfg)[1] == []
+    app = AppController(base_dir=tmp_path, template_dir=tmp_path / "config")
+    assert app.quarantine_words(rid)["words"].startswith("Everything said")
+    assert f"Marcus: {SAID}" in app.quarantine_words(rid)["words"]
+
+
+def test_words_that_cannot_be_read_again_are_said_to_be_gone(tmp_path, monkeypatch):
+    def broken(*_args):
+        raise PipelineError("cannot read call.txt: gone.")
+
+    cfg, rid, _ = _held_without_a_passphrase(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-test-passphrase")
+    monkeypatch.setattr(Pipeline, "_load_text", broken)
     row, problems = _run(cfg)
     assert row["stage"] == "quarantined" and _exchange(cfg, rid) == []
     assert any("could not be read again" in p and f"run.py release {rid}" in p for p in problems)
@@ -299,7 +291,7 @@ def test_words_that_still_cannot_be_stored_are_not_reported_as_kept(tmp_path, mo
 
 
 def test_audio_is_read_again_on_this_computer_and_only_its_opening(tmp_path, monkeypatch):
-    """Its name permits the cloud. Somebody in it may have objected, so that is not asked."""
+    """Its name permits the cloud. Nobody has agreed to it yet, so that is not asked."""
     cfg = _sandbox(tmp_path, monkeypatch)
     pipe = Pipeline(cfg)
     seen = {}
@@ -308,7 +300,7 @@ def test_audio_is_read_again_on_this_computer_and_only_its_opening(tmp_path, mon
         seen.update(starts=[c.start for c in chunks], local_only=local_only)
         return Transcript(segments=[Segment(0.0, 3.0, ASKED, "Sasson"), Segment(4.0, 7.0, SAID, "Marcus")])
 
-    monkeypatch.setattr(pipe.audio, "normalise", lambda path, work: (path, 3600.0))
+    monkeypatch.setattr(pipe.audio, "normalise", lambda path, work, only: seen.update(only=only) or (path, 3600.0))
     monkeypatch.setattr(pipe.audio, "chunk", lambda src, work, duration: [
         AudioChunk(i, src, i * 60.0, 60.0, 0.0) for i in range(60)])
     monkeypatch.setattr("plaud_bridge.pipeline.transcribe", heard)
@@ -316,11 +308,11 @@ def test_audio_is_read_again_on_this_computer_and_only_its_opening(tmp_path, mon
     monkeypatch.setattr("plaud_bridge.pipeline.named_for_cloud", lambda *_a, **_k: (True, "named"))
     try:
         held = Recording(id="rec_held", source_name="insurance call.mp3", kind="audio")
-        words = pipe._words_again(held, tmp_path / "insurance call.mp3")
+        words, why = pipe._words_again(held, tmp_path / "insurance call.mp3")
     finally:
         pipe.close()
-    assert words == f"00:00 Sasson: {ASKED}\n00:04 Marcus: {SAID}"
-    assert seen == {"starts": [0.0, 60.0], "local_only": True}
+    assert f"00:00 Sasson: {ASKED}\n00:04 Marcus: {SAID}" in words and why == ""
+    assert seen == {"starts": [0.0, 60.0], "local_only": True, "only": 120.0}
 
 
 # =========================================================================
@@ -355,12 +347,13 @@ def test_a_release_told_not_to_ask_is_recorded_as_one_nobody_confirmed(held, cap
     cfg, rid, _app = held
     assert _cli(cfg, "release", rid, "--yes") == 0
     assert f"Marcus: {SAID}" in capsys.readouterr().out
-    assert "--yes given" in _audit(cfg, rid)[0] and "confirmed" not in _audit(cfg, rid)[0]
+    assert "--yes given; nobody confirmed what was said" in _audit(cfg, rid)[0]
 
 
 def test_a_single_release_says_when_they_cannot_be_shown(held, capsys, monkeypatch):
     cfg, rid, _app = held
-    _exchange(cfg, rid)[0].unlink()
+    _exchange(cfg, rid)[0].write_bytes(b"damaged")
+    monkeypatch.setattr(Pipeline, "read_opening", lambda *_: ("", "it is damaged too."))
     monkeypatch.setattr("builtins.input", lambda *_: "AGREED")
     assert _cli(cfg, "release", rid) == 0
     assert "cannot be shown" in capsys.readouterr().out

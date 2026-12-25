@@ -25,7 +25,7 @@ from __future__ import annotations
 from ..logging_setup import get
 from ..models import ComplianceVerdict, ConsentStatus, Recording
 from ..policy import forbids_cloud, named_for_cloud
-from .consent import detect_consent
+from .consent import detect_consent, opening
 from .redact import redact_text
 
 log = get("compliance")
@@ -57,10 +57,23 @@ class ComplianceGate:
 
     def evaluate(self, rec: Recording, released: str | None = None) -> ComplianceVerdict:
         """
+        The verdict on a recording. A held one always carries what was said at the start.
+
+        Why it is held makes no difference to that. The detector knows some ways to
+        object and not others, so "no announcement was found" can be an objection too,
+        and only a person who has read the opening can tell.
+        """
+        verdict = self._decide(rec, released)
+        if not verdict.allow and rec.transcript is not None:
+            verdict.exchange = opening(rec.transcript, self.window, verdict.exchange)
+        return verdict
+
+    def _decide(self, rec: Recording, released: str | None) -> ComplianceVerdict:
+        """
         `released` is the scope of a human release recorded against this exact
         content, or None. "consent" stands in for consent the tape does not
-        hold. "words" is the same from somebody who was shown a possible
-        objection first, and nothing less gets past one. Only "refusal", which
+        hold. "words" is the same from somebody who was shown what was said and
+        confirmed it, and nothing less gets past a possible objection. Only "refusal", which
         nothing but the command line can record, stands against somebody heard
         objecting.
         """
@@ -230,7 +243,7 @@ class ComplianceGate:
             verdict.reasons.append("no transcript available to check for consent")
         elif result.complete:
             verdict.consent = ConsentStatus.DETECTED
-            verdict.consent_quote = result.announce_quote
+            verdict.consent_quote = result.consented
             verdict.consent_timestamp = result.timestamp
             verdict.reasons.append("consent announcement and agreement detected")
         elif released and not left_open:

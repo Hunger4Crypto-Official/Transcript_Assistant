@@ -143,9 +143,16 @@ def test_a_held_recording_that_expires_loses_what_the_gate_read_too(tmp_path, mo
     try:
         rid = _process(cfg, pipe, "unannounced.txt", body)
         assert _row(pipe.db, rid)["stage"] == Stage.QUARANTINED.value
+        assert b"four hundred thousand" not in _raw_index(cfg)
+        # An earlier version kept them there. The original goes, what was said at the
+        # start goes, and so does that.
+        payload = pipe.db.load(rid)
+        payload["transcript"]["segments"] = [{"start": 0, "end": 1, "speaker": "Marcus",
+                                              "text": "about four hundred thousand"}]
+        pipe.db._store_payload(rid, payload)
         assert b"four hundred thousand" in _raw_index(cfg)
-        _expire(pipe.db, rid)
-        assert _sweep(cfg, pipe.db) == (1, [])
+        _expire(pipe.db, rid, "source", "exchange")
+        assert _sweep(cfg, pipe.db) == (2, [])
         assert b"four hundred thousand" not in _raw_index(cfg)
         assert _row(pipe.db, rid)["stage"] == Stage.QUARANTINED.value
     finally:

@@ -8,7 +8,8 @@ const job = JSON.parse(process.argv[3]);
 const out = { errors: [] };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ colorScheme: job.dark ? "dark" : "light" });
+const page = await browser.newPage({ colorScheme: job.dark ? "dark" : "light",
+  viewport: { width: job.width ?? 1280, height: 800 } });
 page.on("pageerror", (e) => out.errors.push(String(e)));
 let typed = "";
 const dialogs = (out.dialogs = []);
@@ -186,9 +187,16 @@ const steps = {
     out.said = await page.locator("#heldlist .said").innerText();
     out.unnamed = await unnamed();
     out.faint = (await contrast("#heldlist .said,#heldlist .badge,#heldlist label,#heldlist button")).filter((c) => c.ratio < 4.5);
-    if (job.shots) await page.screenshot({ path: `${job.shots}/${job.dark ? "dark" : "light"}-held-words.png`, fullPage: true });
-    const box = page.getByLabel("Read these words");
-    out.focused = await box.evaluate((el) => el === document.activeElement);
+    if (job.shots) await page.screenshot({ path: `${job.shots}/${job.dark ? "dark" : "light"}-${job.width}-held-words.png`, fullPage: true });
+    // Every word inside the card, and the first of them on the screen, not under the tabs.
+    out.cut = await page.evaluate(() => {
+      const [said, card] = ["#heldlist .said", "#tab-held .card"].map((q) => document.querySelector(q).getBoundingClientRect());
+      const top = document.elementFromPoint(said.left + 5, said.top + 5);
+      return { right: said.right > card.right, first: !top?.classList.contains("said"),
+               squeezed: said.width < card.width * 0.8 };
+    });
+    out.focused = await page.evaluate(() => document.activeElement.className);
+    const box = page.getByLabel("Read all of it");
     for (const word of ["yes", "AGREED"]) {
       await box.fill(word);
       const answer = answered("/api/quarantine/act");

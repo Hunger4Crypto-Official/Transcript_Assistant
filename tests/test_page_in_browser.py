@@ -170,13 +170,26 @@ def test_choosing_a_model_for_this_computer(app):
     assert seen["option"] == ["palettein", "true"] and seen["returned"] == "tabbtn-home"
 
 
+LONG = "".join(
+    f"[00:{n * 3:02d}] {'Sasson' if n % 2 else 'Marcus'}: So the premium, line {n}, went up again last spring, "
+    "and nobody at the policy desk could tell me why that was.\n" for n in range(3, 13))
+
+
+@pytest.mark.parametrize("width", [375, 1280])
 @pytest.mark.parametrize("dark", [False, True])
-def test_a_possible_objection_is_read_before_it_is_released(app, dark):
-    asked, said = "I'm recording this. Weird, right?", "Yes. <b>A bit</b>, honestly."
-    _fill(app, held=f"Sasson: {asked}\nMarcus: {said}\n" + CLIENT_CALL.split("\n", 2)[2])
-    seen = app.drive("heldWords", dark=dark)
-    assert f"Sasson: {asked}" in seen["said"] and f"Marcus: {said}" in seen["said"]
-    assert seen["focused"] and seen["unnamed"] == [] and seen["faint"] == []
+@pytest.mark.parametrize("asked,said", [
+    ("I'm recording this. Weird, right?", "Yes. <b>A bit</b>, honestly."),
+    ("Hi Marcus, thanks for the time.", "Put <b>that gadget</b> away or I walk."),
+])
+def test_what_was_said_is_read_before_it_is_released(app, dark, width, asked, said):
+    """Whether the check made anything of it or not, and with a long opening on a phone."""
+    _fill(app, held=f"[00:01] Sasson: {asked}\n[00:04] Marcus: {said}\n{LONG}"
+                    + CLIENT_CALL.split("\n", 2)[2])
+    seen = app.drive("heldWords", dark=dark, width=width)
+    assert ("This may be an objection:" in seen["said"]) is ("recording" in asked)
+    assert f"00:01 Sasson: {asked}\n00:04 Marcus: {said}" in seen["said"] and "line 12" in seen["said"]
+    assert seen["focused"] == "said" and seen["unnamed"] == [] and seen["faint"] == []
+    assert seen["cut"] == {"right": False, "first": False, "squeezed": False}
     assert (seen["yes"], seen["AGREED"]) == (False, True)
     assert any("Read what was said" in d for d in seen["dialogs"])
     assert app.controller.quarantine()[0]["released"] is True

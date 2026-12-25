@@ -51,7 +51,9 @@ class ConsentResult:
     # Every exchange behind the two above, with who said it and when. Their words:
     # it is withheld wherever the transcript is.
     exchange: str = ""
-    announce_quote: str = ""
+    # The question and the answer that were taken as consent, with who said them. Shown
+    # with the transcript, because this can be wrong about them and a person can see it.
+    consented: str = ""
     agree_quote: str = ""
     refusal_quote: str = ""
     timestamp: float | None = None
@@ -153,10 +155,37 @@ def _note(result: ConsentResult, turn: _Turn) -> None:
 
 def _quoted(turns: list[_Turn], open_turns: list[_Turn]) -> str:
     """What was said in each of these turns, and what it was said to."""
-    shown = {k for i, turn in enumerate(turns) if any(turn is t for t in open_turns)
-             for k in (i - 1, i) if k >= 0}
-    return "\n".join(f"{format_stamp(turns[k].segments[0].start)} {turns[k].speaker}: {turns[k].verbatim}"
-                     for k in sorted(shown))
+    return _lines(turns, [t for i, turn in enumerate(turns) if any(turn is o for o in open_turns)
+                          for t in turns[max(0, i - 1):i + 1]])
+
+
+def _lines(turns: list[_Turn], shown: list[_Turn]) -> str:
+    """These turns, in the order they were said, with who said each and when."""
+    return "\n".join(_line(turn.segments[0].start, turn.speaker, turn.verbatim)
+                     for turn in turns if any(turn is s for s in shown))
+
+
+def _line(at: float, speaker: str, text: str) -> str:
+    return f"{format_stamp(at)} {speaker}: {' '.join(text.split())}"
+
+
+def opening(transcript: Transcript, window_seconds: float, exchange: str = "") -> str:
+    """
+    Everything said in the opening window, for whoever decides about a held recording.
+
+    Not only what this module made something of. An objection in words it does not know
+    looks to it like an ordinary call, and a person reading it sees the objection.
+    `exchange` is the part that may be one, and comes first.
+    """
+    span = f"in the first {window_seconds:g} seconds"
+    said = [s for s in transcript.segments if any(c.isalnum() for c in s.text)]
+    heard = [s for s in said if s.start <= window_seconds]
+    if not heard:
+        later = f" The first ones come at {format_stamp(said[0].start)}." if said else ""
+        return f"No words were heard {span}.{later} Listen to the start of the recording before you decide."
+    everything = f"Everything said {span}:\n" + "\n".join(
+        _line(s.start, s.speaker, s.text) for s in heard)
+    return f"This may be an objection:\n{exchange}\n\n{everything}" if exchange else everything
 
 
 def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
@@ -193,6 +222,8 @@ class _Exchange:
     agreed_at: dict[str, int] = field(default_factory=dict)
     # Each of those that was not a yes, after what it was said to.
     not_yes: list[tuple[_Turn, _Turn]] = field(default_factory=list)
+    # Each of those that was, the same way.
+    yes: list[tuple[_Turn, _Turn]] = field(default_factory=list)
     agree_quote: str = ""
 
 
@@ -237,6 +268,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                     heard.not_yes.append((asking, turn))
                 if answer == phrases.AGREES:
                     heard.agreed_at[who] = i
+                    heard.yes.append((asking, turn))
                     heard.agree_quote = heard.agree_quote or turn.verbatim[:300]
             # Whoever speaks next may be answering them instead.
             interrupted = turn.text.endswith("?") and answer != phrases.AGREES
@@ -423,7 +455,6 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
         said = next((s for s in turn.segments
                      if phrases.announces(phrases.normalise(s.text))), None)
         result.announced = True
-        result.announce_quote = (said.text if said else turn.verbatim).strip()[:300]
         result.timestamp = (said or turn.segments[0]).start
         break
 
@@ -442,6 +473,8 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
     result.agreed = bool(heard.answers) and all(
         a == phrases.AGREES for a in heard.answers.values())
     result.agree_quote = heard.agree_quote if result.agreed else ""
+    if result.agreed and announced_at is not None:
+        result.consented = _lines(turns, [turns[announced_at], *(t for pair in heard.yes for t in pair)])
 
     unread = _unread(turns, heard, names, owner)
     for turn in unread:
