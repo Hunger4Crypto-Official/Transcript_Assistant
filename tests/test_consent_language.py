@@ -46,6 +46,18 @@ def _ids(case):
 
 
 CONSENT = [
+    # plain answers that used to wait for a person
+    ("Sasson: This call is being recorded. Is that all right?", "Client: Yeah, you're grand."),
+    ("Sasson: I would like to record this meeting. Is it okay?", "Client: Yes yes, is okay for me."),
+    ("Sasson: Before we start, can I record this call?", "Client: S\u00ed, yes, of course you can."),
+    ("Sasson: I'm going to record this, okay?", "Client: Okay, no problem lah."),
+    ("Sasson: I'm recording this call for my notes. Any objection?", "Client: No, no objection from my side."),
+    ("Sasson: I'm recording this. Is that okay?", "Client: It is okay, yes. Do what you need."),
+    ("Sasson: Do I have your consent to record?", "Client: You do indeed."),
+    ("Sasson: Can we record this meeting?", "Client: Yes, kindly go ahead and record."),
+    ("Sasson: You okay with me recording this call?", "Client: Yeah, I ain't got no problem with it."),
+    ("Sasson: This call is being recorded, is that fine with you?", "Client: Yes, for me it is fine."),
+    ("Sasson: Can I record the call, Priya?", "Client: Yes yes, you please do the recording, no issue."),
     ("Sasson: Is it a problem that I'm recording?", "Client: No, not at all."),
     ("Sasson: Is it okay that I'm recording this?", "Client: Yes, that's fine."),
     ("Sasson: This is recorded, okay?", "Client: Yes."),
@@ -726,6 +738,10 @@ CONSENT = [
 ]
 
 REFUSED = [
+    # near the plain answers, and not one
+    (ASK, "Client: No, I have an objection from my side."),
+    (ASK, "Client: For me it is not fine."),
+    ("Sasson: Do I have your consent to record?", "Client: No, kindly do not go ahead."),
     # somebody else's rule, given as the answer
     ("Sasson: Would you be okay if I recorded?", "Marge: My son told me never to agree to that."),
     (ASK, "Client: Yeah, my policy is never to allow that."),
@@ -1675,6 +1691,9 @@ ORDINARY = [
 # purpose: each has something in it that this module cannot vouch for, a bare
 # "okay" that may only mean "I heard you", or a remark it does not understand.
 HELD_YES = [
+    # a dialect's yes that reads as a no elsewhere, and a yes with a request on it
+    ("Sasson: Would it be all right if I recorded this?", "Client: Yeah nah, that's fine, go ahead."),
+    ("Sasson: Is it okay that I record this call?", "Client: Yes please, and can you send me a copy after?"),
     # from people who had not seen the patterns, misread when first scored
     ("Sasson: Hi Walter, quick thing, I record these meetings. You good with that?",
      "Walter: Well, I suppose everybody does nowadays. Yes, I'm good with it."),

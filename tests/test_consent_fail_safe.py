@@ -154,7 +154,8 @@ STRANGE = ["Is the recording a problem for you?", "Is my recording making you un
            "I'm recording this. Fishy, huh?", "I'm recording this. Does it give you the ick?",
            "Is the recording getting under your skin?", "Should I not be recording this?",
            "I'm recording this. Should I not?", "I hear you don't like that I'm recording this call.",
-           "My wife hates that I'm recording this call.", "I'm recording this call unless you object."]
+           "My wife hates that I'm recording this call.", "I'm recording this call unless you object.",
+           "Is it cringe with me recording? Be honest."]
 
 
 def left_open(asked: str, said: str, owner: str = "Sasson"):

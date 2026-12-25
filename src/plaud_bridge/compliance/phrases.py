@@ -58,6 +58,7 @@ _REWRITES = [(re.compile(p), r) for p, r in [
     (r"\bo\.k\.", "okay"),
     (r"\bwon't\b", "will not"),
     (r"\bcan't\b", "can not"),
+    (r"\bi ain't got no (?=(?:problem|issue|objection)s?\b)", "i have no "),
     (r"\bi ain't\b", "i am not"),
     # "Nooo", "yesss". And "mr." does not end a sentence.
     (r"([a-z])\1{2,}", r"\1"),
@@ -238,7 +239,7 @@ _NOT_A_BIT = r"not (?:at all|in the slightest|in the least|one bit|a bit)"
 _ONE_BIT = r"(?: at all| either| one bit| a bit| in the least| in the slightest)?"
 _GRANT = re.compile(
     rf"\b(?:(?:(?:for me )?(?:it |that )?is )?no (?:problems?|issues?|objections?|worries|biggie|big deal|sweat|complaints?|concerns?|bother|trouble)"
-    rf"(?: at all| here| whatsoever| either| from me)*{_WITH_IT}"
+    rf"(?: at all| here| whatsoever| either| from me| (?:from|on) (?:my|our) (?:side|end|part))*{_WITH_IT}"
     rf"|(?:it is |that is )?not (?:a|an) (?:problem|issue|big deal)(?: at all)?{_WITH_IT}"
     rf"|(?:i|we){_LY} (?:(?:do|would) not{_LY} have (?:a |any )|have not got (?:a |any )|(?:would )?have (?:got )?no |see no |do not see (?:a |any ))"
     rf"(?:problems?|issues?|objections?)(?: at all)?{_WITH_IT}"
@@ -1634,13 +1635,15 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("permission", rf"{_THAT} can(?: (?:stay|be|keep) {_NOW_ON})?"),
     ("permission", rf"(?:{_THAT} is )?something (?:i am|we are|(?:i|we) would be) {_AT_EASE} with"),
     ("permission", rf"{_THAT} (?:is|would be|will be|should be|sounds|works|all sounds)(?: (?:just|totally|completely|perfectly|absolutely|quite|really|all|still|actually))* {_NICE}(?: (?:with|by|for) (?:me|us))?(?: too)?"),
+    ("permission", rf"is {_NICE} (?:with|by|for) (?:me|us)|for (?:me|us),? {_THAT} is {_NICE}"),
+    ("permission", r"(?:you )?please do the recording"),
     ("permission", rf"(?:{_THAT} )?(?:works|will work|would work)(?: (?:just |perfectly )?(?:fine|great|well))? for (?:me|us)|{_THAT} (?:works|will work)|all (?:good|fine|okay)(?: (?:with|by) (?:me|us)| here)?|sounds (?:good|fine|great)(?: to (?:me|us))?|(?:still )?(?:{_NICE}) (?:with|by) (?:me|us)|sounds like a (?:plan|good idea)"),
     ("permission", rf"still (?:good|fine|okay|all right)(?! with\b)|(?:i am |we are )?(?:{_OKAY}|good) to (?:go|be {_RECORDED}|{_RECORD}(?: {_THIS_TALK})?)|(?:hit|press) {_RECORD}|(?:(?:still|very|super|perfectly|totally|quite|completely|absolutely|really) )?(?:fine|okay|all right|good|cool|happy|comfortable) with (?:{_YOU_RECORDING}|{_THAT})"),
     ("permission", rf"(?:i|we) would(?: actually| really)? (?:love|like|appreciate) {_THAT}|(?:i am |i would be )?happy to(?: {_THAT})?"),
     ("permission", rf"(?:turn|switch|leave|keep|put|have) (?:it|that|this|the {_RECORDER}) {_NOW_ON}|(?:turn|switch) on (?:it|the {_RECORDER})|(?:start|roll|run) (?:it|the {_RECORDER})|start {_RECORDING}"),
     # "Go ahead", in the words of wherever they are from.
     ("permission", r"(?:tape|record|crack|carry|work|fire) (?:on|away)|(?:that is )?affirmative|very well|hit it|roll it|knock (?:yourself|yourselves) out|have at it|(?:please )?do the needful"),
-    ("permission", rf"(?:please |you )?(?:go (?:right |on )?ahead|go for it|feel free|be my guest|by all means|please do(?: (?:that|it|so))?|do it)(?: and (?:{_RECORD}(?: (?:it|{_THIS_TALK}))?|(?:turn|switch) (?:it|that) on|do (?:it|that)|start(?: {_RECORDING})?))?"),
+    ("permission", rf"(?:please |you |kindly )?(?:go (?:right |on )?ahead|go for it|feel free|be my guest|by all means|please do(?: (?:that|it|so))?|do it)(?: and (?:{_RECORD}(?: (?:it|{_THIS_TALK}))?|(?:turn|switch) (?:it|that) on|do (?:it|that)|start(?: {_RECORDING})?))?"),
     ("permission", r"agreed|granted|approved|(?:i )?(?:confirm|confirmed)(?: that)?"),
     ("permission", rf"you are (?:okay|good|fine|free|welcome) to (?:do (?:it|that|so)|{_RECORD}(?: (?:it|{_THIS_TALK}))?)"),
     ("permission", rf"(?:i|we)(?: do)?{_LY} (?:understand and )?(?:consent|agree|approve|accept)(?: to (?:{_YOU_RECORDING}|(?:that|this|it)|you {_RECORDING}(?: {_THIS_TALK})?))?"),
@@ -1651,12 +1654,13 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("permission", rf"i (?:do )?give (?:you )?(?:my |you )?(?:permission|consent)(?: to {_RECORD}(?: (?:it|{_THIS_TALK}))?)?"),
     ("permission", _NOT_A_BIT),  # only reached when it was "do you mind?"
     ("yes", r"(?:yes|yeah|yep|aye|indeed|okay dokey|sure thing|for sure|sure|of course|absolutely|definitely|certainly|totally|you bet)(?!,? not\b)"),
+    ("yes", r"(?:yes|yeah|yep|sure),? you are (?:fine|good|okay|all right|grand)(?=\s*(?:$|[,.!]))"),
     ("yes", r"of course (?:i am|we are|i do|we do|you can|you may|i would)"),
     ("yes", r"you(?: have)? got it|sure (?:is|it is|does|can|you can|we can)"),
     ("yes", r"(?:yes|yeah|yep),? (?:you do|(?:it|that) is|i do|we do|i am|we are)(?=\s*(?:$|[,.!]))"),
     # Said on the end of a yes, and worth nothing alone.
     ("echo", r"you (?:can|may|sure can|certainly may|certainly can)|me too|same here|same for me|why not|with (?:me|us)|by me|(?:i|we) (?:all )?do (?:the same(?: thing)?|(?:that|it|this) (?:too|myself|ourselves|as well))(?: (?:at|for) (?:my )?(?:job|work|office))?"
-     r"|whatever you need|(?:(?:quite|very|totally|perfectly) )?(?:happy|comfortable)|(?:i am|we are) (?:(?:very|perfectly|quite|totally|completely|absolutely|really) )?(?:comfortable|fine|okay|all right|happy|good)|(?:i|we) (?:already )?(?:told you|said)(?: (?:already|before|this morning|earlier|last time))?"),
+     r"|whatever you need|do what(?:ever)? you (?:need|have)(?: to)?(?: do)?|(?:(?:quite|very|totally|perfectly) )?(?:happy|comfortable)|(?:i am|we are) (?:(?:very|perfectly|quite|totally|completely|absolutely|really) )?(?:comfortable|fine|okay|all right|happy|good)|(?:i|we) (?:already )?(?:told you|said)(?: (?:already|before|this morning|earlier|last time))?"),
     # A reason to be glad of it. It agrees with nothing by itself.
     ("filler", r"(?:(?:i think )?(?:that|it) (?:is|would be|will be) )?(?:(?:really|very|so|actually|pretty) )?(?:a )?(?:(?:really|very) )?(?:smart|helpful|useful|wise|handy|good idea|great idea|good thinking)(?: actually)?"),
     ("filler", r"i (?:would|will) (?:probably |only |just )?(?:never remember|forget (?:half|most|all|everything))(?: of)?(?: (?:it|this))?(?: (?:otherwise|myself|anyway))*"),
@@ -1676,7 +1680,7 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("filler", r"(?:i|we) (?:want to|would like to|would love to|can not wait to) (?:hear it|see it|(?:hear|see|listen to|watch) (?:that|this)|listen)(?: (?:after|afterwards|later|back|too|again))*"),
     ("filler", r"actually|honestly|really(?!\?)|(?:that )?makes sense|let us (?:do (?:it|this|that)|go|start|begin|get started)|do not worry(?: about (?:it|that))?|as always|always|everything is (?:fine|okay|good|all right)|(?:i am )?(?:all )?ready(?: to go)?|i appreciate you"),
     ("filler", _DEAR),
-    ("filler", r"uh huh|mm hmm"),
+    ("filler", r"uh huh|mm hmm|s[i\u00ed]|lah"),
     ("filler", r"(?:thanks|thank you)(?: (?:so much|very much|a lot))?(?: for (?:being (?:\w+ )?(?:upfront|up front|honest|open|clear|transparent)|asking|telling me|telling us|letting me know|letting us know|checking|the heads up))?|(?:i )?appreciate (?:it|that|you (?:asking|telling me|letting me know))"),
 ]]
 
@@ -1883,7 +1887,7 @@ def read_reply(reply: str, ask: Ask, names: frozenset[str] = frozenset()) -> str
     if ask.echo:
         if re.search(rf"(?:^|[,.!] ?|\b(?:actually|no|well|um|uh) ){ask.echo} not(?=[,.!]|$)", reply):
             return DECLINES
-        reply = re.sub(rf"(^(?:\w+, )?|[,.!] |\b(?:yes|yeah|yep|sir|ma'am) ){ask.echo}(?=\s*(?:$|[,.!]|yes\b|yeah\b))", r"\1yes", reply)
+        reply = re.sub(rf"(^(?:\w+, )?|[,.!] |\b(?:yes|yeah|yep|sir|ma'am) ){ask.echo}(?: indeed)?(?=\s*(?:$|[,.!]|yes\b|yeah\b))", r"\1yes", reply)
     kinds, leftover = _words_of(reply, names)
     agreed = bool(set(kinds) & ({"permission", "yes", "none"} if kind == MIND else {"permission", "yes"}))
     if kind != MIND and not agreed:
@@ -1947,7 +1951,7 @@ def brings_it_up(text: str) -> bool:
     somebody made some other time.
     """
     text = _LOOKED_FOR.sub(" ", _PLAYED_BACK.sub(" ", text.replace("county recorder", "county")))
-    return any((raises_recording(s) or bool(_ITS_NAME.search(s)) or permission_question(s))
+    return any((raises_recording(s) or bool(_ITS_NAME.search(s)) or _touches_it(s) or permission_question(s))
                and not (_LOGISTICS.search(s) or _YOURS.search(s) or _AN_OLD_ONE.search(s))
                for s in sentences(text))
 
