@@ -83,6 +83,24 @@ def test_a_date_of_birth_in_the_name_dates_nothing(name):
     assert dates.recorded_when("Noa birthday 2024-04-30.txt", COPIED)[1] == dates.FROM_NAME
 
 
+@pytest.mark.parametrize("name", [
+    "2001-05-06 DOB Marcus.txt", "20010506_dob_marcus.txt", "Marcus 2001-05-06 date of birth.txt", "Marcus 2001-05-06 born.txt",
+    "Marcus birthday 2001-05-06.txt", "2001-05-06 birthday Marcus.txt",
+])
+def test_a_birth_date_is_known_by_the_word_after_it_and_by_its_age(name):
+    assert dates.recorded_when(name, COPIED) == (COPIED, dates.FROM_FILE)
+    assert dates.recorded_when("2024-04-30 Born to Run.mp3", COPIED)[1] == dates.FROM_NAME
+
+
+@pytest.mark.parametrize("name,day", [
+    ("Marcus DOB_2001-05-06 2024-04-30.txt", "2024-04-30"), ("dob 20010506 20240430.txt", "2024-04-30"),
+    ("2024-04-30 2024-05-01 call.txt", "2024-04-30"),
+])
+def test_a_second_date_is_not_the_time_of_day_of_the_first(name, day):
+    when = dates.from_name(name, COPIED).astimezone()
+    assert (when.date().isoformat(), when.hour) == (day, 12)
+
+
 def test_a_name_with_a_time_in_it_beats_a_converter_that_stamped_its_own_day():
     converted = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
     when, source = dates.recorded_when("Call 2023-03-01 14.02.10.mp3", COPIED, converted)

@@ -89,7 +89,7 @@ _REWRITES = [(re.compile(p), r) for p, r in [
      "i would "),
     # A poor line, or poor English, is not a poor opinion of being recorded.
     (r"\b((?:my|our|the|this|your) (?:\w+ )?(?:english|spanish|language|accent|hearing|ears|line|connection|signal|reception|service|wifi|internet|phone|sound|audio|speaker|headset|battery|memory)) (?:(?:is|was|are|has been) not|isnt|wasnt|arent) "
-     r"(?:(?:so|very|too|that|really|all that|been|being|at all) )*(?:good|great|okay|fine|clear|strong|perfect|all right|working|the best)\b(?! (?:with|for|to) (?:me|us|it|that|you)\b)", r"\1 is poor"),
+     r"(?:(?:so|very|too|that|really|all that|been|being|at all) )*(?:good|great|okay|fine|clear|strong|perfect|all right|working|the best)\b(?! (?:(?:with|for|to) (?:me|us|it|that|you)|to (?:be )?(?:record|tape)(?:ed|d)?|for (?:being )?(?:record|tap)(?:ing|ed))\b)", r"\1 is poor"),
     (r"\bill (?=(?:just |go ahead and )?(?:turn|switch|shut|stop|pass|record|be|probably|never|forget)\b)", "i will "),
 ]]
 _WORD = re.compile(r"[a-z0-9']+")
@@ -358,7 +358,7 @@ _REFUSE = [re.compile(p) for p in [
     rf"\b(?:{_RECORDING}|recording (?:me|us|this|my \w+|people)|being recorded)(?: without asking)? is {_ADVS}(?:not {_ADVS}"
     r"(?:okay|allowed|all right|cool|fine|acceptable|permitted|welcome|legal)|illegal|against the law)\b",
     rf"\b(?:is|was) not {_ADVS}(?:okay|all right|fine|cool|right|acceptable|legal|appropriate) (?:for you |with (?:me|us) )?"
-    rf"(?:to|that you are|if you) (?:be )?(?:{_RECORD}|{_RECORDING})(?=(?: (?:{_THIS_TALK}|my|our)\b)|{_END})",
+    rf"(?:to|that you are|if you|for) (?:be |being )?(?:{_RECORD}|{_RECORDING}|{_RECORDED})(?=(?: (?:{_THIS_TALK}|my|our)\b)|{_END})",
     rf"\b(?:this|that|it|we|i|this {_TALK}|our {_TALK}|the {_TALK}) (?:should|must|may|better|had better) not {_ADVS}be"
     rf" (?:{_RECORDED}|{_RECORDING})\b",
     rf"\b(?:this|that|the|our)(?: {_TALK})? is not (?:meant |supposed )?to be {_RECORDED}\b",

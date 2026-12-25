@@ -739,6 +739,10 @@ CONSENT = [
 ]
 
 REFUSED = [
+    # a thing that is not okay to record is not a poor line
+    (TOLD, "Client: My phone is not okay to be recorded."),
+    (MAY_I, "Client: This phone is not okay to record."),
+    (MAY_I, "Client: This line is not good for recording."),
     # a phone that takes the notes is recording, and so is whatever else does
     ("Wife: Why is your phone face up like that?",
      "Sasson: It's just taking notes.",

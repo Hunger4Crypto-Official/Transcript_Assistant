@@ -70,7 +70,7 @@ ADR-035 has the reasoning.
   it was added, which started its retention again. A picked file now keeps its date;
   a date in the file name, or one the recorder wrote inside the file, comes first.
   A plain day in the name, more than three days before the recorder's own date, is
-  taken for a birth date or a policy date and not used, and one written after "DOB" or
+  taken for a birth date or a policy date and not used, and one written beside "DOB" or
   "born" never is. A new recording that is
   already old enough to be deleted is named when the run ends.
   This applies to files dropped in the inbox too. The Library shows where the date
