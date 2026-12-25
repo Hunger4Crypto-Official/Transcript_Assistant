@@ -201,6 +201,19 @@ def test_they_expire_with_the_held_original(held):
         db.close()
 
 
+def test_a_plain_index_drops_them_when_the_transcript_expires(tmp_path, monkeypatch):
+    cfg = _sandbox(tmp_path, monkeypatch, "sales_trainer")
+    drop(cfg, "session.txt", f"Sasson: {ASKED}\nPriya: {SAID}\nSasson: So, the closing framework.\n")
+    row, _ = _run(cfg)
+    db = Database(cfg.path("database"))
+    try:
+        assert SAID in db.load(row["id"])["compliance"]["exchange"]
+        db.expire(row["id"], "transcript")
+        assert SAID not in json.dumps(db.load(row["id"]))
+    finally:
+        db.close()
+
+
 def test_a_copy_an_interrupted_run_left_is_cleared_up(held):
     cfg, rid, _app = held
     [kept] = _exchange(cfg, rid)

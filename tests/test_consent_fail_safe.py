@@ -199,6 +199,13 @@ def test_a_clear_yes_settles_what_the_same_person_said_on_the_way_there():
     assert result.complete and not result.left_open
 
 
+def test_an_answer_from_somebody_who_did_not_speak_next_is_read_too():
+    lines = [("Sasson", "Is it okay if I record this?"), ("Marcus", "Yes, that's fine."), ("Dana", "Hmm.")]
+    result = detect_consent(Transcript(segments=[
+        Segment(i * 4.0, i * 4.0 + 3, text, who) for i, (who, text) in enumerate(lines)]), 90.0, "Sasson")
+    assert not result.complete and result.unread and "Dana: Hmm." in result.exchange
+
+
 def test_with_one_label_for_everybody_a_strange_question_and_a_yes_is_a_doubt():
     result = detect_consent(Transcript(segments=[
         Segment(0.0, 5.0, "I'm recording this. Weird, right? Yes. Oh.", "Speaker")]), 90.0, "Sasson")

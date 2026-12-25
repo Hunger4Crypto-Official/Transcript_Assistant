@@ -332,6 +332,18 @@ def test_where_missing_consent_is_only_flagged_a_possible_objection_is_still_sai
     assert any("may have objected" in w for w in verdict.warnings) is bool(said) is bool(verdict.exchange)
 
 
+def test_a_held_possible_objection_is_encrypted_whatever_the_profile_says(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    cfg.profiles["sales_trainer"].require_consent = True
+    for lines, encrypted in (((IF_OK, "Marcus: Hmm."), True), ((IF_OK,), False)):
+        rec = Recording(source_name="talk.txt", kind="text", transcript=Transcript(segments=[
+            Segment(i * 4.0, i * 4.0 + 3.0, text, who)
+            for i, (who, _, text) in enumerate(line.partition(": ") for line in lines)]))
+        rec.routes = [RouteMatch(profile_id="sales_trainer", confidence=0.9, llm_score=0.9)]
+        verdict = ComplianceGate(cfg).evaluate(rec)
+        assert (verdict.allow, verdict.encrypt_at_rest) == (False, encrypted)
+
+
 def test_the_doubt_reaches_the_list_the_app_and_the_command_line_print(tmp_path, monkeypatch):
     cfg, _ = build_sandbox(tmp_path, monkeypatch)
     monkeypatch.setattr("plaud_bridge.profiles.router.complete_json", _only("husband"))
