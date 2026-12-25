@@ -769,7 +769,7 @@ _SWITCH_IT_OFF = re.compile(
 )
 _APPLIANCE = re.compile(
     r"\b(?:tv|television|telly|lights?|lamp|oven|stove|burner|fan|heat\w*|music|radio|games?|gaming|ipad|xbox|playstation|nintendo|switch"
-    r"|cartoons?|shows?|movies?|videos?|youtube|netflix|alarm|water|faucet|tap|hose|shower|dryer|washer|dishwasher|blender|microwave|vacuum|mower|car"
+    r"|cartoons?|shows?|movies?|videos?|youtube|netflix|alarm|water|faucet|tap|hose|shower|dryer|washer|dishwasher|blender|microwave|vacuum|mower|kettle|toaster|stereo|boiler|grill|hob|car"
     r"|engine|truck|siren|noise|noisy|loud|louder|volume|speakers?|song|computer|air conditioner|screen|notifications?|ringer)\b"
 )
 
@@ -2201,6 +2201,8 @@ _A_ = r"(?:(?:my|the|this|that|a|an|our|your) )?(?:(?:little|small|smart|voice|d
 _GADGET = r"(?:gadget|device|app|machine|thing|widget|gizmo|pen|pin|pendant)"
 _NOT_PLACED = r"(?! (?:the|a|my|your|that|silent|vibrate|mute|hold|speaker|top|sale|charge|order)\b)"
 _CAUGHT = rf"(?:{_THIS_TALK}|it|what|(?:(?:the|your|our|some|all the) )?(?:audio|sound|video|voices?))"
+# "I need to transcribe grandma's letter."
+_NOT_A_PAPER = rf"(?! (?:\w+'s|a|an|the|that|my|your|his|her|our|some|old) (?!(?:{_TALK}|{_PEOPLE}|audio|sound|video)\b)\w+)"
 _BY_OTHER_NAMES = [(re.compile(p), to) for p, to in [
     (rf"\b{_A_}(?:plaud|plod)(?: (?:note|pin|pen|device|recorder|thing|app|gadget))*(?: (?:pro|s))?\b", "the recorder"),
     (rf"\b{_A_}(?:(?:ai )?note ?takers?|note taking (?:app|tool|thing|device|assistant|software|bot)|transcri(?:ption|bing|ber) (?:app|tool|service|software|thing|device|bot)|transcribers?"
@@ -2215,7 +2217,8 @@ _BY_OTHER_NAMES = [(re.compile(p), to) for p, to in [
     (r"\bdo(?:ing)? an? (?:quick |little )?recording\b", "make a recording"),
     (rf"\bis (?:a|an) recording (?={_NICE}\b)", "is recording "),
     (rf"\b(?:tak|mak|shoot|gett|grabb)(?:e|es|ing)? (?:a|an|some) (?:quick |short |little )?(?:video|film|audio)(?: clip)? of {_THIS_TALK}\b|\b(?:get|grab) (?:a|an|some) (?:video|film|audio) of {_THIS_TALK}\b", "recording this"),
-    (r"\btranscribing\b", "recording"), (r"\btranscribed\b", "recorded"), (r"\btranscribes\b", "records"), (r"\btranscribe\b", "record"),
+    (rf"\btranscribing\b{_NOT_A_PAPER}", "recording"), (r"\btranscribed\b", "recorded"), (rf"\btranscribes\b{_NOT_A_PAPER}", "records"),
+    (rf"\btranscribe\b{_NOT_A_PAPER}", "record"),
     (rf"\b(?:mak|tak|keep|gett|hav|produc|creat)(?:e|es|ing) a transcript(?: of (?:{_THIS_TALK}))?|\bget a transcript(?: of (?:{_THIS_TALK}))?", "recording this"),
     (rf"\bcaptur(?:e|es)(?= {_CAUGHT}\b)", "record"), (rf"\bcapturing(?= {_CAUGHT}\b)|\bcapturing$", "recording"),
     (r"\b((?:call|line|conversation|meeting) (?:is|may be|will be|might be) (?:being )?)monitored\b", r"\1recorded"),
@@ -2229,8 +2232,8 @@ _BY_OTHER_NAMES = [(re.compile(p), to) for p, to in [
     (rf"\b({_DEVICE}|{_GADGET}|ai) (?:listens?|listen in|listens in)(?: in)?\b", r"\1 is recording this"),
     (r"\blisten(?:ing)?(?: in)? for (?:my |the )?notes\b", "recording this"),
     (rf"\b((?:have|got|leave|keep|put|had)(?: got)?) (?:my|the|this|a) (?:little )?(?:{_GADGET}) (?:running|going|on|listening)\b{_NOT_PLACED}", r"\1 the recorder on"),
-    (rf"\b(?:my|the|this) (?:little )?(?:{_GADGET}) is (?:running|going|on|live)\b{_NOT_PLACED}", "the recorder is on"),
-    (r"\b(?:switched|turned|put|switching|turning) (?:this|it|that) on (?=so|to|because|for)", "started the recorder "),
+    (r"\b(?:my|the|this) (?:little )?(?:gadget|gizmo|pendant|device|app) is (?:running|going|on|live)\b(?=\s*(?:$|[,.?!;]|\b(?:so|for|to|now|here|because|while)\b))", "the recorder is on"),
+    (r"\b(?:switched|turned|put|switching|turning) this on (?=so (?:that )?(?:i|we|nothing)\b|for (?:my|the) notes)", "started the recorder "),
     (rf"\b(get|got|getting|have|having|put|putting|catch|want) ({_THIS_TALK}|it) (?:all )?on (?:video|film|audio)\b", r"\1 \2 on tape"),
 ]]
 # "Can I record the video?" is said about this call at least as often as about any other. Of the
@@ -2250,11 +2253,20 @@ def in_other_words(text: str, footage: bool = True) -> str:
 
 # "I'll just take some notes." Usually on paper, so it raises nothing by itself. Said back to
 # it, "turn it off" shows that it was not. A mic or a camera on a call is the same.
-_TAKES_NOTES = re.compile(r"\btak(?:e|es|ing) (?:some |a few |down |my |the |quick )*notes\b|\b(?:mics?|microphones?|camera|webcam|transcript|transcription|ai)\b")
+_TAKES_NOTES = re.compile(r"\btak(?:e|es|ing) (?:some |a few |down |my |the |quick )*notes\b")
+_ON_A_CALL = re.compile(r"\b(?:mics?|microphones?|camera|webcam|transcript|transcription|ai)\b")
 
 
 def may_mean_recording(text: str) -> bool:
-    return bool(_TAKES_NOTES.search(text) or _HINTED.search(text))
+    """Whether a turn names something that records, or that is only switched on."""
+    return bool(_TAKES_NOTES.search(text) or _ON_A_CALL.search(text) or _HINTED.search(text))
+
+
+def objects_to_notes(text: str, before: str) -> bool:
+    """"I'm just taking notes." "I'd rather you didn't." Nobody minds a pen that much."""
+    if not _TAKES_NOTES.search(last_sentence(before)) or names_something_else(text):
+        return False
+    return objects(text) or bool(_REPLY_NO.search(text)) and not _UNEASE.search(before)
 
 
 # ---- asking again, or asking the next person ---------------------------------------------

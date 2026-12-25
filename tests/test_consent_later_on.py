@@ -158,7 +158,20 @@ def test_a_yes_to_a_thing_with_a_name_is_not_an_announcement():
 
 def test_turn_it_off_said_back_to_taking_notes_shows_it_was_not_on_paper():
     assert not misread(product(["I'm just taking notes.", "I'll take some notes."], OBJECTIONS[:6]), "refused")
-    assert read("I'm just taking notes.", "Okay.") == "nothing"
+    assert not misread(product(["I'm just taking notes."], ["I'd rather you didn't.", "No.", "I'm not comfortable with that."]), "open")
+    for asked, said in (("I'm just taking notes.", "Okay."), ("Do you mind if I take notes?", "No."), ("I'm just taking notes.", "Good idea.")):
+        assert read(asked, said) == "nothing", (asked, said)
+
+
+def test_switching_something_else_off_at_home_is_ordinary_talk():
+    assert not misread([
+        ("I'm recording this.", "Yes, that's fine.", "The TV is still on.", "Can you turn it off?"),
+        ("I'm recording this.", "Yes, that's fine.", "Can you pass the salt?", "Hold on, let me finish."),
+        ("We are taking notes in class now.", "Turn it off, the kettle is boiling."), ("The machine is on.", "Turn it off when it's done."),
+        ("I put it on so the soup gets warm.", "Turn it off."), ("The device is running hot.", "Turn it off then."),
+        ("I need to transcribe grandma's letter.", "No, leave it for tomorrow."), ("The mic is on the table.", "Okay."),
+        ("Is my mic on? Can you hear me?", "Yes, I can hear you."), ("The washing machine is running.", "Turn it off please."),
+    ], "nothing", "consent")
 
 
 FOOTAGE = ["Can I record the video?", "Is it okay if I record the audio?", "Can I record the sound?", "Is it okay if I record the screen?",

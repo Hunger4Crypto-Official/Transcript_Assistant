@@ -367,11 +367,13 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
     # afterwards converts a refusal into consent.
     came_up = False
     for i, turn in enumerate(turns):
-        raised = any(phrases.raises_recording(t.text) or k < i and phrases.may_mean_recording(t.text)
-                     for k, t in enumerate(turns[max(0, i - 2):i + 1], max(0, i - 2)))
         by_owner = _is_owner(turn.speaker, owner)
         before = turns[i - 1].text if i else ""
         after = turns[i + 1].text if i + 1 < len(turns) else ""
+        lately = turns[max(0, i - 2):i]
+        raised = any(phrases.raises_recording(t.text) for t in [*lately, turn]) or (
+            any(phrases.may_mean_recording(t.text) for t in lately)
+            and not phrases.names_something_else(turn.text, before, after))
         # Whether they are answering the owner's announcement or question about it.
         direct = not by_owner and i > 0 and turns[i - 1].speaker != turn.speaker and phrases.about_this(turns[i - 1].text)
         found = phrases.objection(turn.text, raised, by_owner, direct)
@@ -393,8 +395,8 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
             ))
         if later == phrases.REFUSED:
             return _refused(result, turn.verbatim)
-        if found == phrases.DOUBTFUL or later or back or not by_owner and phrases.pushes_back(
-                turn.text, before, after):
+        if found == phrases.DOUBTFUL or later or back or not by_owner and (
+                phrases.pushes_back(turn.text, before, after) or phrases.objects_to_notes(turn.text, before)):
             _doubt(turn)
 
     certainly, possibly = _took_the_offer(turns, owner, owner_identified)
