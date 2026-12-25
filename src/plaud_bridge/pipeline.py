@@ -494,9 +494,9 @@ class Pipeline:
             rec.id,
         )
 
-    def _gate(self, rec: Recording) -> None:
+    def _gate(self, rec: Recording, finished: bool = False) -> None:
         rec.compliance = self.gate.evaluate(
-            rec, released=self.db.release_scope(rec.content_hash)
+            rec, released=self.db.release_scope(rec.content_hash), finished=finished
         )
         detail = "; ".join(rec.compliance.reasons)[:500]
         self.db.audit(
@@ -1306,8 +1306,9 @@ class Pipeline:
         cost_before = rec.total_cost_usd
         # Asked again rather than remembered. A standing consent flag may have
         # been switched off since, and an objection may be recognised now that
-        # was missed then.
-        self._gate(rec)
+        # was missed then. It has gone through already, though, so reading every
+        # opening first is not asked of it: there is nothing held to release.
+        self._gate(rec, finished=True)
         if not rec.compliance.allow:
             original = next((Path(p) for p in (rec.artifact_paths.get("audio"),
                                                rec.artifact_paths.get("source"))
@@ -1329,9 +1330,12 @@ class Pipeline:
             # Without the original there would be nothing left to listen to, and
             # a missing yes or a switched-off flag is not somebody objecting. So
             # it stays, and the person is told that it does.
-            give_up("the consent gate would hold it today. " + rec.compliance.reasons[-1]
-                    + " It is still stored, searchable, and in memory. To delete it: "
-                    f"run.py forget {rec.id}")
+            # `release` is for what is held, and nothing here is.
+            give_up("the consent gate would hold it today. "
+                    + rec.compliance.reasons[-1].split(" Review the recording")[0]
+                    + " It is still stored, searchable, and in memory. To read how it starts and "
+                    "decide again, put the original in the inbox and run with --force. To delete "
+                    f"it: run.py forget {rec.id}")
             return
 
         wanted = {a.profile_id for a in before if a.error} or set(rec.profile_ids)

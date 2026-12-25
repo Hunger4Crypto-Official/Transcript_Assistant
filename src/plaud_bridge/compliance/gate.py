@@ -57,21 +57,24 @@ class ComplianceGate:
             and not self.cfg.profile(pid).consent_gate_value
         ]
 
-    def evaluate(self, rec: Recording, released: str | None = None) -> ComplianceVerdict:
+    def evaluate(self, rec: Recording, released: str | None = None, finished: bool = False) -> ComplianceVerdict:
         """
         The verdict on a recording. A held one always carries what was said at the start.
 
         Why it is held makes no difference to that. The detector knows some ways to
         object and not others, so "no announcement was found" can be an objection too,
         and only a person who has read the opening can tell.
+
+        `finished` is a recording that went through before and is only analysed again.
+        read_every_opening decides what may go through, so it does not reach that one.
         """
-        verdict = self._decide(rec, released)
+        verdict = self._decide(rec, released, self.read_all and not finished)
         if not verdict.allow and rec.transcript is not None:
             heard = verdict.consent_quote if verdict.consent == ConsentStatus.DETECTED else ""
             verdict.exchange = opening(rec.transcript, self.window, verdict.exchange, heard)
         return verdict
 
-    def _decide(self, rec: Recording, released: str | None) -> ComplianceVerdict:
+    def _decide(self, rec: Recording, released: str | None, read_all: bool) -> ComplianceVerdict:
         """
         `released` is the scope of a human release recorded against this exact
         content, or None. "consent" stands in for consent the tape does not
@@ -244,13 +247,13 @@ class ComplianceGate:
         if result is None:
             verdict.consent = ConsentStatus.NOT_DETECTED
             verdict.reasons.append("no transcript available to check for consent")
-            verdict.allow = bool(released) or not self.read_all
+            verdict.allow = bool(released) or not read_all
         elif result.complete:
             verdict.consent = ConsentStatus.DETECTED
             verdict.consent_quote = result.consented
             verdict.consent_timestamp = result.timestamp
             verdict.reasons.append("consent announcement and agreement detected")
-            if self.read_all and released not in ("words", "refusal"):
+            if read_all and released not in ("words", "refusal"):
                 verdict.allow = False
                 verdict.reasons = [
                     *verdict.reasons[:-1], READ_FIRST,
@@ -273,7 +276,7 @@ class ComplianceGate:
                     "you announced the recording but no agreement was captured "
                     "from the other party"
                 )
-            if self.on_missing == "quarantine" or self.read_all:
+            if self.on_missing == "quarantine" or read_all:
                 verdict.allow = False
                 # The words that left it open are kept for the person who decides, in
                 # the vault, for the reason a refusal's are.
