@@ -52,7 +52,7 @@ from .ask import ask, save_answer
 from .brief import build_brief
 from .brief import render as render_brief
 from .compliance import RetentionSweeper
-from .compliance.consent import MAY_BE_AN_OBJECTION
+from .compliance.consent import MAY_BE_AN_OBJECTION, is_whole_opening
 from .config import Config, ConfigError
 from .db import Database
 from .digest import DigestBuilder, DigestOptions, fmt_value, left_out, to_html
@@ -1198,8 +1198,9 @@ def _release_blocked(cfg, db, recording_id: str) -> str:
 
     if (not _quarantine_media(cfg, db, recording_id) and not db.is_released(recording_id)
             and Archive(cfg, db).inbox_copies(recording_id)):
-        return ("its original is still in the inbox, because it could not be put away when this "
-                "was held. Set the passphrase and process the inbox once, then read what was said.")
+        return ("its original is in the inbox. Process the inbox once, which puts it away, then "
+                "read what was said." + ("" if Vault.for_config(cfg).ready()[0] else
+                                         " If it is encrypted, set the passphrase first."))
     routes = (db.load(recording_id) or {}).get("routes") or []
     closed = ComplianceGate(cfg).closed_standing_gates([r["profile_id"] for r in routes])
     if not closed:
@@ -1324,9 +1325,12 @@ def cmd_release(args) -> int:
                   "that\nthe objection is not what it was taken for.")
         elif doubt:
             print("\nSOMEBODY MAY HAVE OBJECTED TO BEING RECORDED.")
-        words, why = _held_words(cfg, db, args.recording_id)
+        # The same as for a bulk release: with --yes nobody is asked, and output that is not
+        # a terminal is often kept in a file.
+        words, why = _held_words(cfg, db, args.recording_id) if not args.yes or sys.stdout.isatty() else ("", "")
         print(f"\n{words}\n" if words else
-              f"\nWhat was said cannot be shown: {why}\nListen to the start of it before you decide.\n")
+              f"\nWhat was said cannot be shown: {why}\nListen to the start of it before you decide.\n" if why else
+              "\nWhat was said in it is shown when this runs in a terminal.\n")
         if not args.yes and not (
                 _confirm("Type RELEASE to confirm you verified consent: ", "RELEASE") if refusal else
                 _confirm(f"If this person agreed to be recorded, type {AGREED}: ", AGREED)):
@@ -1419,20 +1423,23 @@ def _held_words(cfg, db, recording_id: str) -> tuple[str, str]:
     (what was said at the start of a held recording, why it cannot be shown): one is empty.
 
     Read from the original again when it was not kept, which is so for everything an
-    earlier version held. That can take a minute for audio, and happens once.
+    earlier version held, or when only the possible objection was. That can take a minute
+    for audio, and happens once.
     """
     kept = next((Path(a["path"]) for a in db.artifacts_for(recording_id)
                  if a["kind"] == "exchange"), None)
-    closed = ""     # why what was kept does not open, which outranks why it cannot be read again
+    closed = part = ""     # why what was kept does not open, which outranks why it cannot be read again
     try:
         if kept and kept.is_file():
-            return (Vault.for_config(cfg).read_text(kept, recording_id) if kept.suffix == ".enc"
-                    else kept.read_text(encoding="utf-8")), ""
+            part = (Vault.for_config(cfg).read_text(kept, recording_id) if kept.suffix == ".enc"
+                    else kept.read_text(encoding="utf-8"))
+            if is_whole_opening(part):
+                return part, ""
     except (VaultError, OSError) as exc:
         closed = str(exc)
     media = _quarantine_media(cfg, db, recording_id)
     if not media:
-        return "", "the original is no longer stored."
+        return part, "" if part else "the original is no longer stored."
     with run_lock(cfg.path("work")) as alone:
         if not alone:
             return "", _WAIT
@@ -1441,6 +1448,7 @@ def _held_words(cfg, db, recording_id: str) -> tuple[str, str]:
             words, why = pipe.read_opening(recording_id, media[0])
         finally:
             pipe.close()
+    words = words or part
     return words, "" if words else closed or why
 
 

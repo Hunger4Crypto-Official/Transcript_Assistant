@@ -343,10 +343,15 @@ def test_a_single_release_shows_them_and_asks_for_the_word(held, capsys, monkeyp
     assert "shown and confirmed" in _audit(cfg, rid)[0]
 
 
-def test_a_release_told_not_to_ask_is_recorded_as_one_nobody_confirmed(held, capsys):
+@pytest.mark.parametrize("terminal", [False, True])
+def test_a_release_told_not_to_ask_is_recorded_as_one_nobody_confirmed(held, capsys, monkeypatch, terminal):
     cfg, rid, _app = held
+    monkeypatch.setattr("sys.stdout.isatty", lambda: terminal, raising=False)
     assert _cli(cfg, "release", rid, "--yes") == 0
-    assert f"Marcus: {SAID}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    # A script's output is mailed or kept in a file, in the clear.
+    assert (f"Marcus: {SAID}" in out) is terminal
+    assert ("shown when this runs in a terminal" in out) is not terminal
     assert "--yes given; nobody confirmed what was said" in _audit(cfg, rid)[0]
 
 

@@ -163,6 +163,8 @@ ADR-034 has the reasoning for what follows.
   leaves out any it cannot show. `--yes` still releases them all without asking; a run
   that is not in a terminal leaves the words out, and the audit log says nobody
   confirmed them.
+- **`release <id> --yes` leaves the words out as well** when it is not in a terminal.
+- **A held file dropped in again is not blamed on the passphrase** when the vault is open.
 - **A transcript shows what was taken as consent**: the question and the answer, with who
   said each. It quoted only the announcement.
 - **A held recording's transcript stays out of the index** on a profile that does not

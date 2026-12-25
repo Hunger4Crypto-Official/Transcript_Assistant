@@ -114,8 +114,9 @@ vault: reading that again would put a readable copy on the disk. Then the app sa
 does not release it. Listen to it, and use `run.py release <id>`.
 
 `quarantine --release-all` prints what was said in each recording before its one
-confirmation, and leaves out any whose words it cannot show. With `--yes` nobody reads
-them, and the audit log says that.
+confirmation, and leaves out any whose words it cannot show. With `--yes`, here and on
+`release <id>`, nobody confirms them and the audit log says that; output that is not a
+terminal leaves them out, because it is often kept in a file.
 
 The release is written to the audit log with `actor=human`, and kept against the
 content of that recording, so the gate accepts it on this run and on any later

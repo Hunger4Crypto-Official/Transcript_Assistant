@@ -334,15 +334,51 @@ def test_an_original_left_in_the_inbox_is_put_away_first(tmp_path, monkeypatch, 
     rid = _hold(cfg, UNKNOWN[0])
     app = _app(tmp_path)
     for said in (app.quarantine_release(rid, "AGREED")["error"], app.quarantine()[0]["blocked"]):
-        assert "still in the inbox" in said and "passphrase" in said
+        assert "is in the inbox" in said and "set the passphrase first" in said
     assert _cli(cfg, "quarantine") == 0
     out = capsys.readouterr().out
-    assert "still in the inbox" in out and "no longer stored" not in out
+    assert "is in the inbox" in out and "no longer stored" not in out
 
     monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", PASSPHRASE)
     assert _run(cfg)[1] == []
     assert UNKNOWN[0] in app.quarantine_words(rid)["words"]
     assert app.quarantine_release(rid, "AGREED")["ok"] is True
+
+
+def test_the_same_file_dropped_in_again_is_not_blamed_on_the_passphrase(tmp_path, monkeypatch):
+    """The held original has gone, and the vault is open. Processing it puts it away."""
+    cfg = _sandbox(tmp_path, monkeypatch)
+    rid = _hold(cfg, UNKNOWN[0])
+    for path in _files(cfg, rid).values():
+        path.unlink()
+    drop(cfg, "call.txt", f"Sasson: Hi Marcus, thanks for making time.\nMarcus: {UNKNOWN[0]}\n{REST}")
+    app = _app(tmp_path)
+    [entry] = app.quarantine()
+    assert "is in the inbox. Process the inbox once" in entry["blocked"] and "passphrase" not in entry["blocked"]
+    _run(cfg)
+    assert app.quarantine()[0]["blocked"] == ""
+    assert app.quarantine_release(rid, "AGREED")["ok"] is True
+
+
+def test_a_hold_that_kept_only_the_possible_objection_shows_the_whole_opening(tmp_path, monkeypatch):
+    cfg = _sandbox(tmp_path, monkeypatch)
+    rid = _hold(cfg, UNKNOWN[0])
+    only_that = "0:04 Marcus: Put that away."
+
+    def keep_only_that() -> None:
+        vault, kept = Vault.for_config(cfg), _files(cfg, rid)["exchange"]
+        vault.write(str(kept.relative_to(vault.root)).removesuffix(".enc"), only_that, rid)
+
+    keep_only_that()
+    words = _app(tmp_path).quarantine_words(rid)["words"]
+    assert UNKNOWN[0] in words and "thanks for making time" in words
+
+    keep_only_that()
+    with monkeypatch.context() as damaged:
+        damaged.setattr(Pipeline, "read_opening", lambda *_: ("", "it is damaged."))
+        assert _app(tmp_path).quarantine_words(rid)["words"] == only_that
+    _files(cfg, rid)["source"].unlink()
+    assert _app(tmp_path).quarantine_words(rid)["words"] == only_that, "the little that was kept was lost"
 
 
 def test_reading_it_again_while_the_vault_is_locked_does_not_strand_the_original(tmp_path, monkeypatch):
