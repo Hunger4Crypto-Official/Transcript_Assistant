@@ -1789,6 +1789,7 @@ _REPLY_OBJECTS = [re.compile(p) for p in [
     rf"\b{_THAT}(?: (?:really|actually|kind of|sort of|does|would|honestly))* (?:bothers?|bugs?|upsets?|offends?) (?:me|us)\b",
     rf"\b{_THAT} (?:is|would|will|does|do|did)(?: \w+ly)? not (?:be |going to |really |even |at all |quite |very |exactly |so )*(?:okay|fine|all right|cool|good|great|acceptable|work|happen|happening|fly|sit well|sit right|allowed){_ENDS[:-1]}| with (?:me|us)| for (?:me|us))",
     rf"\b(?:i am|we are|i feel|i do|i would)? ?not(?: (?:really|very|at all|entirely|too|quite|exactly|totally|so|feeling|feel|super|completely|all that|be|actually))* (?:okay|comfortable|happy|fine|cool|good|all right|on board|up for that|down with that|interested|(?:doing|having) (?:that|this)){_TO_THAT}",
+    rf"\b(?:i|we)(?: \w+ly)? (?:do not|never)(?: \w+ly)? do (?:(?:any|phone|call) )?(?:recordings?|recorded (?:calls?|lines?|conversations?)|taping){_ENDS}",
     rf"\buncomfortable{_TO_THAT}",
     r"\b(?:i am|we are) not (?:willing|open to (?:that|this|it)|prepared|agreeing|agreeable)\b",
     rf"\b{_THAT} (?:will|would|is) not (?:be )?(?:necessary|needed)\b",
@@ -2265,7 +2266,9 @@ def takes_it_back(text: str, before: str = "", after: str = "", whatever_else: b
         return True
     if asked.startswith("how ") and _HOW_IT_IS.match(text):
         return False
-    return any(rx.search(text) for rx in _REPLY_OBJECTS) and not (asked.endswith("?") and _ASKED_A_FACT.search(asked))
+    # "Any kids?" "I don't like that." Whatever they were asked, that is no answer to it.
+    return any(rx.search(text) for rx in _REPLY_OBJECTS) and (
+        whatever_else or not (asked.endswith("?") and _ASKED_A_FACT.search(asked)))
 
 
 # ---- the recorder, by whatever name -------------------------------------------------
@@ -2461,10 +2464,16 @@ def asks_again(text: str, names: frozenset[str], wavered: bool = False) -> str:
 # How a question asks for a yes to something, and how it asks for what is against it. Neither is
 # needed to be read as asking again: they only say what a yes to it means.
 _ASKS_FOR_A_YES = re.compile(
-    rf"\b(?:(?<!\ba ){_AT_EASE}|agree\w*|consent\w*|approve\w*|accept|allow|let|permission|go ahead|green light|blessing|too|as well|also|same|(?:what|how) about|yes|say|said|know|knows|told|tell|aware|record\w*)\b")
+    rf"\b(?:(?<!\ba ){_AT_EASE}|agree\w*|consent\w*|approve\w*|accept|allow|let|permission|go ahead|green light|blessing|too|as well|also|same|(?:what|how) about|yes|say|said|know|knows|told|tell|aware|record\w*"
+    r"|(?:that|this|it) (?:work|works|suit|suits|sit|sits)|live with|asked|ask|check(?:ed)? with|clear(?:ed)? (?:it|that|this)|r[ua]n (?:it|that|this) (?:by|past))\b")
 _ASKS_WHO_MINDS = re.compile(
     rf"\b(?:minds?|minded|objects?|objected|objecti\w+|against|oppos\w+|disagrees?|hesitant|reluctant|reservations?|qualms|fuss|complaints?|balk|rather (?:not|i|we)|not)\b|{_FEELING.pattern}|{_DOUBTS.pattern}")
-_OPENER = re.compile(rf"^(?:(?:okay|all right|great|good|perfect|thanks|thank you|wonderful|awesome|cool|sure|right|oh|um+|uh+|er+|well|so|and|but|now|then|actually|sorry|wait|hold on|hang on|one (?:second|moment|sec)|{_DEAR})[, ]+)+")
+_OPENER = re.compile(
+    rf"^(?:(?:(?:okay|all right|good|cool)(?! (?:with|for|by|too)\b)|great|perfect|thanks|thank you|wonderful|awesome|sure|right|oh|um+|uh+|er+|well|so|and|but|also|now|then|actually|sorry|wait|hold on|hang on|one (?:second|moment|sec)|{_DEAR}"
+    r"|(?:(?:just|and|the|a|an|one|two|another|last|final|other|more|quick|small|little) )+(?:things?|questions?)|by the way|you know what|just (?:checking|to check|curious|wondering))[,: ]+)+")
+# Whatever else is said before the question itself: "before I forget,", "while I think of it,".
+_ASKS_FROM_HERE = re.compile(
+    r"[,:] *(?=(?:and |but |so |then )?(?:is|are|am|was|were|does|do|did|has|have|had|would|will|can|could|may|any|anyone|anybody|everyone|everybody|nobody|how|what|same)\b)")
 # What a question is about when it is not about that. The first are enough by themselves. The
 # second also turn up in "does Lee have a problem with it?", so there they are not.
 _ASKS_ABOUT_LIFE = re.compile(
@@ -2489,7 +2498,13 @@ def _asked_last(text: str) -> str:
     at = next((i for i in range(len(said) - 1, -1, -1) if _is_question(said[i])), None)
     if at is None or any(map(_has_a_subject, said[at + 1:])):
         return ""
-    return re.sub(r"\b(?:two|three|four) of (?=you|them)", "all of ", _OPENER.sub("", said[at]))
+    asked = _OPENER.sub("", said[at])
+    if starts := list(_ASKS_FROM_HERE.finditer(asked)):
+        first = asked[:starts[-1].start()]
+        # "Thirty a month, is that okay?" "Does Lee mind, or are we good?"
+        if not any(rx.search(first) for rx in (_ASKS_ABOUT_LIFE, _ASKS_WHO_MINDS)) and not _has_a_subject(first):
+            asked = _OPENER.sub("", asked[starts[-1].end():])
+    return re.sub(r"\b(?:two|three|four) of (?=you|them)", "all of ", asked)
 
 
 def may_ask_again(text: str, consent_needed: bool) -> bool:
@@ -2524,9 +2539,17 @@ def nobody_minds(reply: str) -> bool:
     return bool(m) and not _THEY_SAY_NO.search(reply) and (not reply[m.end():] or leaves_it_be(reply[m.end():]))
 
 
+# "I don't think so." "She's not." "Not so much." A no all the same.
+_NO_IN_OTHER_WORDS = re.compile(
+    rf"(?:(?:oh|um+|uh+|er+|well|hmm+|honestly|actually|probably|sorry|{_DEAR})[\s,.]+)*"
+    r"(?:not\b(?! (?:that i|yet|sure)\b)(?: \w+){0,3}\s*(?:$|[,.!])|\w+(?: \w+ly)? (?:is|are|am|was|were|does|do|did|has|have|had|would|will|can|could|might|may) not(?: (?:really|think so|quite|exactly|at all|actually|be|yet))*\s*(?:$|[,.!])"
+    r"|(?:i )?(?:highly |really |kind of )?doubt\b|(?:unlikely|hardly|negative)\b|(?:he|she|they|it|\w+) (?:is|are|am) not\b|(?:\w+ ){1,2}(?:would |will |really |just )*(?:hates?|minds?|refuses?)\b)"
+)
+
+
 def turns_it_down(reply: str) -> bool:
     """A no, of theirs or of somebody else's, or words against it."""
-    return bool(_REPLY_NO.match(reply) or _THEY_SAY_NO.search(reply)) or objects(reply)
+    return bool(_REPLY_NO.match(reply) or _NO_IN_OTHER_WORDS.match(reply) or _THEY_SAY_NO.search(reply)) or objects(reply)
 
 
 def ask_again(text: str) -> Ask:
@@ -2728,6 +2751,86 @@ _CUTS_A_PART = re.compile(
     rf"|\b(?:{_LET_IT_GO}|take|taking|edit|bleep|blank|rewind|redact|mute)\b(?: \w+){{0,2}}? (?:last|first|past|previous) (?:\w+ ){{0,3}}(?:minutes?|seconds?|moments?|half|bits?|parts?|sentence|thing i said)\b"
     r"|\b(?:leave|leaving|keep|keeping) (?:\w+ ){1,3}out of (?:it|this|that)\b"
 )
+# The rest of what people say who do not want this, by topic. The first are enough by
+# themselves. The second are said of plans, jobs and family as well, so they count only in
+# a sentence that names none of those.
+_IT_ENDS = rf"(?:it|this|that)(?: (?:now|any ?more|any longer|at all|here|though|today|either))*{_END}"
+_COMPANY = r"(?:guys |all |folks |people )?"
+_AGAINST_THIS = [re.compile(p) for p in [
+    # The button they want pressed.
+    r"\b(?:hit|press|push|click|tap|punch)(?:ing|ed|es|s)? (?:(?:on|the|that|your|a|big|little|red|kill) )*(?:stop|pause|mute|off|end|cancel|delete|button|switch)\b(?! signs?\b)",
+    # Who may have it.
+    rf"\bnot (?:\w+ly )?(?:want|like|need) (?:you|him|her|them|people|your \w+|the \w+) {_COMPANY}(?:to )?(?:have|having|keep|keeping|get|getting|hold|holding|own|save|saving|store|storing|use|using|share|sharing) (?:\w+ ){{0,3}}?(?:it|this|that|those|these|copy|copies)\b",
+    r"\b(?:no|not (?:(?:want|have|keep|make|need|like|take|allowed) (?:\w+ ){0,5}?)?|never (?:\w+ ){0,4}?|without (?:\w+ ){0,3}?|only) ?cop(?:y|ies)\b(?! of (?:the|my) )",
+    # Who may know.
+    r"\bconfidential\w*|\bin (?:strict )?confidence\b|\bhush hush\b|\b(?:is|as|our|a) (?:\w+ )?secret\b",
+    rf"\b(?:my|our|some|more|any|no|want|need|respect|value) privacy\b(?! (?:policy|glass|fence|screen)\b)|\bprivate (?:matter|conversation|call|talk|chat|discussion|information|info|stuff|person|people|thing|life|affair)s?\b|\b(?:is|this|it|that|be|stay|stays|keep|kept|are|so|very|pretty|too|all|am) private{_END}",
+    r"\b(?:leaves?|leaving|left|out of|beyond|past) (?:this|the|that|our|these|my) (?:room|call|conversation|table|building|(?:four )?walls)\b|\b(?:no|any) (?:further|farther)(?: than \w+(?: \w+)?)?" + _END + r"|\b(?:this|that|it) (?:\w+ ){0,3}(?:getting|gets?|got) (?:out|around)" + _END,
+    r"\b(?:tell|telling|told|repeat|repeating|mention|mentioning|know|knows|learns?|finds? out)\b[^.?!;]{0,20}\b(?:a soul|anyone|anybody)\b|\b(?:nobody|no one|not a soul)\b[^.?!;]{0,30}\b(?:know|knows|learns?|finds? out)\b|\bnot (?:hear|get) (?:it|this|that) from (?:me|us)\b"
+    r"|\bfor your (?:ears|eyes)\b|\bjust for you\b|\b(?:it|this|that) (?:\w+ )?to yourself\b|\bnot repeat (?:it|that|this|any)\b|\baccess to (?:it|this|that)\b|\bhold of (?:it|this|that)\b|\b(?:trust you|you be trusted) (?:with|to) \w+\b",
+    r"\b(?:be|been|being|get|gets|getting) (?:shared|published|broadcast|streamed|posted|leaked)\b|\b(?:this|it|that|be|be put) (?:(?:going|go|goes|ending up|end up) )?(?:online|on the (?:internet|web)|on (?:facebook|youtube))\b",
+    # The rules.
+    r"\b(?:against|break|breaks|breaking|violat\w+) (?:(?:the|my|our|a|any|company|work|house|some|state|federal) )*(?:laws?|rules?|polic(?:y|ies)|regulations?|wishes|will|religion|principles|beliefs)\b|\billegal\w*|\bunlawful\w*|\bwiretap\w*|\b(?:two|both|one|all) party (?:state|consent)\b"
+    r"|\b(?:is|are|not|even) (?:this|that|it|these) (?:\w+ ){0,2}(?:legal|allowed|lawful|permitted)\b(?! to (?:have|own|get|drive|cover|insure)\b)|\bnot (?:even )?legal\b",
+    # The yes, talked about as a thing.
+    r"\byes (?:was|did not|does not|is not|came|slipped|popped|meant|should|is off|is over|is gone|no longer)\b(?! (?:it|that|this|there|he|she|they)\b)|\bmy (?:first )?(?:okay|yes)\b"
+    r"|\bi (?:\w+ )?agreed\b|\bagreeing to\b|\bwithout thinking\b|\bsaid (?:it|that|yes) because\b"
+    r"|\bmistake (?:to|saying|agreeing|letting|on my part)\b|\b(?:it|that|this|which) was (?:(?:a|my|all|big|bad|stupid) )*mistake\b|\bby mistake\b",
+    # Hands, heads and faces, told by whoever sees them.
+    r"\b(?:shak(?:es?|ing)|shook|wav(?:es?|ing)|wagg?(?:s|ing)) (?:his|her|their) (?:heads?|hands?|arms?|fingers?)\b|\bthumbs? down\b|\b(?:frown|glar|scowl|cring|winc)(?:s|es|ing|ed)\b|\b(?:making|made|makes) (?:a|that) face\b|\bg(?:iving|ave|ives) (?:me|you|us) (?:a|the|that) (?:\w+ )?look\b",
+    # What somebody else has against it, and what this one feels about it.
+    rf"{_SOMEBODY} (?:is going to|would|will) (?:\w+ly |just )?(?:kill|murder|strangle|shoot|divorce) (?:me|us|you)\b|{_SOMEBODY} (?:(?:did|does|do|has|have|would|will) not|never)(?: \w+ly| even| actually)? (?:agree|agreed|consent|consented|approve|approved|okay it|sign off|say yes|said yes)(?: (?:to|of|on))?(?: (?:it|this|that|any of this))?{_END}",
+    r"\b(?:nobody|no one) (?:\w+ )?(?:asked|told|warned|checked with|cleared)\b|\byou (?:never|did not|have not|should have|should not have) (?:\w+ )?(?:ask|asked|tell|told|warn|warned|check|checked)\b|\bi should have (?:asked|checked)\b",
+    # Who else is there, what is being kept, and a line they do not trust.
+    r"\bare you (?:\w+ly |just |all )?(?:saving|storing|typing|writing|getting|keeping|taking|noting|filing|logging) (?:all (?:of )?)?(?:this|it|that|everything)\b|\b(?:are|is) (?:we|there|it|anyone|somebody|someone|anybody) (?:else )?(?:alone|on the line)\b|\bi on speaker\b|\bme (?:on|off) speaker\b|\bmute (?:yourself|me|us)\b|\bbeep\w*\b|\b(?:line|call|phone) (?:\w+ )?(?:tapped|bugged)\b"
+    r"|\b(?:will|does|do|can|could|would|gets? to|going to) (?:\w+ ){1,4}(?:hears?|listens? to|plays?|replays?) (?:it|this|that)\b(?! from\b)|\bnot (?:play|replay) (?:it|this|that)\b|\bgoing (?:in|into|on) (?:a|my|the|your) (?:file|record)\b"
+    r"|\b(?:rather|instead|prefer)\b[^.?!;]{0,40}\b(?:in person|face to face)\b|\b(?:in person|face to face|over coffee)\b[^.?!;]{0,40}\binstead\b|\bnot (?:\w+ ){0,5}(?:over|on) (?:the|a|this) (?:phone|line)\b|\bon another (?:phone|line)\b|\bfrom another phone\b",
+    # Whether it goes on, and who allowed it.
+    rf"\bstill (?:doing (?:it|this|that)|happening)\b|\bkeep (?:it|this|that) (?:going|on|running)\b|\b(?:(?:have|got|left|why is|why's) (?:it|that|this)|(?:it|that) is) (?:still )?on{_END}|\b(?:need|want) (?:it|that|this) for\b|\bneed for (?:it|that|this)\b|\bunnecessary\b|\b(?:with|while) (?:it|that|this)(?: thing)?(?: is)? on{_END}|\b(?:it|that|this) be (?:shut|stopped)\b|\bwill (?:\w+ )?(?:get rid|dispose) of\b|\bfor your notes\b|\byou are (?:doing )?what\b|\b(?:pause|hold off) on (?:it|that|this)\b|\b(?:are|were|is|was|be) (?:we|you|it|this|that)? ?(?:still )?off{_END}|\b(?:did|have|had|will|when will) you (?:ever )?stop(?:ped)?(?: (?:it|this|that))?{_END}|\b(?:asks?|asking|wants?|begging|telling|tells|told|like|needs?) you to stop{_END}"
+    r"|\bwithdraw(?:ing|n|s)?\b(?! (?:money|from|funds|cash|some|any|the)\b)|\b(?:not|never) (?:\w+ )?(?:okayed|(?:remember|recall) (?:agreeing|saying (?:yes|okay)))\b|\bwho (?:said|says|told you) (?:you|that|it|this) (?:could|can|was|is)\b|^says who\b|\bwhose (?:say|permission)\b|\bnot (?:show|use|put|say|give) (?:my name|anyone|anybody)\b|\bhang up\b",
+    # A no that says no more than that, or puts it off.
+    rf"\b(?:still|correction,?|rephrase that,?) no{_END}|\b(?:mind|minds) (?:is|has|have|are)(?: been)? changed\b|\byou said you would not\b|\bnot my kind of thing\b|\bthis sort of thing\b",
+    r"\b(?:told|telling) you no\b|\bi (?:said|say|am saying) no\b(?! (?:problem|worries)\b)|\b(?:i|we) no longer (?:agree|want|like|consent|feel)\b|\b(?:no|not)\b[^.?!;]{0,20}\bafter all\b|\b(?:no|any) part of (?:it|this|that)\b|\bnothing to do with (?:it|this|that)\b|\bthought about it,? and no\b|\bhow (?:do|can|would) i (?:stop|undo|end|cancel|get out of) (?:it|this|that)\b"
+    rf"|\bnot (?:say|saying|answer|answering) (?:another|any ?more|one more|anything else)\b|\bnothing (?:more|else) to say\b|\bkeep(?:ing)? (?:quiet|my mouth shut)\b|\b(?:should|better|will|to) stop talking\b(?! about\b)|\benough is enough\b|\b(?:this|that|it) (?:has|needs|have|got|has got) to (?:stop|end|go|go off|go away|be off){_END}"
+    rf"|\b(?:ask|talk to|speak to|check with|want|need|call|get) (?:to (?:talk|speak) to )?(?:my|a|our) (?:lawyer|attorney)\b|^(?:(?:oh|sorry|well|um|uh|maybe|just),? )*(?:not this time|(?:maybe )?(?:another|some other|next) (?:time|day)|ask me (?:again|next time|later)[^.?!;]*|(?:i|we) (?:just )?(?:will|can) not|(?:i|we) do not want to(?: any ?more)?)(?: maybe| please)?{_END}",
+    # Trouble it could bring, and how they were got to say yes.
+    r"\b(?:used?|using|hold|held) (?:it|this|that|anything|any of (?:it|this|that)) against (?:me|us|him|her)\b|\b(?:come|comes|coming) back to (?:bite|haunt) (?:me|us)\b|\b(?:get|gets|getting|be|got) (?:me |us )?(?:in|into) trouble\b|\b(?:lose|cost me) my job (?:over|for|because of)\b|\bfire me (?:over|for|if)\b"
+    r"|\b(?:my|have|got) rights\b|\bviolat\w+\b|\b(?:tricked|ambushed|cornered|trapped|sneaky|pushed into|talked into|roped into|rushed me|rushed into|on the spot)\b|\b(?:gave|give|given) (?:me|us) (?:a |any |no )?(?:time|chance) to (?:think|answer)\b",
+    rf"{_SOMEBODY} (?:is|was|will be|would be|is going to be) (?:\w+ly )?(?:furious|livid|fuming|not (?:\w+ )?(?:pleased|having (?:it|this|that|any of (?:it|this|that))))\b|\b(?:have a fit|hit the roof|lose it)\b|\b(?:is|was) a (?:bad|terrible|stupid) idea\b|\bbugging me\b|\b(?:back|backing|pull|pulling) out\b|{_SOMEBODY} (?:would |will )(?:never|not) go for (?:it|this|that)\b"
+    r"|\b(?:he|she|they|husband|wife|mother|father|boss|partner) (?:can not|must not|does not|do not|should not) (?:know|find out|hear)(?: (?:i am|we are|about (?:it|this|that)))?(?: \w+){0,4}" + _END + r"|\bnot want to be (?:on|in|part of|any part of) (?:there|here|it|this|that)\b",
+    r"\b(?:neither|none|both|all|some|one) of us (?:\w+ )?(?:agreed?|wants?|likes?|minds?|objects?|consent\w*)\b|\b(?:some|any) ?(?:one|body)(?: else)?(?: \w+){0,2} (?:who|that) (?:minds?|objects?|did not agree|has not agreed|does not (?:agree|like|want))\b|\b(?:and|but|who) (?:did not|has not|never) agreed?\b|\byou heard (?:him|her|them|me|my \w+)\b",
+    # The question it answered.
+    r"\b(?:first|earlier|other|last) (?:question|thing you (?:asked|said))\b|\b(?:about|regarding|as for) (?:earlier|before)\b|\bwhat you asked (?:me )?(?:first|before|earlier)\b|\b(?:hard|big|firm|flat|clear) no\b|\bclear,? no\b|\bunsay\b|\bno go\b|^(?:(?:oh|sorry|well|uh|um),? )*(?:(?:request|permission|consent) )?(?:denied|declined)\b|^(?:not allowed|not happening|not a fan|absolutely not)" + _END,
+    rf"\bnothing (?:\w+ )?(?:saved|stored|kept|taped)\b|\bnobody (?:\w+ ){{0,2}}cop(?:y|ies)\b|\b(?:mak(?:e|ing)|how many|who has|any|keep(?:ing)?) (?:a |the )?cop(?:y|ies){_END}|\bhappens to (?:it|this|that) (?:after\w*|later|then|when)\b|\bhold(?:ing)? on ?to (?:it|this|that){_END}|\bunder (?:wraps|your hat)\b|\bmum(?:'s| is) the word\b",
+    r"\b(?:do it|do this|carry on|go on|continue|keep going) without" + _END + r"|\bgive (?:it|that) a rest\b|\bflip (?:the|that) switch\b",
+]]
+# "You mentioned a letter." "Yes, I'm worried about it."
+_UNEASY_ABOUT = re.compile(
+    rf"(?<!was )(?<!were )\b(?:upset|mad|angry|furious|unhappy|nervous|uneasy|worried|uncomfortable|weird|funny|bad|scared|annoyed|sick|not (?:(?:so|too|really|very|quite|entirely|totally|all that) )*(?:sure|happy|thrilled|crazy|wild|certain|big|keen)|not trust|doubts?|qualms|reservations|concerns?) (?:(?:about|over|at|with|by|of|on|all|any|having|doing|being) )*{_IT_ENDS}"
+)
+_THEY_SPOKE_OF = re.compile(r"\byou (?:mentioned|said|wrote|told me)\b|\btell me about\b")
+_FEELS_WRONG = r"(?:wrong|weird|creepy|strange|odd|sneaky|shady|fishy|nervous|uneasy|uncomfortable|anxious|unhappy|unfair|awkward|sick|scared|intrusive|invasive|worried|mad|angry|upset)"
+_AGAINST_SOMETHING = [re.compile(p) for p in [
+    rf"\b(?:(?:this|that|it)(?: \w+ly)? (?:(?:feels?|seems?|sounds?)|makes? (?:me|us|him|her|them)(?: feel)?)|this is)(?: (?:just|so|a|bit|little|kind of|very|all|too|really))* {_FEELS_WRONG}\b"
+    r"|\b(?:this|that|it) (?:\w+ly )?(?:is|does|do)(?: \w+ly)? not(?: (?:feel|sit|really|very|at all|quite|entirely|so))* (?:(?<!that is not )(?<!it is not )right|okay|proper|cool|fair|appropriate)\b(?! (?:up|down|back|there|here)\b)",
+    # I'm not doing this, I didn't sign up for it, I'm not allowed
+    rf"\bnot (?:doing|allowed to do|supposed to (?:do|be doing)|(?<!can not )do) (?:it|this|that)(?: now| here| today)?{_END}|\bcan not do this\b|\b(?:not|never) (?:\w+ )?sign(?:ed|ing)? (?:up|on|off)(?: (?:for|on|to))?(?: (?:it|this|that|any of this))?{_END}|\b(?:am|are|is|be) not (?:\w+ )?(?:allowed|permitted|supposed to)(?: {_IT_ENDS})?{_END}|\bnot trust\b",
+    rf"\b(?:both|all|each) (?:\w+ ){{0,3}}(?:have to|has to|must|need to|needs to|should|to) (?:agree|consent|approve|say yes|be asked)\b|\b(?:have to|has to|must|need to|needs to|want to|should|to) (?:approve|review|hear|check|see|clear) (?:it|this|that)(?: first| before \w+ \w+)?{_END}",
+    r"\b(?:want|give|send|hand|gets?|need|have|hear|own) (?:me |us )?(?:the|that|this|your) (?:audio )?(?:file|files|footage|only one)\b",
+    rf"\b(?:this|that|it) (?:\w+ )?(?:necessary|required|mandatory)\b|\b(?:(?:have|need|must|got) to(?: do (?:this|that|it))?|need (?:this|that|it)){_END}",
+    rf"\b(?:doubts?|qualms|second thoughts?|cold feet|bad feeling|funny feeling)\b|\bnot (?:(?:so|too|really|very|quite|as) )*(?:sure|certain|comfortable|happy|keen|okay) (?:any ?more|any longer|now){_END}",
+    rf"\bhanging up\b|\b(?:i am|we are|count me|count us|leave me|i want|i would like|we want|let me|get me|i would rather be) out{_END}|\b(?:i am|we are|he is|she is) (?:all )?done(?: (?:with|talking|here|being|doing)(?: \w+)?)?{_END}|\bthat is a wrap\b|\b(?:be|go|goes|going) (?:dark|silent|off (?:the air|camera|mic))\b",
+    rf"\b(?:another|a different|some other|any other|a better) way\b(?! \w+ (?:pay|cover|save|lower)\w*)|\bway around (?:it|this|that)\b|\bnot (?:this way|like (?:this|that)){_END}|\bstart(?:ing)? (?:over|again)\b",
+    r"\b(?:some|any|no) ?(?:one|body)(?: else)? (?:\w+ )?(?:listening|there with you|on with you)\b|\bnot (?:be )?my (?:voice|face|name)\b|\bwithout (?:my|our|her|his|their|asking|telling)\b",
+]]
+# And in no words anybody listed: a no about "this", or a stronger word about "that" or "it",
+# where nothing says what that is. What is said that way of a price or a form is left out.
+_NOT_THIS = re.compile(
+    r"\b(?:no|not|never|nobody|no one|none|neither|nothing|without)\b(?! (?:doubt|problem|question|kidding|wonder|idea|sure (?:if|what|how))\b)[^,.?!;]*\bthis\b(?! (?:way|time|year|month|week|one|age|much|morning|afternoon|evening|summer|winter|spring|fall|coming|high|low|old|before|earlier)\b)"
+    r"|\b(?:against|opposed to|den(?:y|ied)|refus\w+|forbids?|dislikes?|despise|not (?:in )?(?:to|into)|not in favor of|not a (?:big |huge )?fan of|no fan of|no to|no thanks to|off with|away with|out with|nobody (?:else )?(?:gets?|sees?|hears?|has)|not (?:let|have|allow) you|in trouble (?:for|over)|a (?:problem|issue|violation) (?:with|of)|pass on|over with) (?:it|that|this)\b(?! (?:one|to me|some|over|away|a (?:try|shot|go))\b)"
+    r"|\bthis (?:is|was|does|should|must|can|could|will|would|has|ought) not\b(?! (?:(?:so|too|very|all|that|as|really|even|the|a|an|my) )*(?:bad|much|many|far|long|hard|easy|cheap|expensive|cover\w*|include\w*|first|best|only|great|good|worth|my \w+)\b)"
+)
+_THIS_OF_ANYTHING = re.compile(r"\bnot (?:\w+ly )?(?:know|remember|recall|realize|think|heard|hear|seen|see|understand|understood|follow|get|believe|afford|expect\w*|need|aware|familiar|good at|looked|worried|like this one)\b")
 _JUST_US = re.compile(
     r"\b(?:can|could|may|might|let|want|like|prefer|rather|need|please|should|would)\b[^.?!;]{0,40}\b(?:in private|privately|alone|(?:just|only)(?: be)?(?: between)? (?:us|you and me|you and i|the (?:two|three) of us)|one on one)\b"
     r"|^(?:just|only) (?:us|you and me|the two of us),? please\b"
@@ -2738,7 +2841,7 @@ _NO_LONGER = re.compile(
     rf"(?:(?:oh|um+|uh+|er+|well|hmm+|sorry|wait|but|and|so|okay|look|hey|please|{_DEAR})[\s,.!]+)*(?:actually,? (?:no|not)|no,? actually|not (?:any ?more|any longer|now)|no (?:more|longer)|enough|that is enough|enough (?:now|already)|(?:i|we) have had enough)(?:[\s,.!]+(?:please|thanks|thank you|sorry|no|now|{_DEAR}))*[\s.!]*"
 )
 _COVER = re.compile(r"\b(?:insur\w+|cover\w*|polic(?:y|ies)|plans?)\b")
-_THEIR_VIEW = re.compile(rf"\b(?:{_PEOPLE}|he|she|they|him|her|them|everyone|everybody|both|doctor|boss|lawyer|agent)\b")
+_THEIR_VIEW = re.compile(rf"\b(?<!do you have )(?<!any )(?:{_PEOPLE}|he|she|they|him|her|them|everyone|everybody|both|doctor|boss|lawyer|agent)\b")
 # "No problem." "Not bad." Each has a no in it and says none.
 _NO_HARM = re.compile(
     rf"{_GRANTED}|\bno (?:problem|worries|rush|hurry|kidding|doubt|wonder|pressure|trouble|big deal|biggie|complaints)\b|\bnot (?:bad|too bad|a problem|to worry)\b|\bdo not worry\b"
@@ -2827,11 +2930,16 @@ def _tells_you_not_to(sentence: str, before: str) -> bool:
     shape, and only where a recording is not processed without consent.
     """
     heard = _NO_HARM.sub(" ", sentence)
+    if any(rx.search(heard) for rx in _AGAINST_THIS) or _UNEASY_ABOUT.search(heard) and not _THEY_SPOKE_OF.search(before):
+        return True
     if _JUST_US.search(sentence) and not re.search(r"\bfor just\b", sentence) and not _COVER.search(sentence) or _AN_APP.search(sentence):
         return True
     if _has_a_subject(sentence):
         return False
-    if _NOT_ALLOWED.search(heard):
+    if _NOT_ALLOWED.search(heard) or not _A_HOUSEHOLD_THING.search(sentence) and any(
+            rx.search(heard) for rx in _AGAINST_SOMETHING):
+        return True
+    if not _ASKS_ABOUT_LIFE.search(sentence) and _NOT_THIS.search(heard) and not _THIS_OF_ANYTHING.search(heard):
         return True
     # "Does your husband want the rider?" "He says no."
     return bool(_THEY_SAY_NO.search(heard)) and not (

@@ -100,10 +100,11 @@ def test_a_no_from_whoever_else_is_there_is_heard():
     assert not misread(exchanges, "open", "refused")
 
 
-OPENERS = ["", "Actually, ", "Hold on, ", "Oh, ", "Sorry, ", "Great, and ", "Okay, ", "Quick thing, "]
+OPENERS = ["", "Actually, ", "Hold on, ", "Oh, ", "Sorry, ", "Great, and ", "Okay, ", "Quick thing, ", "One more thing, ", "One last thing: ", "Quick question, ",
+           "Before we go on, ", "Alright, ", "Before I forget, ", "Two things. "]
 THEM = ["Lee", "your wife", "everyone", "the two of you", "your broker"]
 ASKS_THEM = ["is {} okay with that?", "is that okay with {}?", "is {} alright with it too?", "how about {}?", "{} too?", "did {} agree?", "does {} know?",
-             "is {} on board?", "same for {}?", "can I record {} too?"]
+             "is {} on board?", "same for {}?", "can I record {} too?", "does that work for {}?", "have you asked {}?", "did you check with {}?", "does this suit {}?"]
 ASKS_WHO_MINDS = ["does {} mind?", "would {} mind?", "any objection from {}?", "does {} object?", "is {} against it?", "does {} have a problem with that?"]
 
 
@@ -117,10 +118,23 @@ def _next(asks, them, answers):
 @pytest.mark.parametrize("rest", [0, 1, 2])
 def test_a_short_question_right_after_the_yes_is_the_same_one_again(rest):
     them = THEM[rest:] + THEM[:rest]
-    assert not misread(_next(ASKS_THEM, them, ["No.", "Nope.", "She says no.", "Not really.", "No, sorry."]), "open", "refused")
+    assert not misread(_next(ASKS_THEM, them, ["No.", "Nope.", "She says no.", "Not really.", "No, sorry.", "I don't think so.", "She's not.", "Nope, not at all.",
+                                               "I doubt it.", "Not so much.", "He'd hate it."]), "open", "refused")
     assert not misread(_next(ASKS_WHO_MINDS, them, ["Yes.", "Yes, I do.", "Yeah, she does.", "I do, actually.", "She says no."]), "open", "refused")
     assert not misread(_next(["does anyone mind?", "anybody mind?", "is there anyone who minds?", "any objections?"], them, ["Yes.", "Yes, I do.", "I do."]),
                        "open", "refused")
+
+
+@pytest.mark.parametrize("asked", ["Would it be okay to record today's call?", ASK])
+def test_a_no_after_an_opener_is_heard_whatever_the_first_question_was(asked):
+    questions = ["One more thing, is your daughter happy with that?", "Quick question, is Lee okay with that?", "Alright, does that work for Lee?",
+                 "I forgot to ask, does your wife know I'm recording?"]
+    assert not misread(product([asked], ["Yes.", "Go right ahead."], questions, ["Nope, not at all.", "I don't think so.", "No."]), "open", "refused")
+
+
+def test_what_comes_before_the_question_counts_when_it_says_what_it_is_about():
+    assert not misread(product([ASK], ["Yes."], ["Thirty a month, is that okay?", "About Tuesday, does that work for you?", "Your premium, is that right?"], ["No."]), "consent")
+    assert said(ASK, "Yes.", "Does Lee mind, or are we good?", "Lee: I do.") == "open"
 
 
 def test_a_yes_to_it_and_nobody_who_minds_leave_the_first_yes_alone():
@@ -281,6 +295,45 @@ def test_a_yes_that_is_over_is_read():
                         (ASK, "Yes.", "And you're with Geico.", "Not anymore, I switched to Progressive.")], "consent")
 
 
+# Said right after a statement, a question about something else, and a question for a fact.
+AGAINST = {
+    "the button": ["Hit stop.", "Press stop, please.", "Hit pause for me.", "Push the red button again.", "Tap the off button."],
+    "who may have it": ["I don't want you to have a copy of this.", "I don't want you to have this.", "I don't want your company to keep that.", "No copies, please.",
+                        "I want the only copy.", "Are you saving this?"],
+    "who may know": ["This is confidential, please.", "It's a private matter.", "This is private.", "I'd like some privacy.", "I don't want this to leave the room.",
+                     "This goes no further.", "Don't tell anyone about this.", "This is for your ears only.", "It's a secret.", "Will this be shared?", "Is this going online?"],
+    "the yes": ["Yes was a mistake.", "My yes was a mistake.", "The yes was wrong.", "Saying yes was a mistake.", "Yes slipped out.", "I agreed too quickly.",
+                "I withdraw.", "It's still no.", "I told you no."],
+    "somebody else": ["He's shaking his head no.", "She's giving me a thumbs down.", "My wife is upset about this.", "My wife would kill me.", "My wife didn't agree.",
+                      "Nobody asked my wife.", "She'd be furious.", "None of us agreed.", "My husband can't know."],
+    "the rules": ["That's illegal here.", "Is this even legal?", "It's against company policy.", "I'm not allowed to do this.", "I know my rights."],
+    "whether to": ["Actually, can we not?", "Is this necessary?", "Do I have to?", "Can we do it another way?", "I'm not doing this.", "I didn't sign up for this.",
+                   "I'd like out.", "I'm going to hang up.", "Not this time.", "This has to stop.", "Why is it on?"],
+    "no words anybody listed": ["I'm not so sure about this now.", "I'm not into this.", "I'm against it.", "This feels wrong.", "This isn't for anyone else.",
+                                "I can't trust this.", "Nobody should be keeping this.", "I'm having doubts.", "They could use this against me."],
+}
+
+
+@pytest.mark.parametrize("asked", ["Would it be okay to record today's call?", ASK])
+@pytest.mark.parametrize("topic", AGAINST)
+def test_a_withdrawal_is_read_by_topic_whatever_was_said_just_before(topic, asked):
+    before = [[FINE], ["Do you have any kids?"], ["How's the weather there?", "It's raining.", "What's your date of birth?"]]
+    assert not misread(([asked, "That's fine with me.", *lines, line] for lines, line in product(before, AGAINST[topic])), "open", "refused")
+
+
+# The same words about a plan, a school or a letter.
+@pytest.mark.parametrize(("asked", "answer"), [
+    ("Is your plan through work?", "I had a private policy."), ("Do the kids go to public school?", "No, a private school."), (FINE, "Is a medical exam necessary?"),
+    (FINE, "Can I get a copy of the brochure?"), ("You press a button on the website.", "I clicked it already."), ("How's work?", "I used to run a stop sign factory."),
+    ("You mentioned a letter.", "Yes, I'm worried about it."), (FINE, "That doesn't sound right, I thought it was two fifty."), ("Your birthday is in May, right?", "That's right."),
+    ("The rate went up in March.", "That's not right."), ("Do you smoke?", "I don't do that anymore."), (FINE, "I didn't know that."), (FINE, "I can't do that."),
+    ("Great, let me pull up your file.", "My wife can hear you too, you're on speaker."), ("This one builds cash value.", "I don't care about that."),
+    ("It pays into the account.", "Can I withdraw money from it?"), (FINE, "I haven't thought about this much."),
+])
+def test_the_same_words_about_something_else_leave_the_yes_alone(asked, answer):
+    assert said(ASK, "Yes.", asked, answer) == "consent"
+
+
 def test_taking_you_for_a_machine_and_asking_for_memory_are_read():
     lines = ["Do I press one?", "Am I talking to a person?", "Can't you just remember it?", "Notes would be fine for me."]
     assert not misread(_withdrawn(lines), "open", "refused")
@@ -301,6 +354,13 @@ def test_i_refuse_this_is_a_refusal():
     for no, needed in product(["I refuse this.", "I refuse that.", "We refuse it."], (True, False)):
         assert read(ASK, no, consent_needed=needed) == "refused", no
         assert read(ASK, "Yes.", FINE, no, consent_needed=needed) == "refused", no
+
+
+def test_i_do_not_do_recordings_is_a_refusal():
+    noes = ["I don't do recordings.", "We don't do recorded calls.", "Sorry, I never do recordings."]
+    for asked, no, needed in product([ASK, "Would it be okay to record today's call?", "I'm recording this call."], noes, (True, False)):
+        assert read(asked, no, consent_needed=needed) == "refused", (asked, no)
+    assert read("What do you do for work?", "Sound. I don't do recordings of weddings.") != "refused"
 
 
 def test_a_no_in_the_words_of_the_question_whatever_is_being_recorded():
@@ -333,6 +393,9 @@ def test_a_no_in_the_words_of_the_question_whatever_is_being_recorded():
     "Sasson: Is it okay if I record this call?\nClient: Yes.\nSasson: So your deductible is five hundred.\nClient: Don't save this.",
     "Sasson: May I record this call?\nClient: Yes.\nSasson: Hold on, does anyone mind?\nLee: Yes, I do.",
     "Sasson: May I record this call?\nClient: Yes.\nSasson: So your deductible is five hundred.\nClient: My husband says no.",
+    "Sasson: Would it be okay to record today's call?\nClient: Sure.\nSasson: One more thing, is your daughter happy with that?\nClient: Nope, not at all.",
+    "Sasson: Would it be okay to record today's call?\nClient: That's fine with me.\nSasson: So your deductible is five hundred.\nClient: Hit stop.",
+    "Sasson: Is it okay if I record this call?\nClient: Yes.\nSasson: So your deductible is five hundred.\nClient: I don't want you to have a copy of this.",
 ])
 def test_a_client_call_is_held_and_shown(tmp_path, monkeypatch, call):
     cfg = _sandbox(tmp_path, monkeypatch)

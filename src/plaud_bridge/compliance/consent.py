@@ -297,9 +297,10 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             if maybe_a_name:
                 # "And Marcus?" asks again, and "and dental?" does not. A no may be about either.
                 # Where it does not even sound like the question, it takes a no to be one.
-                answer = phrases.UNSURE if answer in (phrases.DECLINES, phrases.UNSURE) and not phrases.is_about_cover(
-                    turn.text) and (plainly or phrases.turns_it_down(turn.text)) and not (
-                        ask.kind == phrases.MIND and phrases.nobody_minds(turn.text)) else phrases.NO_ANSWER
+                against = phrases.turns_it_down(turn.text) and answer != phrases.AGREES or plainly and answer in (
+                    phrases.DECLINES, phrases.UNSURE)
+                answer = phrases.UNSURE if against and not phrases.is_about_cover(turn.text) and not (
+                    ask.kind == phrases.MIND and phrases.nobody_minds(turn.text)) else phrases.NO_ANSWER
             if answer == phrases.AGREES and not _may_settle(
                     ask, asking, checking, stands.get(who, phrases.AGREES), turn, names):
                 answer = phrases.UNSURE

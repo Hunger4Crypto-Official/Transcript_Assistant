@@ -192,12 +192,23 @@ end of the 90 seconds, on what anybody but you says:
 - a no to whatever short question you ask right after the yes, whoever it names and however it
   starts: "hold on, is your wife good with that?", "same for Lee?". It counts as the same
   question again unless it says what else it is about (cover, family, work, health, an address,
-  a date, a price). "Does anyone mind?" and "any objections?" count at any time, and there a yes
+  a date, a price). What you say before it ("one more thing,", "quick question,") does not
+  matter unless that names a subject ("thirty a month, is that okay?"). Any form of no
+  counts: "I don't think so", "she's not", "I doubt it". "Does anyone mind?" and "any objections?" count at any time, and there a yes
   is the objection. At home the question has to sound like asking for permission;
 - a no from somebody else: "my husband says no", "she won't have it", "my boss wouldn't allow
   that". "Does your husband want the rider?" / "He says no" is left alone;
 - what you may not do, or what is not to happen to it: "you can't use this", "I don't want that
   kept", "I don't want anyone listening to this", "could you not save it?";
+- the button they want pressed, and whether it goes on: "hit stop", "press pause", "why is it
+  on?", "this has to stop";
+- who may have it and who may know: "I don't want you to have a copy of this", "this is
+  confidential", "that's private", "I don't want this to leave the room", "will this be
+  shared?". A private policy and a private school are left alone;
+- the rules, and whether they have to: "that's illegal here", "it's against company policy",
+  "is this necessary?", "can we do it another way?";
+- unease or a no about "this" when nothing says what this is: "this feels wrong", "I'm not
+  into this", "I'm against it". "That's not right" said of a price is left alone;
 - a part to be cut out, whatever it was about: "delete the part about my mother", "cut the last
   five minutes";
 - a wish to be alone: "can we talk in private?", "just the two of us, please";
@@ -212,7 +223,7 @@ end of the 90 seconds, on what anybody but you says:
   end it", "could you stash that?", "is that still going?". "End that policy" names it, and is
   left alone. At home, where "put it on the list" is said all day, only asking for something
   to stop, end or be deleted counts;
-- anything about the answer they gave: "that was a no", "I meant no", "you cut me off", "I
+- anything about the answer they gave: "yes was a mistake", "that was a no", "I meant no", "you cut me off", "I
   regret the okay I gave you", "I just press yes to everything";
 - showing that they never heard the question, or took you for somebody else: "what were you
   asking me?", "this is she, who is this?", "I thought you were a robot", "wrong button";
@@ -233,6 +244,9 @@ protection. With it off, a yes still stands when it is taken back by:
 
 - a hint or a figure of speech that names none of the above ("I've gone cold on the idea",
   "let's do this the quiet way");
+- a no in words nobody thought of. These are lists of topics, not an understanding of what was
+  said, and of withdrawals made up to test them about one in three still passed;
+- a bare no, or "no, thank you", after a price or a question it could be the answer to;
 - a hesitation in the middle of business (a "hmm" after a price);
 - a worry about something else ("I assumed you'd ask my wife too");
 - a no to "is your wife okay with that?" once business has come between, because it may be

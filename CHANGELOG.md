@@ -279,6 +279,17 @@ ADR-034 has the reasoning for what follows.
   "could you not save it?"), a part to be cut out ("delete the last five minutes"), a wish to
   talk alone, and a yes that is over ("not anymore", "enough"). "Do you have life insurance
   now?" / "Not anymore" is held with them. The everyday openings held are as many as before.
+- **"One more thing, is your daughter happy with that?" / "Nope" is heard.** What stands in
+  front of the question no longer hides it, unless it says what the question is about
+  ("thirty a month, is that okay?"), and "I don't think so" or "she's not" is a no like any
+  other. "Does that work for Lee?" and "have you asked your wife?" count too.
+- **Withdrawals that named none of the topics are read by you after a yes:** the button ("hit
+  stop"), who may have it or know ("I don't want you to have a copy of this", "this is
+  confidential"), the rules ("that's illegal here"), the yes as a thing ("yes was a mistake"),
+  a shaken head whatever was asked before, and unease about "this" with nothing else named. Of
+  87 withdrawals made up afterwards 29 still passed, where 42 did before; COMPLIANCE.md says
+  so, and `read_every_opening` is the answer. Of 171 everyday openings 12 are held, as before.
+- **"I don't do recordings" is a refusal** when it answers you.
 - **"Are you driving?" / "No" after a yes is no refusal.** "Driving" was taken for a name.
 - **"I refuse this" is a refusal again,** and so is "don't record the wedding" when you asked
   to record the wedding.
