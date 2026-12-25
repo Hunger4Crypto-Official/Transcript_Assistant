@@ -72,15 +72,26 @@ The consent detector scans the first 90 seconds for three things:
    statement that you are recording. The software knows a list of ways to ask. A
    question about the recording that is not on it ("does that make you
    uncomfortable?", "do you want to be recorded?") is never an announcement, and a
-   yes to it never counts, however friendly it was. A yes to your *next* question is not an
-   answer to this one, and neither is a yes when you asked two things at once
-   ("I record these calls and I'll put you on speaker, is that okay?"). Ask it
-   by itself. If several people answer, each of them has to have said yes. If you ask
-   again ("are you sure?") or ask the next person ("and you, Lee?"), the first yes does
-   not answer that: a no there is a refusal, and an unclear answer is reported. A yes to
-   "are you sure?", "is it the recording?" or "all good?" confirms the last thing they
-   said, so it counts only when that was a clear yes. After "that wasn't a yes" or "hmm",
-   ask to record again, in those words. A yes to "can I record just the first part?" is
+   yes to it never counts, however friendly it was. If several people answer, each of
+   them has to have said yes. A yes when you asked two things at once ("I record these
+   calls and I'll put you on speaker, is that okay?") does not count either. Ask it by
+   itself.
+
+   **A yes answers the last thing you said, and nothing before it.** Whatever they said
+   that was not a yes ("maybe", "let me ask my wife", "only if you send me a copy") stands
+   until you ask to record again, in those words. A yes to your next question or to the
+   next thing on the agenda ("So the plan is thirty a month." / "That sounds good.") is
+   not an answer to this one. The one exception is a question of theirs: after "what for?",
+   "record what?" or "who will hear it?" you may say what the recording is for ("just for
+   my notes", "this call"), and a yes to that counts.
+
+   If you ask again ("are you sure?") or ask the next person ("and you, Lee?"), the first
+   yes does not answer that: a no there is a refusal, and an unclear answer is reported.
+   After "and your wife?" a no is a possible objection, because it may be about her policy.
+   A yes to "are you sure?" or "all good?" confirms the last thing they said, so it counts
+   only when that was a clear yes, and not after "hmm" or "that wasn't a yes". A yes to "is
+   it the recording?" says what is wrong: it is always a possible objection. A yes to "can I
+   record just the first part?" is
    not consent, because all of it was recorded. "Is that okay with you?" gets you a cleaner
    recording than "do you mind?".
 
@@ -158,8 +169,9 @@ consent" are a refusal whatever else is named. Before it has come up they are wh
 parent says about a television, so at home they cause nothing; on a profile that
 requires consent they are a possible objection, and you are shown the words.
 "Let me turn the TV down" is waiting and not refusing, straight after your question too.
-When you asked to record this class, this lecture or this match, "don't record this class"
-is a refusal like any other, on every profile. If you
+When you asked to record this class, the lecture or the wedding, "don't record the wedding"
+is a refusal like any other, on every profile. "The game", "the show", "the race" and "the
+play" are too where consent is required; at home they may be on television. If you
 find a family recording held by mistake, that is worth reporting as a bug rather
 than working around.
 
@@ -175,19 +187,28 @@ end of the 90 seconds, on what anybody but you says:
   this still going on tape?", "do you keep a transcript?". Papers ("my driving record") and
   shows ("I record the game") are left out. "Don't record the part about my health" is a
   refusal, whatever part is named;
-- the device or what it makes, by whatever name: "that thing", "no machine", "your phone",
-  "forget the audio", "just pen and paper, please". A washing machine and a CPAP are left out;
-- asking for something to stop, end, close or be deleted without naming it, or asking whether
-  it is still on: "please end it", "delete everything so far", "is that still going?". "Is
-  that policy still going?" and "end that policy" name it, and are left alone;
+- the device or what it makes, by whatever name, one or several: "that thing", "those
+  machines", "your phone", "forget the audio". A washing machine and a CPAP are left out;
+- another way to go on: "could you switch to notes?", "just pen and paper, please", "just you
+  listening". "Write down my new number" is left alone;
+- what was said so far, whatever is to be done with it: "scrub what we've said", "get rid of
+  whatever you have", "don't save this";
+- asking you for anything without naming it, unless it is what people ask for on every call
+  ("can you repeat that?", "could you lower it?"), and asking whether it is still on: "please
+  end it", "could you stash that?", "is that still going?". "End that policy" names it, and is
+  left alone. At home, where "put it on the list" is said all day, only asking for something
+  to stop, end or be deleted counts;
 - anything about the answer they gave: "that was a no", "I meant no", "you cut me off", "I
-  regret the okay I gave you", "I need to walk that back";
-- showing that they never heard the question: "what were you asking me?", "this is she, who
-  is this?";
-- a no that nothing explains. After "Wonderful." or "Thank you." you had asked nothing, so
-  "absolutely not" can only be about the recording. The same goes for a bare "no" to a
-  statement, or to a question a no cannot answer ("what's your date of birth?"). "Do you
-  smoke?" / "No" and "your premium is two hundred" / "no, it's two forty" are left alone.
+  regret the okay I gave you", "I just press yes to everything";
+- showing that they never heard the question, or took you for somebody else: "what were you
+  asking me?", "this is she, who is this?", "I thought you were a robot", "wrong button";
+- anything but business or a pleasantry straight after "Wonderful." or "Thank you.": "hmm",
+  "I'm a bit wary of it", "as long as it stays with you". All that was said by then is the yes.
+  This too only where consent is required;
+- a no that nothing explains. After "Wonderful." you had asked nothing, so "absolutely not"
+  can only be about the recording. The same goes for a bare "no" to a statement, or to a
+  question a no cannot answer ("what's your date of birth?"). "Do you smoke?" / "No" and
+  "your premium is two hundred" / "no, it's two forty" are left alone.
 
 Each is a possible objection, so some calls are held over nothing. A held call costs you a
 look at it; a yes that was not one cannot be undone. A clear yes from the same person,
@@ -195,7 +216,8 @@ later on, to a question that asks to record, settles it.
 
 **What can still pass.** These are topics and lists, and no list is complete. A yes still
 stands when it is taken back by a hint or a figure of speech that names none of the above
-("I've gone cold on the idea", "I'd like that button pressed again, the other way"), by a
+("I've gone cold on the idea", "I'd like that button pressed again, the other way", "let's do
+this the quiet way"), by a hesitation in the middle of business (a "hmm" after a price), by a
 worry about something else ("I assumed you'd ask my wife too"), in a language other than
 English, by a tone of voice, or after the 90 seconds. Say "just to confirm, may I record?"
 when you are in doubt.
@@ -206,8 +228,9 @@ itself, however clear the yes was. It is held as "consent was heard, and you ask
 every client call first", you are shown what was taken as the yes and everything else said
 in those 90 seconds, and it goes on when you have typed AGREED. `--release-all` leaves
 these out. A refusal stays a refusal, and a call with no yes is held even with
-`on_missing_consent: flag`. It is off as shipped, because it costs a look at every client
-call. `run.py doctor` and the app's readiness list say when it is on.
+`on_missing_consent: flag`. It decides what goes through from now on, so a call that was
+finished before you switched it on stays finished, and `reanalyse` works on it as before. It is
+off as shipped, because it costs a look at every client call. `run.py doctor` and the app's readiness list say when it is on.
 
 **The recorder has other names.** "My Plaud is on", "the mic is live", "mind if an AI
 notetaker joins?" and "I'm transcribing this" bring the recording up, and so do "can I

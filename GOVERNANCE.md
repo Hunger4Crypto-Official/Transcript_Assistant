@@ -654,7 +654,11 @@ in five.
 **And certainty is a setting, not a longer list.** Two more rounds found withdrawals with
 none of that in them. They are now caught by topic (the device, something unnamed that is to
 stop, the yes itself, a question never heard), and a yes to "are you sure?" counts only when
-it confirms a yes. That narrows the gap and cannot close it, so
+it confirms a yes. The round after that found verbs and plurals the topics did not list, and a
+yes to a price taken for a yes to the recording. So two of the lists were turned round. After
+anything but a yes the question is closed, and only a few things open it again. And a request
+that does not name what it is about is held unless its verb is on a short list of everyday
+ones. That narrows the gap and cannot close it, so
 `compliance.read_every_opening` holds every recording that waits for consent until a person
 has read it. It is off by default: most openings are plain, and a look at each is a price the
 owner chooses to pay.

@@ -111,7 +111,7 @@ class _Turn:
         return " ".join(s.text.strip() for s in self.segments)
 
 
-def _turns(window: list[Segment], owner: str = "") -> list[_Turn]:
+def _turns(window: list[Segment], owner: str = "", consent_needed: bool = False) -> list[_Turn]:
     """
     Join a speaker's consecutive segments.
 
@@ -133,6 +133,8 @@ def _turns(window: list[Segment], owner: str = "") -> list[_Turn]:
         # Once somebody has asked to record this class, "this class" is this recording.
         things.update(phrases.recorded_here(turn.text))
         turn.text = phrases.as_this(turn.text, things)
+        if not identified or _is_owner(turn.speaker, owner):
+            things.update(phrases.asked_to_record(turn.text, consent_needed))
     return turns
 
 
@@ -294,7 +296,8 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                 answer = phrases.AGREES
             if maybe_a_name:
                 # "And Marcus?" asks again, and "and dental?" does not. A no may be about either.
-                answer = phrases.UNSURE if answer in (phrases.DECLINES, phrases.UNSURE) else phrases.NO_ANSWER
+                answer = phrases.UNSURE if answer in (phrases.DECLINES, phrases.UNSURE) and not phrases.is_about_cover(
+                    turn.text) else phrases.NO_ANSWER
             if answer == phrases.AGREES and not _may_settle(
                     ask, asking, checking, stands.get(who, phrases.AGREES), turn, names):
                 answer = phrases.UNSURE
@@ -312,6 +315,8 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                 heard.unsure.pop(who, None)
             seconded = answer == phrases.AGREES
             to_owner = asker == announcer and announced_at is not None and i > announced_at
+            if ask.kind == phrases.WARY and ask.no_is_fine and who in heard.agreed_at and answer == phrases.UNCLEAR and phrases.says_no(turn.text):
+                to_owner = False  # "Yes." "Is it the recording?" "No." Their yes is as it was.
             if to_owner and answer != phrases.NO_ANSWER:
                 heard.answers[who] = answer
                 if answer != phrases.AGREES:
@@ -324,8 +329,9 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             interrupted = turn.text.endswith("?") and answer != phrases.AGREES
             strayed = strayed or not phrases.stays_on_recording(turn.text, names)
 
-        if heard.agreed_at.get(who, i) < i and (phrases.unsettles(turn.text, turns[i - 1].text)
-                                                or phrases.takes_it_back(turn.text, turns[i - 1].text)):
+        if heard.agreed_at.get(who, i) < i and (
+                not phrases.stands_by_it(turn.text) or phrases.unsettles(turn.text, turns[i - 1].text)
+                or phrases.takes_it_back(turn.text, turns[i - 1].text)):
             stands[who] = phrases.UNSURE  # Whatever the owner had just said.
 
         just_said = phrases.last_sentence(turns[i - 1].text) if i else ""
@@ -333,14 +339,20 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
         now = phrases.read_ask(turn.text, still_open, strayed, names)
         if now.kind in (phrases.NOTED, phrases.ELSEWHERE) and phrases.confirms(just_said, turn.text):
             now = phrases.Ask(phrases.TOLD)
-        again = phrases.asks_again(turn.text, names) if (
-            who == asker and ask.kind and now.kind in (phrases.NOTED, phrases.ELSEWHERE, phrases.WARY, phrases.LOOSE)) else ""
+        # "Are you sure?" to a "hmm" is about the hmm, whatever business came before it.
+        wavered = who == announcer and i > 0 and turns[i - 1].speaker in heard.agreed_at and phrases.hesitates(turns[i - 1].text)
+        again = phrases.asks_again(turn.text, names, wavered) if (who == asker and ask.kind or wavered) and now.kind in (
+            phrases.NOTED, phrases.ELSEWHERE, phrases.WARY, phrases.LOOSE) else ""
         if again:
             now = phrases.ask_again(turn.text)
         if who == asker or not ask.kind or now.names_it:
             if now.kind == phrases.EXPLAINED:
-                interrupted = False  # "Just for my notes." The question stands.
-                continue
+                if i and (stands.get(turns[i - 1].speaker) == phrases.AGREES or phrases.asks_about_it(turns[i - 1].text)):
+                    interrupted = False  # "What for?" "Just for my notes." The question stands.
+                    continue
+                # Said to a condition or a "maybe", it is no new question, and a yes to
+                # it agrees with the reason.
+                now = phrases.Ask(phrases.NOTED)
             strayed = strayed and not now.names_it
             ask, asker, asking, settled = now, who, turn, set()
             interrupted = seconded = False
@@ -455,7 +467,7 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
         result.notes.append("transcript has no content in the consent window")
         return result
 
-    turns = _turns(window, owner_label or "")
+    turns = _turns(window, owner_label or "", consent_needed)
     open_turns: list[_Turn] = []
     _read(result, turns, open_turns, owner_label, consent_needed)
     result.exchange = "" if result.refused else _quoted(turns, open_turns)

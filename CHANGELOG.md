@@ -259,6 +259,22 @@ ADR-034 has the reasoning for what follows.
   never heard ("what were you asking me?"). Each let a client call through.
 - **"Are you sure?" confirms the last thing said.** After "that wasn't a yes" or "hmm", a yes
   to it was consent. Now only a question that asks to record settles it.
+- **A yes to a plan is not a yes to being recorded.** "May I record?" / "Only if my wife
+  agrees." / "So the plan is thirty a month." / "That sounds good." went through, because "So
+  the" was read as a reason for recording. After anything but a yes, only being asked to
+  record again counts, or the reason itself where they had asked for it ("what for?"). A
+  "hmm" after a yes takes its place, and a yes to "is it the recording?" is always read by
+  you.
+- **After a yes, a request is held by what it leaves out, not by its verb.** "Scrub what
+  we've said", "could you switch to notes?", "turn those machines off", "don't save this"
+  and "I just press yes to everything" went through. Now asking you for something without
+  naming it is read by you, unless it is one of the things people ask on every call. On 171
+  fresh everyday openings 12 are held, where 8 were.
+- **"And your wife?" / "No" is heard,** as "and Lee?" was.
+- **"I refuse this" is a refusal again,** and so is "don't record the wedding" when you asked
+  to record the wedding.
+- **A finished call can be analysed again with `read_every_opening` on.** `reanalyse` said to
+  release it, and `release` said that nothing was held.
 - **A yes to recording a part is not a yes to all of it.** "Can I record just the first
   part?" / "Yes" holds the call.
 - **A television named nearby excuses nobody's objection.** "The radio's off. I object to
