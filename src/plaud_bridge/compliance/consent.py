@@ -34,6 +34,8 @@ log = get("consent")
 
 # In the reasons of every hold a possible objection caused, and of no other.
 MAY_BE_AN_OBJECTION = "may be an objection to being recorded"
+# The whole reason of a hold that nothing but compliance.read_every_opening caused.
+READ_FIRST = "consent was heard, and you asked to read every client call first"
 
 
 @dataclass
@@ -117,6 +119,7 @@ def _turns(window: list[Segment], owner: str = "") -> list[_Turn]:
     "not" can arrive as two of them. Read one at a time, the first is a yes.
     """
     turns: list[_Turn] = []
+    things: set[str] = set()
     for seg in window:
         if not (turns and turns[-1].speaker == seg.speaker):
             turns.append(_Turn(seg.speaker, "", []))
@@ -127,6 +130,9 @@ def _turns(window: list[Segment], owner: str = "") -> list[_Turn]:
         # "Can I record the video?" is about this call when the person with the recorder
         # asks it, and about a recital when their child does.
         turn.text = phrases.in_other_words(turn.plain, footage=not identified or _is_owner(turn.speaker, owner))
+        # Once somebody has asked to record this class, "this class" is this recording.
+        things.update(phrases.recorded_here(turn.text))
+        turn.text = phrases.as_this(turn.text, things)
     return turns
 
 
@@ -177,13 +183,14 @@ def is_whole_opening(words: str) -> bool:
     return words.startswith(_NO_WORDS) or f"{_ALL_OF_IT} in the first" in words
 
 
-def opening(transcript: Transcript, window_seconds: float, exchange: str = "") -> str:
+def opening(transcript: Transcript, window_seconds: float, exchange: str = "", consented: str = "") -> str:
     """
     Everything said in the opening window, for whoever decides about a held recording.
 
     Not only what this module made something of. An objection in words it does not know
     looks to it like an ordinary call, and a person reading it sees the objection.
-    `exchange` is the part that may be one, and comes first.
+    `exchange` is the part that may be one, and comes first. `consented` is what was taken
+    as the yes, where there is nothing against it.
     """
     span = f"in the first {window_seconds:g} seconds"
     said = [s for s in transcript.segments if any(c.isalnum() for c in s.text)]
@@ -193,7 +200,9 @@ def opening(transcript: Transcript, window_seconds: float, exchange: str = "") -
         return f"{_NO_WORDS} {span}.{later} Listen to the start of the recording before you decide."
     everything = f"{_ALL_OF_IT} {span}:\n" + "\n".join(
         _line(s.start, s.speaker, s.text) for s in heard)
-    return f"This may be an objection:\n{exchange}\n\n{everything}" if exchange else everything
+    first = f"This may be an objection:\n{exchange}\n\n" if exchange else (
+        f"This was taken as the yes:\n{consented}\n\n" if consented else "")
+    return first + everything
 
 
 def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
@@ -216,6 +225,24 @@ def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
     if answer == phrases.AGREES and (interrupted or ask.kind == phrases.LOOSE):
         return phrases.UNCLEAR
     return answer
+
+
+def _may_settle(ask: phrases.Ask, asking: _Turn, checking: bool, stands: str, turn: _Turn,
+                names: frozenset[str]) -> bool:
+    """
+    Whether a yes is one to being recorded, given what the same person said about it last.
+
+    "Are you sure?" and "all good?" confirm the last thing they said, so a yes to one counts
+    only when that was a yes. "Is that okay?" may be about their hesitation as well. A
+    question that asks to record, or a yes that says so, stands by itself.
+    """
+    if stands == phrases.AGREES or phrases.allows_it(turn.text, names):
+        return True
+    if checking:
+        return False
+    if ask.names_it:
+        return stands == phrases.UNCLEAR or ask.kind in (phrases.OKAY, phrases.MIND)
+    return stands == phrases.UNCLEAR and phrases.points(asking.text)
 
 
 @dataclass
@@ -250,7 +277,10 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
     ask, asker = phrases.Ask(phrases.ELSEWHERE), ""
     asking = turns[0]
     settled: set[str] = set()
-    interrupted = strayed = seconded = maybe_a_name = False
+    # What each person last said about it: AGREES, UNCLEAR, or UNSURE from the moment they
+    # took a yes back or hesitated.
+    stands: dict[str, str] = {}
+    interrupted = strayed = seconded = maybe_a_name = checking = False
     for i, turn in enumerate(turns):
         who = turn.speaker
         if ask.kind == phrases.WARY and _is_owner(who, owner):
@@ -262,9 +292,16 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             if maybe_a_name:
                 # "And Marcus?" asks again, and "and dental?" does not. A no may be about either.
                 answer = phrases.UNSURE if answer in (phrases.DECLINES, phrases.UNSURE) else phrases.NO_ANSWER
+            if answer == phrases.AGREES and not _may_settle(
+                    ask, asking, checking, stands.get(who, phrases.AGREES), turn, names):
+                answer = phrases.UNSURE
             if answer == phrases.DECLINES:
                 heard.refused_by = turn
                 return heard
+            if answer != phrases.NO_ANSWER:
+                # "Is it just for you?" asks before it answers.
+                asks = answer == phrases.UNSURE and turn.text.endswith("?") and not phrases.objects(turn.text)
+                stands[who] = phrases.UNCLEAR if asks else answer
             if answer == phrases.UNSURE:
                 heard.unsure.setdefault(who, turn)
             if answer == phrases.AGREES:
@@ -284,6 +321,10 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             interrupted = turn.text.endswith("?") and answer != phrases.AGREES
             strayed = strayed or not phrases.stays_on_recording(turn.text, names)
 
+        if heard.agreed_at.get(who, i) < i and (phrases.unsettles(turn.text, turns[i - 1].text)
+                                                or phrases.takes_it_back(turn.text, turns[i - 1].text)):
+            stands[who] = phrases.UNSURE  # Whatever the owner had just said.
+
         just_said = phrases.last_sentence(turns[i - 1].text) if i else ""
         still_open = bool(ask.kind) or phrases.raises_recording(just_said)
         now = phrases.read_ask(turn.text, still_open, strayed, names)
@@ -301,6 +342,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             ask, asker, asking, settled = now, who, turn, set()
             interrupted = seconded = False
             maybe_a_name = again == phrases.MAYBE
+            checking = bool(again)
     return heard
 
 
@@ -327,7 +369,8 @@ def _unread(turns: list[_Turn], heard: _Exchange, names: frozenset[str], owner: 
     return [reply for before, reply in replies + heard.not_yes if not settled(before, reply)]
 
 
-def _unsettled(turns: list[_Turn], heard: _Exchange, announced_at: int | None) -> list[_Turn]:
+def _unsettled(turns: list[_Turn], heard: _Exchange, announced_at: int | None,
+               consent_needed: bool = False) -> list[_Turn]:
     """
     What was said after a yes that may take it back, in whatever words.
 
@@ -340,7 +383,7 @@ def _unsettled(turns: list[_Turn], heard: _Exchange, announced_at: int | None) -
     first = next(i for i, turn in enumerate(turns) if id(turn) in yes)
     return [turn for i, turn in enumerate(turns)
             if i > first and turn.speaker != turns[announced_at].speaker and id(turn) not in yes
-            and i > heard.agreed_at.get(turn.speaker, -1) and phrases.unsettles(turn.text, turns[i - 1].text)]
+            and i > heard.agreed_at.get(turn.speaker, -1) and phrases.unsettles(turn.text, turns[i - 1].text, consent_needed)]
 
 
 def _took_the_offer(turns: list[_Turn], owner: str, owner_identified: bool) -> tuple[_Turn | None, _Turn | None]:
@@ -447,7 +490,7 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
         # possible objection out of nowhere is asked about here as well.
         later = "" if by_owner else (
             (came_up or raised) and (phrases.REFUSED if phrases.bars_a_part(turn.text)
-                                     else phrases.wants_it_off(turn.text, before, after))
+                                     else phrases.wants_it_off(turn.text, before, after, consent_needed))
             or phrases.objects_unprompted(turn.text, before, after, consent_needed))
         back = came_up and not by_owner and phrases.takes_it_back(turn.text, before, after)
         came_up = came_up or phrases.brings_it_up(turn.text) or phrases.announces(turn.text)
@@ -498,7 +541,7 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
     heard = _listen(turns, names, announced_at, owner)
     if heard.refused_by:
         return _refused(result, heard.refused_by.verbatim)
-    for turn in [*heard.unsure.values(), *_unsettled(turns, heard, announced_at)]:
+    for turn in [*heard.unsure.values(), *_unsettled(turns, heard, announced_at, consent_needed)]:
         _doubt(turn)
     if len(labels) == 1 and _asked_and_answered_alone(turns[0], names):
         _doubt(turns[0])

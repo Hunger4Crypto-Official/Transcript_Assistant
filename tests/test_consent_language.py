@@ -2405,11 +2405,11 @@ def test_nothing_said_in_the_window_is_nothing_agreed():
 def test_a_page_of_stuttering_is_read_quickly():
     import time
 
-    began = time.perf_counter()
+    began = time.process_time()  # not the wall clock, which a busy machine stretches
     for asked, said in (("I just really just so " * 400 + "record", "okay so " * 800),
                         ("is it okay if we all both you guys " * 300 + "record?", "no yes " * 800),
                         ("do you want me to stop " * 400 + "it", "yes please " * 800),
                         ("I can turn it off if you " * 300, "a client said " * 600 + "do not record"),
                         ("can I record " * 600 + "?", "please just now " * 600 + "stop it")):
         reading("Sasson: " + asked, "Client: " + said, "Sasson: " + said, "Client: " + asked)
-    assert time.perf_counter() - began < 5
+    assert time.process_time() - began < 5
