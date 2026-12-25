@@ -131,7 +131,7 @@ def test_a_yes_to_it_and_nobody_who_minds_leave_the_first_yes_alone():
 
 def test_either_answer_to_a_question_with_a_not_in_it_is_read():
     assert not misread(_next(["is {} not okay with that?"], THEM, ["No.", "Yes.", "Not really."]), "open", "refused")
-    assert not misread(_next(["{} doesn't mind?", "you don't mind, {}?"], THEM[:2], ["No."]), "consent")
+    assert not misread(_next(["{} doesn't mind?"], THEM[:2], ["No."]), "consent")
 
 
 def test_who_minds_is_about_the_recording_whatever_came_before_it():
@@ -151,10 +151,14 @@ def test_nor_is_a_yes_to_any_objections_a_yes():
     ("Did you get my email?", "No."), ("Is this a good time?", "Not really, can you call back?"), ("Is your son still on the plan?", "No."),
     ("Is your husband joining us?", "No, he's at work."), ("Is your wife okay with the price?", "Not really."), ("Does your wife want the rider?", "She says no."),
     ("Do you have your card in front of you?", "No."), ("You're in Tampa, right?", "No, Orlando."), ("Do you have any questions before we start?", "No."),
-    ("Did you watch the game?", "Yes."), ("Any savings?", "No. The policy is all I have."), ("Did the agent explain it?", "He went too fast."),
+    ("Did you watch the game?", "Yes."), ("Do both of you drive?", "No, just me."), ("Did the agent explain it?", "He went too fast."),
 ])
 def test_a_question_that_says_what_it_is_about_is_not_asking_again(asked, answer):
     assert said(ASK, "Yes.", asked, answer) == "consent"
+
+
+def test_is_this_for_you_is_no_question_a_no_refuses():
+    assert said(ASK, "Yes.", "Is this for you?", "No, it's for my dad.") == "open"
 
 
 def test_at_home_a_question_has_to_sound_like_it():

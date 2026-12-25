@@ -1664,6 +1664,8 @@ def _read_ask(text: str, open_subject: bool, strayed: bool, names: frozenset[str
     ways = [(kind, question, "" if re.fullmatch(r"(?:(?:and|so|okay|great|good|thanks|well),? )*(\w+),", b) and (b.rstrip(",").split()[-1] in names) else b)
             for kind, question, b in ways]
     for kind, question, before in ways:
+        if kind == OKAY and re.search(r"\bnot$", before):
+            return Ask(WARY)  # "Is everyone not okay with that?"
         # "Are you upset that I'm recording? Is that okay?" The yes may be to the first.
         for opening in sentences(before):
             if _unplaced(opening) and _FEELING.search(opening) and not permission_question(opening):
@@ -2437,7 +2439,7 @@ def asks_again(text: str, names: frozenset[str], wavered: bool = False) -> str:
     words = _WORD.findall(asked)
     if not asked.endswith("?") and not names & set(words) and not re.match(r"(?:and|what about|how about|are|do) (?:you|\w+)[.,]? ?\w*\.?$", asked):
         return ""
-    if not words or len(words) > 12 or _DOUBTS.search(asked) or _IS_IT_THAT.fullmatch(asked) or re.search(r"\bwhat (?:(?:can|could|may) i|(?:do|would) you (?:want|like) to)\b", asked):
+    if not words or len(words) > 12 or _DOUBTS.search(asked) or _IS_IT_THAT.fullmatch(asked) or re.search(r"\bwhat (?:(?:can|could|may) i|(?:do|would) you (?:want|like) to)\b|^(?:is|was) (?:this|that|it) (?:just )?for you\b", asked):
         return ""
     if not all(w in _AGAIN or w in names for w in words) and _SOMEBODY_ELSE.fullmatch(asked) and not _BUSINESS.search(asked):
         return MAYBE  # "And your wife?" is about her answer or about her policy.
@@ -2451,7 +2453,7 @@ def asks_again(text: str, names: frozenset[str], wavered: bool = False) -> str:
     if len(left) > 1 or _BUSINESS.search(left[0]) or _DAILY_LIFE.search(left[0]) or _NO_NAME.fullmatch(left[0]):
         return ""
     name = left[0]
-    if re.search(r"\byou\b|\byour\b", asked) and re.search(rf"^(?:(?:and|so|okay|great|thanks) )*{name}, |, {name}\s*\?$|(?<!do )(?<!did )\byou {name}\s*\?$", asked):
+    if re.search(r"\byou\b|\byour\b", asked) and re.search(rf"^(?:(?:and|so|okay|great|thanks) )*{name}, |, {name}\s*\?$|(?<!do )(?<!did )(?<!of )\byou {name}\s*\?$", asked):
         return SAME  # "Lee, are you okay with it?" Whoever that is, they are being asked.
     return MAYBE if re.fullmatch(rf"(?:(?:and|so|okay|great|thanks|thank you|what about|how about|mr|mrs|ms|miss|dr)[, ]+)*{name}\s*[?.]*", asked) else ""
 
@@ -2471,7 +2473,7 @@ _ASKS_ABOUT_LIFE = re.compile(
     r"|dependents?|born|birthday|age|height|weight|address|zip|email|emails|e mail|phone number|cards?|credit|costs?|prices?|pric\w+|plans?|cover\w*|riders?|options?|month\w*|years?|yearly|weeks?|afford|cheap\w*|expensive|lower|higher|savings"
     r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|yesterday|morning|afternoon|evening|noon|a time|times|january|february|march|april|june|july|august|september|october|november|december"
     r"|geico|allstate|progressive|aetna|cigna|humana|medicare|in front of you|you (?:are|were) (?:(?:in|from|at) (?!on\b|too\b|as\b|with\b)\w+|calling|asking|looking)|go over|went over|questions?|names?|initials?|numbers?|dates?|hobbies|travel|(?:good|best|bad|right) time|(?:no|any) (?:kids?|children|grandkids)"
-    r"|(?:add|include|remove|drop|bundle|change) (?!(?:your|that) (?:mind|answer)\b)\w+|hear me|see me|your mind|mind (?!being\b)\w+ing|explain\w*)\b"
+    r"|(?:add|include|remove|drop|bundle|change) (?!(?:your|that) (?:mind|answer)\b)\w+|hear me|see me|your mind|mind (?!being\b)\w+ing|explain\w*|rain\w*|snow\w*|version|decision|send)\b"
 )
 _ASKS_ABOUT_THEM = re.compile(
     r"\b(?:doctors?|agent|broker|company|have|has|had|got|own|owns|use|uses|take|takes|live|lives|living|works?|working|home|around|there|here|available|hear|see|find|found|get|gets|receive\w*|call\w*|send|sent|mail|start\w*|begin|go|going|look\w*|heard|talked|spoke|speak"
