@@ -270,7 +270,16 @@ ADR-034 has the reasoning for what follows.
   and "I just press yes to everything" went through. Now asking you for something without
   naming it is read by you, unless it is one of the things people ask on every call. On 171
   fresh everyday openings 12 are held, where 8 were.
-- **"And your wife?" / "No" is heard,** as "and Lee?" was.
+- **"And your wife?" / "No" is heard,** as "and Lee?" was. So is a no to any short question
+  right after the yes that does not say what else it is about ("hold on, is Lee good with
+  that?"), and a yes to "does anyone mind?". "I'm recording this. Okay, any objections?" /
+  "Yes" was consent, because "any objections" was taken for a name, and is held.
+- **More kinds of second thoughts after a yes are read by you:** a no from somebody else ("my
+  husband says no"), what you may not do ("you can't use this", "I don't want this kept",
+  "could you not save it?"), a part to be cut out ("delete the last five minutes"), a wish to
+  talk alone, and a yes that is over ("not anymore", "enough"). "Do you have life insurance
+  now?" / "Not anymore" is held with them. The everyday openings held are as many as before.
+- **"Are you driving?" / "No" after a yes is no refusal.** "Driving" was taken for a name.
 - **"I refuse this" is a refusal again,** and so is "don't record the wedding" when you asked
   to record the wedding.
 - **A finished call can be analysed again with `read_every_opening` on.** `reanalyse` said to

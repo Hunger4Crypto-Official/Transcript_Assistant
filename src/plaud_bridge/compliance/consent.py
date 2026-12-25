@@ -270,7 +270,7 @@ class _Exchange:
 
 
 def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
-            owner: str = "") -> _Exchange:
+            owner: str = "", consent_needed: bool = False) -> _Exchange:
     """
     Walk the turns, matching each reply to the question it answers.
 
@@ -285,7 +285,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
     # What each person last said about it: AGREES, UNCLEAR, or UNSURE from the moment they
     # took a yes back or hesitated.
     stands: dict[str, str] = {}
-    interrupted = strayed = seconded = maybe_a_name = checking = False
+    interrupted = strayed = seconded = maybe_a_name = checking = plainly = False
     for i, turn in enumerate(turns):
         who = turn.speaker
         if ask.kind == phrases.WARY and _is_owner(who, owner):
@@ -296,8 +296,10 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                 answer = phrases.AGREES
             if maybe_a_name:
                 # "And Marcus?" asks again, and "and dental?" does not. A no may be about either.
+                # Where it does not even sound like the question, it takes a no to be one.
                 answer = phrases.UNSURE if answer in (phrases.DECLINES, phrases.UNSURE) and not phrases.is_about_cover(
-                    turn.text) else phrases.NO_ANSWER
+                    turn.text) and (plainly or phrases.turns_it_down(turn.text)) and not (
+                        ask.kind == phrases.MIND and phrases.nobody_minds(turn.text)) else phrases.NO_ANSWER
             if answer == phrases.AGREES and not _may_settle(
                     ask, asking, checking, stands.get(who, phrases.AGREES), turn, names):
                 answer = phrases.UNSURE
@@ -343,6 +345,10 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
         wavered = who == announcer and i > 0 and turns[i - 1].speaker in heard.agreed_at and phrases.hesitates(turns[i - 1].text)
         again = phrases.asks_again(turn.text, names, wavered) if (who == asker and ask.kind or wavered) and now.kind in (
             phrases.NOTED, phrases.ELSEWHERE, phrases.WARY, phrases.LOOSE) else ""
+        known = bool(again)
+        if not again and heard.agreed_at and who == announcer and now.kind in (phrases.NOTED, phrases.ELSEWHERE) and (
+                who == asker and ask.kind or phrases.asks_who_minds(turn.text)) and phrases.may_ask_again(turn.text, consent_needed):
+            again = phrases.MAYBE  # "Hold on, is Lee fine with that?" Nothing else has come up yet.
         if again:
             now = phrases.ask_again(turn.text)
         if who == asker or not ask.kind or now.names_it:
@@ -357,6 +363,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             ask, asker, asking, settled = now, who, turn, set()
             interrupted = seconded = False
             maybe_a_name = again == phrases.MAYBE
+            plainly = known or phrases.sounds_like_it(turn.text)
             checking = bool(again)
     return heard
 
@@ -553,7 +560,7 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
 
     labels = {t.speaker for t in turns}
     names = phrases.names_in(" ".join([*labels, owner]))
-    heard = _listen(turns, names, announced_at, owner)
+    heard = _listen(turns, names, announced_at, owner, consent_needed)
     if heard.refused_by:
         return _refused(result, heard.refused_by.verbatim)
     for turn in [*heard.unsure.values(), *_unsettled(turns, heard, announced_at, consent_needed)]:

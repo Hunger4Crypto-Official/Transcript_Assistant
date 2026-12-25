@@ -189,6 +189,20 @@ end of the 90 seconds, on what anybody but you says:
   refusal, whatever part is named;
 - the device or what it makes, by whatever name, one or several: "that thing", "those
   machines", "your phone", "forget the audio". A washing machine and a CPAP are left out;
+- a no to whatever short question you ask right after the yes, whoever it names and however it
+  starts: "hold on, is your wife good with that?", "same for Lee?". It counts as the same
+  question again unless it says what else it is about (cover, family, work, health, an address,
+  a date, a price). "Does anyone mind?" and "any objections?" count at any time, and there a yes
+  is the objection. At home the question has to sound like asking for permission;
+- a no from somebody else: "my husband says no", "she won't have it", "my boss wouldn't allow
+  that". "Does your husband want the rider?" / "He says no" is left alone;
+- what you may not do, or what is not to happen to it: "you can't use this", "I don't want that
+  kept", "I don't want anyone listening to this", "could you not save it?";
+- a part to be cut out, whatever it was about: "delete the part about my mother", "cut the last
+  five minutes";
+- a wish to be alone: "can we talk in private?", "just the two of us, please";
+- a yes that is over: "not anymore", "enough", "actually, no". "Do you have a mortgage?" / "Not
+  anymore" is left alone. Said to a question about their cover, it is held;
 - another way to go on: "could you switch to notes?", "just pen and paper, please", "just you
   listening". "Write down my new number" is left alone;
 - what was said so far, whatever is to be done with it: "scrub what we've said", "get rid of
@@ -214,13 +228,18 @@ Each is a possible objection, so some calls are held over nothing. A held call c
 look at it; a yes that was not one cannot be undone. A clear yes from the same person,
 later on, to a question that asks to record, settles it.
 
-**What can still pass.** These are topics and lists, and no list is complete. A yes still
-stands when it is taken back by a hint or a figure of speech that names none of the above
-("I've gone cold on the idea", "I'd like that button pressed again, the other way", "let's do
-this the quiet way"), by a hesitation in the middle of business (a "hmm" after a price), by a
-worry about something else ("I assumed you'd ask my wife too"), in a language other than
-English, by a tone of voice, or after the 90 seconds. Say "just to confirm, may I record?"
-when you are in doubt.
+**What can still pass.** `compliance.read_every_opening` (below) is the only complete
+protection. With it off, a yes still stands when it is taken back by:
+
+- a hint or a figure of speech that names none of the above ("I've gone cold on the idea",
+  "let's do this the quiet way");
+- a hesitation in the middle of business (a "hmm" after a price);
+- a worry about something else ("I assumed you'd ask my wife too");
+- a no to "is your wife okay with that?" once business has come between, because it may be
+  about the price;
+- a language other than English, a tone of voice, or anything after the 90 seconds.
+
+Say "just to confirm, may I record?" when you are in doubt.
 
 **To be certain, read every one.** Set `compliance.read_every_opening: true` in
 `config/pipeline.yaml`. Then no recording on a profile that requires consent goes on by
