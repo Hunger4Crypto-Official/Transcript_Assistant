@@ -25,7 +25,7 @@ from __future__ import annotations
 from ..logging_setup import get
 from ..models import ComplianceVerdict, ConsentStatus, Recording
 from ..policy import forbids_cloud, named_for_cloud
-from .consent import detect_consent, opening
+from .consent import READ_FIRST, detect_consent, opening
 from .redact import redact_text
 
 log = get("compliance")
@@ -37,6 +37,8 @@ class ComplianceGate:
         self.enabled = bool(cfg.get("compliance.enabled", True))
         self.window = float(cfg.get("compliance.consent_window_seconds", 90))
         self.on_missing = cfg.get("compliance.on_missing_consent", "quarantine")
+        # No wording is ever proven complete, so whoever wants to be certain reads them all.
+        self.read_all = bool(cfg.get("compliance.read_every_opening", False))
         self.patterns = cfg.get("compliance.redact_patterns") or {}
         self.strictest_governs = bool(cfg.get("compliance.strictest_profile_governs", True))
 
@@ -65,7 +67,8 @@ class ComplianceGate:
         """
         verdict = self._decide(rec, released)
         if not verdict.allow and rec.transcript is not None:
-            verdict.exchange = opening(rec.transcript, self.window, verdict.exchange)
+            heard = verdict.consent_quote if verdict.consent == ConsentStatus.DETECTED else ""
+            verdict.exchange = opening(rec.transcript, self.window, verdict.exchange, heard)
         return verdict
 
     def _decide(self, rec: Recording, released: str | None) -> ComplianceVerdict:
@@ -241,11 +244,20 @@ class ComplianceGate:
         if result is None:
             verdict.consent = ConsentStatus.NOT_DETECTED
             verdict.reasons.append("no transcript available to check for consent")
+            verdict.allow = bool(released) or not self.read_all
         elif result.complete:
             verdict.consent = ConsentStatus.DETECTED
             verdict.consent_quote = result.consented
             verdict.consent_timestamp = result.timestamp
             verdict.reasons.append("consent announcement and agreement detected")
+            if self.read_all and released not in ("words", "refusal"):
+                verdict.allow = False
+                verdict.reasons = [
+                    *verdict.reasons[:-1], READ_FIRST,
+                    "QUARANTINED. compliance.read_every_opening is true. Read what was said "
+                    "at the start, then release it with: run.py release <recording_id>",
+                ]
+                log.warning("held to be read first: %s", rec.source_name)
         elif released and not left_open:
             verdict.consent = ConsentStatus.ATTESTED
             verdict.reasons.append(
@@ -261,13 +273,15 @@ class ComplianceGate:
                     "you announced the recording but no agreement was captured "
                     "from the other party"
                 )
-            if self.on_missing == "quarantine":
+            if self.on_missing == "quarantine" or self.read_all:
                 verdict.allow = False
                 # The words that left it open are kept for the person who decides, in
                 # the vault, for the reason a refusal's are.
                 verdict.encrypt_at_rest = verdict.encrypt_at_rest or left_open
+                setting = ("on_missing_consent is 'quarantine'" if self.on_missing == "quarantine"
+                           else "read_every_opening is true")
                 verdict.reasons.append(
-                    "QUARANTINED. compliance.on_missing_consent is 'quarantine'. "
+                    f"QUARANTINED. compliance.{setting}. "
                     "Review the recording, confirm consent was actually obtained, "
                     "then release it with: run.py release <recording_id>"
                 )

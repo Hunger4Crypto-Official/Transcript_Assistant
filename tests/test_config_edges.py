@@ -189,6 +189,7 @@ def test_every_validation_problem_is_reported_together(tmp_path):
         d["cost"] = {"warn_usd_per_run": 20.0, "halt_usd_per_run": 10.0}
         d["compliance"]["redact_patterns"] = {"broken": "("}
         d["compliance"]["on_missing_consent"] = "ignore"
+        d["compliance"]["read_every_opening"] = "sometimes"
 
     _rewrite(cfg_dir, mutate)
     message = _refusal(cfg_dir)
@@ -204,8 +205,9 @@ def test_every_validation_problem_is_reported_together(tmp_path):
     assert "cost.warn_usd_per_run must be > 0 and <= cost.halt_usd_per_run" in message
     assert "compliance.redact_patterns.broken is not valid regex" in message
     assert "compliance.on_missing_consent must be 'quarantine' or 'flag'" in message
+    assert "compliance.read_every_opening must be true or false" in message
     # Each problem is one bullet: the count is the count.
-    assert message.count("\n  - ") == 10
+    assert message.count("\n  - ") == 11
 
 
 def test_an_overlap_at_least_the_chunk_length_is_refused(tmp_path):

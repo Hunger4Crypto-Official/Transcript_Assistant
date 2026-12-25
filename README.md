@@ -655,6 +655,11 @@ the next `run`, or Process in the app, takes it to the end. That applies to ever
 calls: an objection in a family, coaching, or unfiled recording is held the same
 way. `COMPLIANCE.md` section 1 has the details.
 
+To read every client call before it is processed, also the ones with a clear yes, set
+`compliance.read_every_opening: true` in `config/pipeline.yaml`. The check knows many ways
+to take a yes back and cannot know all of them (`COMPLIANCE.md`, "What can still pass"), so
+that is the setting for certainty.
+
 ## When something fails
 
 A recording that fails (no passphrase, no model, a full disk) stays in the inbox

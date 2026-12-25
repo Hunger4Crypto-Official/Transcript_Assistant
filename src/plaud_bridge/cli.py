@@ -52,7 +52,7 @@ from .ask import ask, save_answer
 from .brief import build_brief
 from .brief import render as render_brief
 from .compliance import RetentionSweeper
-from .compliance.consent import MAY_BE_AN_OBJECTION, is_whole_opening
+from .compliance.consent import MAY_BE_AN_OBJECTION, READ_FIRST, is_whole_opening
 from .config import Config, ConfigError
 from .db import Database
 from .digest import DigestBuilder, DigestOptions, fmt_value, left_out, to_html
@@ -284,6 +284,7 @@ class ComplianceNote:
         return (
             "Consent policy\n"
             f"  Missing consent -> {on_missing}\n"
+            f"  Consent heard   -> {'held until you have read the opening' if self.cfg.get('compliance.read_every_opening', False) else 'processed'}\n"
             f"  All-party states configured: {', '.join(states)}\n"
             "  Operational rule: announce every time, capture a verbal yes on tape,\n"
             "  every call, every state. Verify statutes with counsel; this tool is\n"
@@ -1339,7 +1340,7 @@ def cmd_release(args) -> int:
         # Words nobody confirmed say no more than that consent was given. A possible
         # objection was asked about by name, so --yes answers that too.
         scope = ("refusal" if refusal else
-                 "words" if doubt or words and not args.yes else "consent")
+                 "words" if doubt or entry["klass"] == _CLASS_READ_FIRST or words and not args.yes else "consent")
         detail = "released " + (
             "with --yes given; nobody confirmed what was said" if args.yes else
             "after human review; what was said "
@@ -1379,6 +1380,7 @@ _CLASS_REFUSAL = "refusal"
 _CLASS_DOUBT = "possible-objection"
 _CLASS_STATIC_GATE = "static-gate"
 _CLASS_NO_ANNOUNCEMENT = "no-announcement"
+_CLASS_READ_FIRST = "read-first"
 
 # What somebody types to say they have read what was said, and this person agreed.
 AGREED = "AGREED"
@@ -1388,6 +1390,8 @@ _CLASS_TITLES = {
                   "Never included in --release-all",
     _CLASS_STATIC_GATE: "Standing consent gate is off",
     _CLASS_NO_ANNOUNCEMENT: "No consent announcement detected",
+    _CLASS_READ_FIRST: "Consent was heard, and you asked to read every client call first. "
+                       "Never included in --release-all",
 }
 
 
@@ -1406,6 +1410,8 @@ def _classify_verdict(consent_status: str, reasons: list[str]) -> tuple[str, str
         return _CLASS_REFUSAL, "a party objected to being recorded"
     if MAY_BE_AN_OBJECTION in joined:
         return _CLASS_DOUBT, "somebody may have objected to being recorded"
+    if READ_FIRST in joined:
+        return _CLASS_READ_FIRST, READ_FIRST
     if "set to false" in joined:
         line = next((r for r in reasons if "set to false" in r), "")
         return _CLASS_STATIC_GATE, (line.split(". ")[0] or "standing consent gate is off")
@@ -1558,7 +1564,7 @@ def _quarantine_list(cfg, entries: list[dict]) -> int:
 
     print("Full stored verdicts are in each folder's WHY.md.")
     print("One at a time:  run.py release <id>   /  run.py forget <id>")
-    print("In bulk:        run.py quarantine --release-all   (refusals and possible objections stay put)")
+    print("In bulk:        run.py quarantine --release-all   (refusals and possible objections stay put, and so does what waits to be read)")
     print("                run.py quarantine --forget-all    (deletes every trace)\n")
     return 0
 
@@ -1566,7 +1572,8 @@ def _quarantine_list(cfg, entries: list[dict]) -> int:
 def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
     refusals = [e for e in entries if e["klass"] == _CLASS_REFUSAL]
     doubts = [e for e in entries if e["klass"] == _CLASS_DOUBT and not e["released"]]
-    others = [e for e in entries if e["klass"] not in (_CLASS_REFUSAL, _CLASS_DOUBT)]
+    unread_yes = [e for e in entries if e["klass"] == _CLASS_READ_FIRST and not e["released"]]
+    others = [e for e in entries if e["klass"] not in (_CLASS_REFUSAL, _CLASS_DOUBT, _CLASS_READ_FIRST)]
     eligible = [e for e in others if e["media"] and not e["released"] and not e["blocked"]]
     blocked = [e for e in others if e["blocked"]]
 
@@ -1587,6 +1594,13 @@ def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
         for entry in doubts:
             _print_entry(entry)
         print("  Somebody has to read what was said in each one: run.py release <id> shows it.")
+
+    if unread_yes:
+        print(f"\n{len(unread_yes)} recording(s) are held because compliance.read_every_opening "
+              "is on, and are EXCLUDED from this bulk release:")
+        for entry in unread_yes:
+            _print_entry(entry)
+        print("  Each is read by itself: run.py release <id> shows it.")
 
     if blocked:
         print(f"\n{len(blocked)} recording(s) cannot be released yet:")

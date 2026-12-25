@@ -196,6 +196,20 @@ def test_what_was_said_is_read_before_it_is_released(app, dark, width, asked, sa
 
 
 @pytest.mark.parametrize("dark", [False, True])
+def test_a_clear_yes_waits_to_be_read_when_every_opening_is(app, dark):
+    app.controller.ensure_installed()
+    config = app.controller.config_dir / "pipeline.yaml"
+    config.write_text(config.read_text(encoding="utf-8").replace("read_every_opening: false", "read_every_opening: true"),
+                      encoding="utf-8")
+    _fill(app, held=CLIENT_CALL)
+    assert app.controller.quarantine()[0]["klass"] == "read-first"
+    seen = app.drive("heldWords", dark=dark)
+    assert seen["said"].startswith("This was taken as the yes:") and "Everything said in the first 90 seconds" in seen["said"]
+    assert (seen["yes"], seen["AGREED"]) == (False, True) and seen["faint"] == []
+    assert app.controller.quarantine()[0]["released"] is True
+
+
+@pytest.mark.parametrize("dark", [False, True])
 def test_every_control_has_a_name_and_can_be_read(app, dark):
     _fill(app, client=CLIENT_CALL, dinner=FAMILY_DINNER, session=COACHING_SESSION,
           held=CLIENT_CALL.split("\n", 2)[2], silence="  ")

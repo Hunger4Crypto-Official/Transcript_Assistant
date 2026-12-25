@@ -77,8 +77,11 @@ The consent detector scans the first 90 seconds for three things:
    ("I record these calls and I'll put you on speaker, is that okay?"). Ask it
    by itself. If several people answer, each of them has to have said yes. If you ask
    again ("are you sure?") or ask the next person ("and you, Lee?"), the first yes does
-   not answer that: a no there is a refusal, and an unclear answer is reported. "Is
-   that okay with you?" gets you a cleaner recording than "do you mind?".
+   not answer that: a no there is a refusal, and an unclear answer is reported. A yes to
+   "are you sure?", "is it the recording?" or "all good?" confirms the last thing they
+   said, so it counts only when that was a clear yes. After "that wasn't a yes" or "hmm",
+   ask to record again, in those words. "Is that okay with you?" gets you a cleaner
+   recording than "do you mind?".
 
 All three are required on a profile that requires consent. You agreeing with yourself does not count, and there is
 a test that enforces that. If they are not all satisfied on a profile that
@@ -147,11 +150,15 @@ conversation ("I don't want you recording this", "I never agreed to be recorded"
 "off the record, please"), or be a no to somebody who asked to record it. "I
 don't think it recorded" and "can I record a video?" / "no, it's dinner time" are
 neither. "Turn it off" and "I refuse" count from the moment being recorded has come
-up until the 90 seconds are over, whatever was said in between, unless something else
-that is switched off is named beside them. Before it has come up they are what a
+up until the 90 seconds are over, whatever was said in between. A television or a light
+named beside them changes that only for "turn it off": it is then a possible objection
+where consent is required, and nothing at home. "I object", "I refuse" and "I don't
+consent" are a refusal whatever else is named. Before it has come up they are what a
 parent says about a television, so at home they cause nothing; on a profile that
 requires consent they are a possible objection, and you are shown the words.
-"Let me turn the TV down" is waiting and not refusing, straight after your question too. If you
+"Let me turn the TV down" is waiting and not refusing, straight after your question too.
+When you asked to record this class, this lecture or this match, "don't record this class"
+is a refusal like any other, on every profile. If you
 find a family recording held by mistake, that is worth reporting as a bug rather
 than working around.
 
@@ -160,14 +167,22 @@ as well, however much business came between them. "Actually, no", "can we pause 
 "I'd feel better if it was off" and "I changed my mind" are possible objections, and
 the yes no longer counts.
 
-**After a yes, three things are read by you whatever the wording.** From the yes to the
+**After a yes, these are read by you, by topic and not by wording.** From the yes to the
 end of the 90 seconds, on what anybody but you says:
 
 - anything that mentions recording, in any form: "can we do this part unrecorded?", "is
   this still going on tape?", "do you keep a transcript?". Papers ("my driving record") and
   shows ("I record the game") are left out. "Don't record the part about my health" is a
   refusal, whatever part is named;
-- anything about the answer they gave: "that was a no", "I meant no", "you cut me off";
+- the device or what it makes, by whatever name: "that thing", "no machine", "your phone",
+  "forget the audio", "just pen and paper, please". A washing machine and a CPAP are left out;
+- asking for something to stop, end, close or be deleted without naming it, or asking whether
+  it is still on: "please end it", "delete everything so far", "is that still going?". "Is
+  that policy still going?" and "end that policy" name it, and are left alone;
+- anything about the answer they gave: "that was a no", "I meant no", "you cut me off", "I
+  regret the okay I gave you", "I need to walk that back";
+- showing that they never heard the question: "what were you asking me?", "this is she, who
+  is this?";
 - a no that nothing explains. After "Wonderful." or "Thank you." you had asked nothing, so
   "absolutely not" can only be about the recording. The same goes for a bare "no" to a
   statement, or to a question a no cannot answer ("what's your date of birth?"). "Do you
@@ -175,8 +190,23 @@ end of the 90 seconds, on what anybody but you says:
 
 Each is a possible objection, so some calls are held over nothing. A held call costs you a
 look at it; a yes that was not one cannot be undone. A clear yes from the same person,
-later on, settles it. Second thoughts with none of these in them ("I need to walk that
-back") can still pass, so say "just to confirm, may I record?" when you are in doubt.
+later on, to a question that asks to record, settles it.
+
+**What can still pass.** These are topics and lists, and no list is complete. A yes still
+stands when it is taken back by a hint or a figure of speech that names none of the above
+("I've gone cold on the idea", "I'd like that button pressed again, the other way"), by a
+worry about something else ("I assumed you'd ask my wife too"), in a language other than
+English, by a tone of voice, or after the 90 seconds. Say "just to confirm, may I record?"
+when you are in doubt.
+
+**To be certain, read every one.** Set `compliance.read_every_opening: true` in
+`config/pipeline.yaml`. Then no recording on a profile that requires consent goes on by
+itself, however clear the yes was. It is held as "consent was heard, and you asked to read
+every client call first", you are shown what was taken as the yes and everything else said
+in those 90 seconds, and it goes on when you have typed AGREED. `--release-all` leaves
+these out. A refusal stays a refusal, and a call with no yes is held even with
+`on_missing_consent: flag`. It is off as shipped, because it costs a look at every client
+call. `run.py doctor` and the app's readiness list say when it is on.
 
 **The recorder has other names.** "My Plaud is on", "the mic is live", "mind if an AI
 notetaker joins?" and "I'm transcribing this" bring the recording up, and so do "can I
@@ -232,7 +262,8 @@ nobody is asked, so listen to the start of a recording if you have any doubt abo
 **A yes can be misread too.** Where a client call goes through because consent was heard,
 its transcript starts with the question and the answer that were taken as the yes, with
 who said each. Look at them when you open it. If that was not consent, `run.py forget <id>`
-deletes the recording and everything made from it.
+deletes the recording and everything made from it. With `read_every_opening` on, you look
+before it goes through.
 
 ### When nothing could classify the recording
 

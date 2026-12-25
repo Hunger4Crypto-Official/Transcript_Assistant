@@ -296,6 +296,11 @@ compliance:
   # "quarantine" = stop, do not analyse, flag for human review. Recommended.
   # "flag"       = analyse but stamp the output with a warning.
   on_missing_consent: "quarantine"
+  # true = hold every recording on a profile that requires consent, also when a clear yes
+  # was heard, until you have read what was said at the start and typed AGREED. The check
+  # for objections knows many wordings and never all of them, so this is the setting for
+  # certainty. See COMPLIANCE.md section 1.
+  read_every_opening: false
   # Two-party / all-party consent states in your licence footprint.
   # Verify current statutes with counsel. This list is an operational default,
   # not legal advice.

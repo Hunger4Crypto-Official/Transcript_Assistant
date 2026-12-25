@@ -457,6 +457,12 @@ class AppController:
                if getattr(sys, "frozen", False) else f"({why_one_voice})"),
         ))
 
+        if cfg.get("compliance.read_every_opening", False):
+            items.append(PreflightItem(
+                True, False, "client calls",
+                "every one is held until you have read how it starts (compliance.read_every_opening)",
+            ))
+
         # An analysis brain the chosen mode can actually reach.
         if brain is Brain.OFFLINE:
             # For offline, config alone cannot answer "will this run": the

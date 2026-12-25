@@ -651,6 +651,14 @@ after a yes, and a test reads every line of every table both ways to pin it. Hol
 later sentence with a negative in it was tried and dropped: it held one everyday opening
 in five.
 
+**And certainty is a setting, not a longer list.** Two more rounds found withdrawals with
+none of that in them. They are now caught by topic (the device, something unnamed that is to
+stop, the yes itself, a question never heard), and a yes to "are you sure?" counts only when
+it confirms a yes. That narrows the gap and cannot close it, so
+`compliance.read_every_opening` holds every recording that waits for consent until a person
+has read it. It is off by default: most openings are plain, and a look at each is a price the
+owner chooses to pay.
+
 And when no routing model
 ruled on a consent-requiring profile, any of its keywords is enough to apply its
 rule, because the alternative was a client call filed where nobody asks.

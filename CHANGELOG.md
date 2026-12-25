@@ -250,6 +250,20 @@ ADR-034 has the reasoning for what follows.
   ("that was a no", "you cut me off"), or says a no that nothing you asked explains
   ("Wonderful." / "Absolutely not."). Measured on 127 everyday openings with a no in
   them, written for this, 6 are held, as many as before.
+- **A setting to read every client call first.** `compliance.read_every_opening: true` holds
+  each one, however clear the yes, until you have read how it starts and typed AGREED. It is
+  off by default, and a config without it stays valid.
+- **After a yes, more is held by topic.** The device by any name ("can you shut that thing
+  now?"), something unnamed that is to stop or may still be on ("please end it", "is that
+  still going?"), the yes itself ("the okay I gave you"), and signs that the question was
+  never heard ("what were you asking me?"). Each let a client call through.
+- **"Are you sure?" confirms the last thing said.** After "that wasn't a yes" or "hmm", a yes
+  to it was consent. Now only a question that asks to record settles it.
+- **A television named nearby excuses nobody's objection.** "The radio's off. I object to
+  this." is a refusal, and "I'll turn the TV off, you turn that off" is read by a person.
+- **"Don't record this class" is a refusal when you asked to record the class,** on every
+  profile. The same goes for a lecture or a match.
+- **"What can I do for you?" after a yes no longer holds the call** whatever is answered.
 - **Turning a television down is not a refusal.** "Hold on, let me turn the TV down" said
   back to your question could only be released on the command line. It is waiting, and
   "okay, I'm back, yes, you can record" after it is consent. "And do you drink?" / "Not

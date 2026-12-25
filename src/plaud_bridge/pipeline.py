@@ -986,7 +986,8 @@ class Pipeline:
                 self._load_text(again, path)
             found = detect_consent(again.transcript, self.gate.window,
                                    self.cfg.get("diarization.owner_label"), consent_needed=True)
-            return opening(again.transcript, self.gate.window, found.exchange), ""
+            return opening(again.transcript, self.gate.window, found.exchange,
+                           found.consented if found.complete else ""), ""
         except (AudioError, ASRError, PipelineError, VaultError, OSError) as exc:
             return "", str(exc)
         finally:

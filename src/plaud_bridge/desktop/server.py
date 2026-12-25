@@ -937,7 +937,7 @@ _PAGE = r"""<!doctype html>
     #heldlist td:last-child { border-bottom:1px solid var(--line); padding-bottom:9px; }
     .said { scroll-margin-top:11rem; }
   }
-  .badge.no-announcement { color:var(--on); background:var(--warn); border-color:transparent; }
+  .badge.no-announcement, .badge.read-first { color:var(--on); background:var(--warn); border-color:transparent; }
   .badge.static-gate { color:var(--on); background:var(--warn); border-color:transparent; }
   .badge.personal { color:#fff; background:#9f3a6d; border-color:transparent; }
   .badge.verified { color:var(--on); background:var(--ok); border-color:transparent; }
