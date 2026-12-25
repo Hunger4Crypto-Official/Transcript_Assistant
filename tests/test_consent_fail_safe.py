@@ -145,6 +145,65 @@ def test_turning_down_an_offer_to_stop_reports_nothing():
     assert not misread(OFFERS[:8], ["No, you're fine.", "No, leave it on.", "No, it's fine."], "nothing")
 
 
+# What the lists in phrases.py do not know. None of it is listed there one by one: the
+# recording comes up, and what is said back is not a reply known to be fine.
+STRANGE = ["Is the recording a problem for you?", "Is my recording making you uncomfortable?",
+           "I'm recording this. Do you want me not to?", "I'm recording this. Weird, right?",
+           "I'm recording this, unless you'd rather I didn't.", "I'm recording this. Do you want me not to? Be honest.",
+           "Does it bother you that I'm recording? Be honest.", "Are you upset that I'm recording this? I can tell.",
+           "I'm recording this. Fishy, huh?", "I'm recording this. Does it give you the ick?",
+           "Is the recording getting under your skin?", "Should I not be recording this?",
+           "I'm recording this. Should I not?", "I hear you don't like that I'm recording this call.",
+           "My wife hates that I'm recording this call.", "I'm recording this call unless you object."]
+
+
+def left_open(asked: str, said: str, owner: str = "Sasson"):
+    return detect_consent(Transcript(segments=[
+        Segment(0.0, 3.0, asked, "Sasson"), Segment(4.0, 7.0, said, "Client")]), 90.0, owner_label=owner)
+
+
+def test_nothing_said_back_about_the_recording_is_passed_over():
+    for asked, said in product(STRANGE, [*YESES, "Yes, it is.", "Right.", "Mm.", "You tell me."]):
+        result = left_open(asked, said)
+        assert not result.complete, (asked, said)
+        assert result.refused or result.left_open and said in result.exchange and asked in result.exchange, (asked, said)
+
+
+def test_a_no_to_a_question_asked_backwards_is_not_taken_for_a_go_ahead():
+    for asked, said in product(["Should I not be recording this?", "I'm recording this. Should I not?",
+                                "I'm recording this. Do you want me not to?"], ["No.", "No, you shouldn't."]):
+        assert left_open(asked, said).left_open, (asked, said)
+    assert not left_open("Should I not be recording this?", "No, leave it on.").left_open
+
+
+def test_a_reply_known_to_be_fine_leaves_nothing_open():
+    for asked, said in (("Are you upset that I'm recording this?", "No, it's fine."),
+                        ("Is it okay if I record this?", "Yes, that's fine."),
+                        ("I'm recording this.", "My premium went up again."),
+                        ("Is it still recording?", "Yes."), ("Did you listen to the recording?", "Yes.")):
+        result = left_open(asked, said)
+        assert not result.left_open and result.exchange == "", (asked, said)
+
+
+def test_the_exchange_says_who_said_what_and_when():
+    assert left_open("I'm recording this. Weird, right?", "Yes.").exchange == (
+        "00:00 Sasson: I'm recording this. Weird, right?\n00:04 Client: Yes.")
+
+
+def test_a_clear_yes_settles_what_the_same_person_said_on_the_way_there():
+    lines = [("Sasson", "I'm recording this call."), ("Client", "Oh, right."),
+             ("Sasson", "Is it okay if I record this?"), ("Client", "Yes, that's fine.")]
+    result = detect_consent(Transcript(segments=[
+        Segment(i * 4.0, i * 4.0 + 3, text, who) for i, (who, text) in enumerate(lines)]), 90.0, "Sasson")
+    assert result.complete and not result.left_open
+
+
+def test_with_one_label_for_everybody_a_strange_question_and_a_yes_is_a_doubt():
+    result = detect_consent(Transcript(segments=[
+        Segment(0.0, 5.0, "I'm recording this. Weird, right? Yes. Oh.", "Speaker")]), 90.0, "Sasson")
+    assert result.doubtful and "Weird, right? Yes." in result.exchange
+
+
 def test_with_one_label_for_everybody_a_yes_to_such_a_question_is_a_doubt():
     for text, doubtful in (("Are you upset that I'm recording this? Yes. Oh.", True),
                            ("Are you upset that I'm recording this? No. Good.", False)):

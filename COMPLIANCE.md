@@ -90,7 +90,8 @@ If the vault is locked at that moment the original stays in the inbox, the run
 says so, and the next run with the passphrase set puts it away.
 
 To release one after you have listened and confirmed consent was actually
-obtained:
+obtained (one with a possible objection in it shows you the words and asks for a
+different word; see below):
 
 ```bash
 python run.py release <recording_id>
@@ -119,7 +120,8 @@ even on a profile that does not encrypt, `on_missing_consent: flag` does not
 wave it through, and the app has no button that releases it. The only way back
 is `run.py release <id>` on the command line, one recording at a time. A release
 from the app or `--release-all` affirms consent and nothing more, so it does not
-carry a recording past an objection found when it is processed again.
+carry a recording past an objection, or a possible one, found when it is
+processed again.
 
 Ordinary talk is not an objection. The negative has to be about recording this
 conversation ("I don't want you recording this", "I never agreed to be recorded",
@@ -140,28 +142,43 @@ may mean that it is fine to stop. If you offer, and they accept, stop the record
 do not record, you stop" and "he asked me not to record the call, so I didn't" are
 what a coaching session is about. The wordings the software knows are reported as a
 possible objection, which on a profile that requires consent still holds the
-recording, and a click can release that. Some it does not know will be held as a
+recording until you have read the words. Some it does not know will be held as a
 refusal, and those need the command line. That is the mistake it is built to prefer.
 
 **A refusal in the first person is always one.** "My boss says I'm not allowed to be
 recorded" and "company policy says I can't be recorded" name somebody else as the
 reason, and the person who may not be recorded is still the one speaking. The same
-goes for "my manager said no recording" straight after you ask. No click releases it.
+goes for a rule given as the answer when you ask: "my manager said no recording", "my
+lawyer won't let me", "our policy doesn't allow it". Being polite about it changes
+nothing: "it's not that I don't trust you, but please stop" is a refusal. "It's not
+that I mind being recorded" is a possible one. The app does not release a refusal.
 
-**What the software takes for a possible objection is never dropped.** "I hate being recorded" or "is
-it even legal to record me?" is not clearly a refusal. On a client call it is not
-consent either, so the recording is held, and the reason says around what time to
-listen. On every other profile the recording is processed, and the run tells you,
-in the app and on the command line, that somebody may have objected, when, and
-how to delete everything if they did. When somebody has just been told or asked
-about the recording, a reply the software cannot read is reported too, and so are a
-yes to a question about how they feel about it, and
-short orders that may be about the recorder ("turn that off", "delete it"). That
-means some reports are about nothing. Phrases are matched, so an unusual way of
-objecting can still be missed on those profiles. What is on the lists counts, and
-the rest of what is said about recording is held or reported where the software
-can tell that it is about that. Reading the exchange is still your job: listen to
-the start of a recording if you have any doubt about it.
+**A possible objection is decided by you, after reading it.** No list of wordings is
+complete, so the software does not try to have the last word. "I hate being recorded",
+"is it even legal to record me?", and any reply about the recording that it cannot
+place are possible objections:
+
+- **On a profile that requires consent** the recording is held. The Held tab has a
+  button that shows what was said, with who said it and when, and releases the
+  recording only when you type AGREED under it. The command line does the same, and
+  `--release-all` leaves these where they are. The audit log records that the words
+  were shown. If they cannot be shown, because the vault is locked or an earlier
+  version held the recording without keeping them, the app does not release it: listen
+  to it, then use `run.py release <id>`. The words are kept in the vault and go when
+  the recording is released, forgotten, or expires.
+- **On every other profile** the recording is processed, and the run tells you, in the
+  app and on the command line, that somebody may have objected, when, what was said,
+  and how to delete everything if they did. A run that is not in a terminal leaves the
+  words out, because scheduled output is often sent to a file.
+
+The rule behind it: whenever the recording comes up and somebody else speaks next, what
+they say is either on the short list of replies that are fine (a clear yes, a plain no
+to "does it bother you?", a sentence that is plainly about something else) or it is
+reported. It does not matter how you put the question. That means some reports are about
+nothing, an "okay" among them, and some honest yeses are held. Phrases are matched, so
+an objection made without the recording being mentioned just before it can still be missed
+("I hate that thing"). Reading the exchange is still your job: listen to the start of a
+recording if you have any doubt about it.
 
 ### When nothing could classify the recording
 

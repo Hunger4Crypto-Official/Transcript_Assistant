@@ -24,9 +24,10 @@ said it, to whom, and what the exchange adds up to.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from ..logging_setup import get
-from ..models import Segment, Transcript
+from ..models import Segment, Transcript, format_stamp
 from . import phrases
 
 log = get("consent")
@@ -40,6 +41,12 @@ class ConsentResult:
     # Never consent, never a refusal, and never kept from the person: see gate.py.
     doubtful: bool = False
     doubtful_at: float | None = None
+    # The recording came up, and what was said back is not a reply this knows to be
+    # fine. Nothing in it reads as an objection either, so a person has to say.
+    unread: bool = False
+    # Every exchange behind the two above, with who said it and when. Their words:
+    # it is withheld wherever the transcript is.
+    exchange: str = ""
     announce_quote: str = ""
     agree_quote: str = ""
     refusal_quote: str = ""
@@ -51,6 +58,11 @@ class ConsentResult:
         """Where to start listening, as m:ss."""
         at = int(self.doubtful_at or 0)
         return f"{at // 60}:{at % 60:02d}"
+
+    @property
+    def left_open(self) -> bool:
+        """Whether a person has to read what was said before anything is decided."""
+        return self.doubtful or self.unread
 
     @property
     def complete(self) -> bool:
@@ -122,11 +134,18 @@ def _refused(result: ConsentResult, seg_text: str) -> ConsentResult:
     return result
 
 
-def _doubt(result: ConsentResult, turn: _Turn) -> None:
-    """Remember the first thing that might be an objection, by time only."""
+def _note(result: ConsentResult, turn: _Turn) -> None:
+    """Remember where the first thing to listen to is."""
     at = turn.segments[0].start
-    result.doubtful_at = min(at, result.doubtful_at) if result.doubtful else at
-    result.doubtful = True
+    result.doubtful_at = at if result.doubtful_at is None else min(at, result.doubtful_at)
+
+
+def _quoted(turns: list[_Turn], open_turns: list[_Turn]) -> str:
+    """What was said in each of these turns, and what it was said to."""
+    shown = {k for i, turn in enumerate(turns) if any(turn is t for t in open_turns)
+             for k in (i - 1, i) if k >= 0}
+    return "\n".join(f"{format_stamp(turns[k].segments[0].start)} {turns[k].speaker}: {turns[k].verbatim}"
+                     for k in sorted(shown))
 
 
 def _answer(turn: _Turn, ask: phrases.Ask, names: frozenset[str], settled: bool,
@@ -158,6 +177,8 @@ class _Exchange:
     unsure: dict[str, _Turn] = field(default_factory=dict)
     # The last thing each person said to the owner's announcement.
     answers: dict[str, str] = field(default_factory=dict)
+    # Each of those that was not a yes, after what it was said to.
+    not_yes: list[tuple[_Turn, _Turn]] = field(default_factory=list)
     agree_quote: str = ""
 
 
@@ -172,6 +193,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
     heard = _Exchange()
     announcer = turns[announced_at].speaker if announced_at is not None else None
     ask, asker = phrases.Ask(phrases.ELSEWHERE), ""
+    asking = turns[0]
     settled: set[str] = set()
     interrupted = strayed = seconded = False
     for i, turn in enumerate(turns):
@@ -194,6 +216,8 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
             to_owner = asker == announcer and announced_at is not None and i > announced_at
             if to_owner and answer != phrases.NO_ANSWER:
                 heard.answers[who] = answer
+                if answer != phrases.AGREES:
+                    heard.not_yes.append((asking, turn))
                 if answer == phrases.AGREES:
                     heard.agree_quote = heard.agree_quote or turn.verbatim[:300]
             # Whoever speaks next may be answering them instead.
@@ -210,9 +234,24 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                 interrupted = False  # "Just for my notes." The question stands.
                 continue
             strayed = strayed and not now.names_it
-            ask, asker, settled = now, who, set()
+            ask, asker, asking, settled = now, who, turn, set()
             interrupted = seconded = False
     return heard
+
+
+def _unread(turns: list[_Turn], heard: _Exchange, names: frozenset[str], owner: str) -> list[_Turn]:
+    """
+    Everybody who was told or asked about the recording and gave no known answer.
+
+    The net under the wording. It does not matter how the owner put it or what the
+    other person meant: the reply is on a short list of ones that are fine, or it is
+    here. Whoever ended on a clear yes has settled what they said on the way there.
+    """
+    replies = [(before, reply) for before, reply in pairwise(turns)
+               if not _is_owner(reply.speaker, owner) and phrases.brings_it_up(before.text)]
+    return [reply for before, reply in replies + heard.not_yes
+            if heard.answers.get(reply.speaker) != phrases.AGREES
+            and not phrases.settles_it(reply.text, before.text, names)]
 
 
 def _took_the_offer(turns: list[_Turn], owner: str, owner_identified: bool) -> tuple[_Turn | None, _Turn | None]:
@@ -250,6 +289,10 @@ def _asked_and_answered_alone(turn: _Turn, names: frozenset[str]) -> bool:
            and phrases.accepts_stopping(said[k], phrases.REFUSED) == phrases.REFUSED
            for k in range(1, len(said))):
         return True
+    if any(said[k - 1].endswith("?") and phrases.brings_it_up(" ".join(said[max(0, k - 2):k]))
+           and phrases.yes_or_no(said[k]) and not phrases.settles_it(said[k], " ".join(said[max(0, k - 2):k]), names)
+           for k in range(1, len(said))):
+        return True
     asks = [phrases.read_ask(" ".join(said[:k]), False) for k in range(1, len(said))]
     return any(
         ask.kind == phrases.OKAY and phrases.read_reply(reply, ask, names) == phrases.DECLINES
@@ -268,6 +311,20 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
         return result
 
     turns = _turns(window)
+    open_turns: list[_Turn] = []
+    _read(result, turns, open_turns, owner_label)
+    result.exchange = "" if result.refused else _quoted(turns, open_turns)
+    return result
+
+
+def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
+          owner_label: str | None) -> ConsentResult:
+    """Fill in `result`, and put every turn a person has to read for themselves in `open_turns`."""
+    def _doubt(turn: _Turn) -> None:
+        _note(result, turn)
+        result.doubtful = True
+        open_turns.append(turn)
+
     owner = owner_label or ""
     owner_identified = any(_is_owner(t.speaker, owner) for t in turns)
 
@@ -291,13 +348,13 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
         if found == phrases.DOUBTFUL or not by_owner and phrases.pushes_back(
                 turn.text, turns[i - 1].text if i else "",
                 turns[i + 1].text if i + 1 < len(turns) else ""):
-            _doubt(result, turn)
+            _doubt(turn)
 
     certainly, possibly = _took_the_offer(turns, owner, owner_identified)
     if certainly:
         return _refused(result, certainly.verbatim)
     if possibly:
-        _doubt(result, possibly)
+        _doubt(possibly)
 
     # Whose announcement counts. COMPLIANCE section 1 requires that YOU announce
     # the recording; the other party stating that they are recording on their end
@@ -327,9 +384,9 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
     if heard.refused_by:
         return _refused(result, heard.refused_by.verbatim)
     for turn in heard.unsure.values():
-        _doubt(result, turn)
+        _doubt(turn)
     if len(labels) == 1 and _asked_and_answered_alone(turns[0], names):
-        _doubt(result, turns[0])
+        _doubt(turns[0])
 
     # Everybody who answered has to have ended on a yes. One person's yes does
     # not speak for the one beside them who hesitated.
@@ -337,12 +394,24 @@ def detect_consent(transcript: Transcript, window_seconds: float = 90.0,
         a == phrases.AGREES for a in heard.answers.values())
     result.agree_quote = heard.agree_quote if result.agreed else ""
 
+    unread = _unread(turns, heard, names, owner)
+    for turn in unread:
+        _note(result, turn)
+        open_turns.append(turn)
+    result.unread = bool(unread)
+
     if result.doubtful:
         # When, not what: this note reaches the plaintext audit trail.
         result.notes.append(
             "something said in the opening window may be an objection to being recorded, "
             f"around {result.doubtful_time}. It was not clear enough to be read as one, and it "
             "is not consent. Listen to it before deciding"
+        )
+    elif result.unread:
+        result.notes.append(
+            f"the recording came up in the opening window, around {result.doubtful_time}, and what "
+            "was said back is not a reply this can read, so it may be an objection to being "
+            "recorded. Read it before deciding"
         )
     if not result.announced:
         if announced_by_other:

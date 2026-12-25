@@ -59,8 +59,10 @@ class ComplianceGate:
         """
         `released` is the scope of a human release recorded against this exact
         content, or None. "consent" stands in for consent the tape does not
-        hold. Only "refusal", which nothing but the command line can record,
-        stands against somebody heard objecting.
+        hold. "words" is the same from somebody who was shown a possible
+        objection first, and nothing less gets past one. Only "refusal", which
+        nothing but the command line can record, stands against somebody heard
+        objecting.
         """
         verdict = ComplianceVerdict()
 
@@ -201,18 +203,14 @@ class ComplianceGate:
             if pid in self.cfg.profiles
         )
 
+        left_open = result is not None and result.left_open and released not in ("words", "refusal")
         if not needs_consent:
             verdict.consent = ConsentStatus.NOT_REQUIRED
-            if result is not None and result.doubtful and not released:
+            if left_open:
                 # Not held, because it is not clear anybody objected. Not kept
                 # quiet either, because nothing later would ever bring it up.
-                # The time and not the words: this is printed and logged.
-                verdict.warnings.append(
-                    "somebody may have objected to being recorded, around "
-                    f"{result.doubtful_time}. It was not clear enough to hold, so this "
-                    "recording was processed. Listen to that part, and if it was an "
-                    f"objection, delete everything with: run.py forget {rec.id}"
-                )
+                verdict.exchange = result.exchange
+                verdict.warnings.append(self._may_have_objected(rec, result))
             return verdict
 
         guessed = [
@@ -235,7 +233,7 @@ class ComplianceGate:
             verdict.consent_quote = result.announce_quote
             verdict.consent_timestamp = result.timestamp
             verdict.reasons.append("consent announcement and agreement detected")
-        elif released:
+        elif released and not left_open:
             verdict.consent = ConsentStatus.ATTESTED
             verdict.reasons.append(
                 "no consent was detected on tape; a person reviewed this recording "
@@ -243,6 +241,7 @@ class ComplianceGate:
             )
         else:
             verdict.consent = ConsentStatus.NOT_DETECTED
+            verdict.exchange = result.exchange if left_open else ""
             verdict.reasons.extend(result.notes)
             if result.announced and not result.agreed:
                 verdict.reasons.append(
@@ -251,6 +250,9 @@ class ComplianceGate:
                 )
             if self.on_missing == "quarantine":
                 verdict.allow = False
+                # The words that left it open are kept for the person who decides, in
+                # the vault, for the reason a refusal's are.
+                verdict.encrypt_at_rest = verdict.encrypt_at_rest or left_open
                 verdict.reasons.append(
                     "QUARANTINED. compliance.on_missing_consent is 'quarantine'. "
                     "Review the recording, confirm consent was actually obtained, "
@@ -262,8 +264,20 @@ class ComplianceGate:
                     "consent not detected; output is flagged rather than blocked "
                     "because compliance.on_missing_consent is 'flag'"
                 )
+                if left_open:
+                    verdict.warnings.append(self._may_have_objected(rec, result))
 
         return verdict
+
+    @staticmethod
+    def _may_have_objected(rec: Recording, result) -> str:
+        """The time and not the words: this is logged. The words are in `verdict.exchange`."""
+        return (
+            "somebody may have objected to being recorded, around "
+            f"{result.doubtful_time}. It was not clear enough to hold, so this "
+            "recording was processed. Listen to that part, and if it was an "
+            f"objection, delete everything with: run.py forget {rec.id}"
+        )
 
     def _unclassified(self, rec: Recording, doubts: list) -> tuple[bool, str]:
         """

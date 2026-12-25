@@ -820,7 +820,10 @@ class AppServer:
                     rid = str(data.get("id") or "")
                     action = str(data.get("action") or "")
                     if action == "release":
-                        result = app.controller.quarantine_release(rid)
+                        result = app.controller.quarantine_release(
+                            rid, str(data.get("confirm") or ""))
+                    elif action == "words":
+                        result = app.controller.quarantine_words(rid)
                     elif action == "forget":
                         result = app.controller.quarantine_forget(rid)
                     else:
@@ -920,6 +923,8 @@ _PAGE = r"""<!doctype html>
   .badge { display:inline-block; font-size:.75rem; font-weight:700; padding:1px 8px;
     border-radius:99px; border:1px solid var(--line); color:var(--muted); }
   .badge.refusal, .badge.failed { color:var(--on); background:var(--bad); border-color:transparent; }
+  .badge.possible-objection { color:var(--on); background:var(--bad); border-color:transparent; }
+  .said { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; margin:.5rem 0; }
   .badge.no-announcement { color:var(--on); background:var(--warn); border-color:transparent; }
   .badge.static-gate { color:var(--on); background:var(--warn); border-color:transparent; }
   .badge.personal { color:#fff; background:#9f3a6d; border-color:transparent; }
@@ -1221,7 +1226,8 @@ _PAGE = r"""<!doctype html>
         <button class="small" onclick="loadHeld()">Refresh</button>
       </div>
       <p class="detail">The consent gate held these. Releasing one is you affirming, as a person,
-      that consent was actually obtained. Recordings where someone <b>objected</b> cannot be
+      that consent was actually obtained. Where someone <b>may</b> have objected, you are shown what
+      was said first. Recordings where someone <b>objected</b> cannot be
       released here at all.</p>
       <div id="heldlist" class="empty" aria-live="polite">loading...</div>
     </div>
@@ -1798,14 +1804,25 @@ async function loadHeld(){
     if(e.released) act='<span class="detail">released; press Process</span>';
     else if(e.klass==="refusal") act='<span class="detail">not releasable here</span>';
     else if(e.blocked) act=`<div class="detail">Not releasable yet: ${esc(e.blocked)}</div>`;
+    else if(e.has_media&&e.klass==="possible-objection")
+      act=`<button class="small" onclick="heldWords('${esc(e.id)}')">Read what was said</button>`;
     else if(e.has_media) act=`<button class="small" onclick="heldAct('${esc(e.id)}','release')">Release</button>`;
     act+=` <button class="small danger" onclick="heldForget('${esc(e.id)}')">Forget</button>`;
     html+=`<tr><td>${openLink(e.id,"",e.source)}<div class="detail">${esc(e.when)} · ${esc(e.id)}</div>${
         e.due?'<div class="detail">original deleted on '+esc(e.due)+" if nobody decides</div>":""}</td>
-      <td>${badge}<div class="detail">${esc(e.reason)}</div></td><td>${act}</td></tr>`;}
+      <td>${badge}<div class="detail">${esc(e.reason)}</div><div id="said-${esc(e.id)}" aria-live="polite"></div></td><td>${act}</td></tr>`;}
   el.innerHTML=html+"</table>";}
-async function heldAct(id,action){
-  const j=await POST("/api/quarantine/act",{id:id,action:action});
+async function heldWords(id){
+  const j=await POST("/api/quarantine/act",{id:id,action:"words"}), el=$("said-"+id);
+  if(!j.ok){el.innerHTML=`<div class="detail">${esc(j.error)}</div>`; return;}
+  el.innerHTML=`<pre class="said">${esc(j.words)}</pre>
+    <label class="detail" for="agreed-${esc(id)}">Read these words. If this person agreed to be recorded, type AGREED:</label>
+    <div class="row"><input id="agreed-${esc(id)}" type="text" autocomplete="off">
+    <button class="small" onclick="heldAct('${esc(id)}','release',$('agreed-${esc(id)}').value)">Release</button></div>`;
+  $("agreed-"+id).focus();}
+async function heldAct(id,action,confirm){
+  const j=await POST("/api/quarantine/act",{id:id,action:action,confirm:confirm||""});
+  if(!j.ok&&confirm!==undefined){alert(j.error); return;}  /* the words stay on the page */
   if(!j.ok) alert(j.error); else if(j.note) alert(j.note);
   loadHeld();}
 async function heldForget(id){

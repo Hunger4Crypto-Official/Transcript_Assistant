@@ -185,8 +185,17 @@ ADR-034 has the reasoning for what follows.
   objection; some it does not know are still held.
 - **"My boss says I'm not allowed to be recorded" is a refusal.** So is every other
   first-person refusal that names somebody else, or a reason, in the same sentence.
-  The rule for coaching talk had made them a possible objection, which a click in
-  the app could release.
+  The rule for coaching talk had made them a possible objection.
+- **Nobody releases a possible objection without reading it.** It took one click, or
+  `--release-all`. The Held tab and `release <id>` now show what was said, with who
+  said it and when, and ask for the word AGREED; the server checks it. `--release-all`
+  leaves these recordings out. A release given without the words, by an earlier version
+  or for another reason, does not carry a recording past one.
+- **Whatever is said back about the recording is read or reported.** "Do you want me not
+  to?" / "Yes", "is the recording a problem for you?" / "Yes, it is" and other wording no
+  list had were passed over on the profiles that do not require consent. Now a reply is
+  known to be fine or it is reported, with both lines, so expect a few more notes about
+  nothing. The words are never logged, and not printed by a run outside a terminal.
 - **A refusal that is softened, or given as somebody else's rule, is a refusal.** "It's
   not that I don't trust you, but please stop recording" was a possible objection, and
   so were "my lawyer won't let me", "I'm not supposed to be recorded" and "our policy

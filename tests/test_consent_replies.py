@@ -308,8 +308,26 @@ def test_a_possible_objection_holds_a_client_call_even_after_a_yes(tmp_path, mon
 
 def test_once_a_person_has_listened_and_released_it_the_doubt_is_not_raised_again(
         tmp_path, monkeypatch):
-    _, verdict = _gate(tmp_path, monkeypatch, "husband", DOUBT, released="consent")
-    assert verdict.allow is True and not verdict.warnings
+    _, verdict = _gate(tmp_path, monkeypatch, "husband", DOUBT, released="words")
+    assert verdict.allow is True and not verdict.warnings and not verdict.exchange
+
+
+@pytest.mark.parametrize("scope,allowed", [("consent", False), ("words", True), ("refusal", True)])
+def test_a_release_by_somebody_who_was_not_shown_the_words_does_not_pass_them(
+        tmp_path, monkeypatch, scope, allowed):
+    lines = (IF_OK, "Marcus: Yes.", "Dana: I hate being recorded.")
+    _, verdict = _gate(tmp_path, monkeypatch, "insurance_agent", lines, released=scope)
+    assert verdict.allow is allowed
+    assert ("Dana: I hate being recorded." in verdict.exchange) is not allowed
+
+
+def test_where_missing_consent_is_only_flagged_a_possible_objection_is_still_said(tmp_path, monkeypatch):
+    lines = (IF_OK, "Marcus: Yes.", "Dana: I hate being recorded.")
+    _, verdict = _gate(tmp_path, monkeypatch, "insurance_agent", lines, on_missing_consent="flag")
+    assert verdict.allow is True and any("may have objected" in w for w in verdict.warnings)
+    assert "Dana: I hate being recorded." in verdict.exchange
+    _, verdict = _gate(tmp_path, monkeypatch, "insurance_agent", (IF_OK,), on_missing_consent="flag")
+    assert not any("may have objected" in w for w in verdict.warnings)
 
 
 def test_the_doubt_reaches_the_list_the_app_and_the_command_line_print(tmp_path, monkeypatch):

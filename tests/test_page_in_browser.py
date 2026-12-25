@@ -171,6 +171,18 @@ def test_choosing_a_model_for_this_computer(app):
 
 
 @pytest.mark.parametrize("dark", [False, True])
+def test_a_possible_objection_is_read_before_it_is_released(app, dark):
+    asked, said = "I'm recording this. Weird, right?", "Yes. <b>A bit</b>, honestly."
+    _fill(app, held=f"Sasson: {asked}\nMarcus: {said}\n" + CLIENT_CALL.split("\n", 2)[2])
+    seen = app.drive("heldWords", dark=dark)
+    assert f"Sasson: {asked}" in seen["said"] and f"Marcus: {said}" in seen["said"]
+    assert seen["focused"] and seen["unnamed"] == [] and seen["faint"] == []
+    assert (seen["yes"], seen["AGREED"]) == (False, True)
+    assert any("Read what was said" in d for d in seen["dialogs"])
+    assert app.controller.quarantine()[0]["released"] is True
+
+
+@pytest.mark.parametrize("dark", [False, True])
 def test_every_control_has_a_name_and_can_be_read(app, dark):
     _fill(app, client=CLIENT_CALL, dinner=FAMILY_DINNER, session=COACHING_SESSION,
           held=CLIENT_CALL.split("\n", 2)[2], silence="  ")

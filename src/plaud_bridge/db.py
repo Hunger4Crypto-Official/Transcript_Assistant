@@ -155,7 +155,8 @@ def _drop_transcript(payload: dict[str, Any]) -> None:
         transcript.pop("segments_withheld", None)
         transcript.update(segments=[], speakers=[], expired=True)
         (transcript.get("confidence_report") or {}).pop("worst", None)
-    (payload.get("compliance") or {}).pop("consent_quote", None)
+    for quoted in ("consent_quote", "exchange"):
+        (payload.get("compliance") or {}).pop(quoted, None)
     routes = list(payload.get("routes") or [])
     for episode in payload.get("episodes") or []:
         episode["speakers"] = []

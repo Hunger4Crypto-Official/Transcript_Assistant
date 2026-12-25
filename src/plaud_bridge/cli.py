@@ -63,7 +63,7 @@ from .logging_setup import setup
 from .memory import MemoryStore, carry_forward_brief, render_ledger
 from .models import format_stamp, is_recording_id
 from .people import PeopleError, collect_people, person_detail, render_person, render_roster
-from .pipeline import Pipeline
+from .pipeline import WHAT_WAS_SAID, Pipeline
 from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
 from .voice import Voice
@@ -350,7 +350,13 @@ def _print_problems(problems: list[str]) -> None:
     if problems:
         print()
     for problem in problems:
-        print(f"  {problem}")
+        sentence, _, words = problem.partition(WHAT_WAS_SAID)
+        print(f"  {sentence}")
+        if words and sys.stdout.isatty():
+            print("  What was said:\n    " + words.replace("\n", "\n    "))
+        elif words:
+            # A scheduled run is often sent to a file, and that would keep them in the clear.
+            print("  What was said is shown when this runs in a terminal, and in the app.")
 
 
 def cmd_reanalyse(args) -> int:
@@ -1202,7 +1208,8 @@ def _release_media(cfg, db, recording_id: str, detail: str = "released after hum
     `release <id>`, `quarantine --release-all` and the app all end here, so a
     bulk release cannot quietly come to mean something different from a single
     one. What is recorded is somebody's word about this exact content, which is
-    what lets the gate accept it next time. `scope="refusal"` is the only thing
+    what lets the gate accept it next time. `scope="words"` says they were shown
+    what may be an objection first. `scope="refusal"` is the only thing
     that outranks a recorded objection, and only `release <id>` passes it.
     """
     payload = db.load(recording_id) or {}
@@ -1241,7 +1248,10 @@ def _release_media(cfg, db, recording_id: str, detail: str = "released after hum
         path.unlink()
         released.append(dest)
 
-    for kind in ("audio", "source"):
+    for artifact in db.artifacts_for(recording_id):
+        if artifact["kind"] == "exchange":
+            Path(artifact["path"]).unlink(missing_ok=True)
+    for kind in ("audio", "source", "exchange"):
         db.drop_artifact(recording_id, kind)
     db.set_artifact_paths(recording_id, {})
     qdir = cfg.path("quarantine") / recording_id
@@ -1274,20 +1284,34 @@ def cmd_release(args) -> int:
             print("there is no media to release: the original is no longer stored")
             return 1
 
-        refusal = entry["klass"] == _CLASS_REFUSAL
+        refusal, scope = entry["klass"] == _CLASS_REFUSAL, "consent"
         if refusal:
             print("\nA PARTY OBJECTED TO BEING RECORDED. Releasing this says you listened, and "
                   "that\nthe objection is not what it was taken for.")
+            scope = "refusal"
+        elif entry["klass"] == _CLASS_DOUBT:
+            words, why = _held_words(cfg, db, args.recording_id)
+            print("\nSOMEBODY MAY HAVE OBJECTED TO BEING RECORDED.")
+            print(f"What was said:\n\n{words}" if words else
+                  f"What was said cannot be shown: {why}\nListen to the start of it before you decide.")
+            scope = "words"
         if not args.yes:
             print(f"\nAbout to release {entry['source']} back to the inbox.\n")
             why = cfg.path("quarantine") / args.recording_id / "WHY.md"
             print(why.read_text(encoding="utf-8") if why.exists() else entry["reason"])
-            if not _confirm("Type RELEASE to confirm you verified consent: ", "RELEASE"):
+            confirmed = _confirm(
+                f"If this person agreed to be recorded, type {AGREED}: ", AGREED,
+            ) if scope == "words" else _confirm(
+                "Type RELEASE to confirm you verified consent: ", "RELEASE")
+            if not confirmed:
                 return 1
 
         try:
-            released = _release_media(cfg, db, args.recording_id,
-                                      scope="refusal" if refusal else "consent")
+            released = _release_media(
+                cfg, db, args.recording_id, scope=scope,
+                detail="released after human review" if scope != "words" else
+                       "released after the possible objection was shown and confirmed" if words else
+                       "released after human review; the possible objection could not be shown")
         except (VaultError, OSError) as exc:
             print(f"not released: {exc}")
             return 1
@@ -1318,10 +1342,16 @@ _FORGET_ALL_PHRASE = "FORGET ALL"
 # Reason classes, in the order the listing shows them. Refusals come first
 # because they are the rows a person must not skim past.
 _CLASS_REFUSAL = "refusal"
+_CLASS_DOUBT = "possible-objection"
 _CLASS_STATIC_GATE = "static-gate"
 _CLASS_NO_ANNOUNCEMENT = "no-announcement"
 
+# What somebody types to say they have read a possible objection and it was not one.
+AGREED = "AGREED"
+
 _CLASS_TITLES = {
+    _CLASS_DOUBT: "Somebody may have objected. Read what was said before deciding. "
+                  "Never included in --release-all",
     _CLASS_STATIC_GATE: "Standing consent gate is off",
     _CLASS_NO_ANNOUNCEMENT: "No consent announcement detected",
 }
@@ -1340,6 +1370,8 @@ def _classify_verdict(consent_status: str, reasons: list[str]) -> tuple[str, str
     joined = " ".join(reasons)
     if consent_status == "refused" or "objected to being recorded" in joined:
         return _CLASS_REFUSAL, "a party objected to being recorded"
+    if "may be an objection to being recorded" in joined:
+        return _CLASS_DOUBT, "somebody may have objected to being recorded"
     if "set to false" in joined:
         line = next((r for r in reasons if "set to false" in r), "")
         return _CLASS_STATIC_GATE, (line.split(". ")[0] or "standing consent gate is off")
@@ -1350,6 +1382,18 @@ def _classify_verdict(consent_status: str, reasons: list[str]) -> tuple[str, str
         if not any(marker in reason for marker in boilerplate):
             return _CLASS_NO_ANNOUNCEMENT, reason.split(". ")[0][:110]
     return _CLASS_NO_ANNOUNCEMENT, "no consent announcement detected"
+
+
+def _held_words(cfg, db, recording_id: str) -> tuple[str, str]:
+    """(what was said when somebody may have objected, why it cannot be shown): one is empty."""
+    kept = next((Path(a["path"]) for a in db.artifacts_for(recording_id)
+                 if a["kind"] == "exchange"), None)
+    if kept is None or not kept.is_file():
+        return "", "the words were not kept when this was held."
+    try:
+        return Vault.for_config(cfg).read_text(kept, recording_id), ""
+    except (VaultError, OSError) as exc:
+        return "", str(exc)
 
 
 def _reasons_from_why(qdir: Path) -> list[str]:
@@ -1455,17 +1499,17 @@ def _quarantine_list(cfg, entries: list[dict]) -> int:
 
     print("Full stored verdicts are in each folder's WHY.md.")
     print("One at a time:  run.py release <id>   /  run.py forget <id>")
-    print("In bulk:        run.py quarantine --release-all   (refusals stay put)")
+    print("In bulk:        run.py quarantine --release-all   (refusals and possible objections stay put)")
     print("                run.py quarantine --forget-all    (deletes every trace)\n")
     return 0
 
 
 def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
     refusals = [e for e in entries if e["klass"] == _CLASS_REFUSAL]
-    eligible = [e for e in entries
-                if e["klass"] != _CLASS_REFUSAL and e["media"] and not e["released"]
-                and not e["blocked"]]
-    blocked = [e for e in entries if e["blocked"] and e["klass"] != _CLASS_REFUSAL]
+    doubts = [e for e in entries if e["klass"] == _CLASS_DOUBT and not e["released"]]
+    others = [e for e in entries if e["klass"] not in (_CLASS_REFUSAL, _CLASS_DOUBT)]
+    eligible = [e for e in others if e["media"] and not e["released"] and not e["blocked"]]
+    blocked = [e for e in others if e["blocked"]]
 
     if refusals:
         print(f"\n{len(refusals)} recording(s) hold an explicit refusal and are "
@@ -1477,6 +1521,13 @@ def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
         print("  tape; it must never wave through one where somebody said no. If you are")
         print("  certain a refusal was misread, release it alone: run.py release <id>.")
         print("  That friction is the point.")
+
+    if doubts:
+        print(f"\n{len(doubts)} recording(s) may hold an objection and are EXCLUDED from this "
+              "bulk release:")
+        for entry in doubts:
+            _print_entry(entry)
+        print("  Somebody has to read what was said in each one: run.py release <id> shows it.")
 
     if blocked:
         print(f"\n{len(blocked)} recording(s) cannot be released while a standing consent "
@@ -1519,7 +1570,8 @@ def _quarantine_release_all(cfg, db, entries: list[dict], yes: bool) -> int:
             print(f"not released: {entry['source']}: {exc}")
 
     print(f"\nreleased {len(eligible) - failures} recording(s)"
-          + (f"; {len(refusals)} refusal(s) stay quarantined" if refusals else ""))
+          + (f"; {len(refusals)} refusal(s) stay quarantined" if refusals else "")
+          + (f"; {len(doubts)} possible objection(s) stay quarantined" if doubts else ""))
     print("Run `python run.py run` to process them.")
     print("Every release is recorded in the audit log.")
     return 1 if failures else 0
@@ -1565,7 +1617,7 @@ def cmd_quarantine(args) -> int:
 
     The default is the read-only listing; the two bulk verbs sit behind the
     same typed-confirmation discipline as `forget`, and --release-all excludes
-    explicit refusals unconditionally.
+    refusals and possible objections unconditionally.
     """
     cfg = _load(args)
     db = Database(cfg.path("database"))
@@ -2381,7 +2433,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="triage everything in quarantine: list, bulk release, bulk forget")
     verbs = p.add_mutually_exclusive_group()
     verbs.add_argument("--release-all", action="store_true",
-                       help="release everything EXCEPT explicit refusals back to the inbox")
+                       help="release everything EXCEPT refusals and possible objections back to the inbox")
     verbs.add_argument("--forget-all", action="store_true",
                        help="permanently delete every quarantined recording and its traces")
     p.add_argument("--yes", action="store_true", help="skip the confirmation prompt")

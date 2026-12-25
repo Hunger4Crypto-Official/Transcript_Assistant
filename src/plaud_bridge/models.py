@@ -235,6 +235,8 @@ class ComplianceVerdict:
     consent: ConsentStatus = ConsentStatus.NOT_REQUIRED
     consent_quote: str = ""
     consent_timestamp: float | None = None
+    # What was said when somebody may have objected, for the person who has to decide.
+    exchange: str = ""
     force_local_processing: bool = False
 
     # Whether this recording's content is encrypted at rest, and therefore
@@ -435,10 +437,10 @@ class Recording:
                 entry["fields_withheld"] = True
             analyses.append(entry)
 
-        # Withholding the transcript segments is not enough. Three other fields
+        # Withholding the transcript segments is not enough. Four other fields
         # are lifted verbatim from the transcript and would otherwise ride into
         # the plain-file index in the clear for an encrypted recording: the
-        # consent quote, and the router's short "evidence" phrases both on the
+        # consent quote, the exchange a possible objection was in, and the router's short "evidence" phrases both on the
         # top-level routes and inside each episode's routes. A red-team pass
         # read a client's own words straight out of bridge.db this way. When the
         # transcript is withheld, these are withheld with it.
@@ -447,6 +449,7 @@ class Recording:
         episodes = [e.to_dict() for e in self.episodes]
         if not include_transcript:
             compliance.pop("consent_quote", None)
+            compliance.pop("exchange", None)
             for route in routes:
                 route.pop("evidence", None)
             for episode in episodes:

@@ -37,7 +37,7 @@ APP_DIGEST_TITLE = "Your digest"
 # What the pipeline calls the files it stores: rec_ab12.2.transcript.md.enc, and
 # rec_ab12_client.mp3 for an original that is not encrypted.
 _STORED = re.compile(
-    r"(?P<id>rec_[A-Za-z0-9_-]{1,64})(?:\.\d+)?\.(?P<kind>transcript(?=\.md)|analysis(?=\.json)|source)"
+    r"(?P<id>rec_[A-Za-z0-9_-]{1,64})(?:\.\d+)?\.(?P<kind>transcript(?=\.md)|analysis(?=\.json)|exchange(?=\.txt)|source)"
     r"\.\w+(?:\.enc)?(?:\.tmp)?|(?P<original>rec_[0-9a-f]{16})_.*"
 )
 _ORIGINALS = ("audio", "source")
@@ -552,6 +552,7 @@ class Archive:
         """
         there = {a["kind"] for a in self.db.artifacts_for(recording_id)
                  if Path(a["path"]).is_file()}
+        there.add("exchange")  # quoted from the original, and only of use beside its row
         if there & set(_ORIGINALS):
             there.update(_ORIGINALS)
         if (self.db.row(recording_id) or {}).get("stage") == Stage.QUARANTINED.value:

@@ -682,7 +682,7 @@ def _second_hand(sentence: str, direct: bool = False) -> bool:
     """
     Whether an objection in this sentence is somebody else's, or only an example of one.
 
-    Never when any part of it is the speaker's own: a doubt can be released by a click
+    Never when any part of it is the speaker's own: a doubt can be released in the app
     and a refusal cannot. `direct` is a sentence said straight back to the owner's
     question or announcement. "My manager said no recording" is an answer there, so
     only a plain example ("if they say no, I turn it off") is second hand.
@@ -907,11 +907,17 @@ _PLAIN_STOP = re.compile(
 # "Please do" is a yes to an offer. "Yes, that's fine" may be one, or may mean carry on.
 _KEEP_GOING = re.compile(rf"\b(?:you are|i am|we are|all|everything is) {_ADVS}(?:fine|okay|all right|good|cool)\b|{_GRANTED}")
 _SAID_YES = re.compile(r"(?:(?:oh|um|uh|well|okay|actually),? )*(?:yes|yeah|yep|sure|please|definitely|absolutely|of course|certainly)\b")
-_LEAVE_IT = re.compile(
-    rf"\b(?:no|not|nope|never)\b|\b(?:leave|keep) (?:(?:it|that|the {_RECORDER}) )?(?:on|going|running|rolling|{_RECORDING})\b|\bcarry on\b"
+_CARRY_ON = re.compile(
+    rf"\b(?:leave|keep) (?:(?:it|that|the {_RECORDER}) )?(?:on|going|running|rolling|{_RECORDING})\b|\bcarry on\b"
     rf"|\bleave (?:it|that|the {_RECORDER})(?: be| alone)?(?=\s*(?:$|[,.!]))|\b(?:go ahead and|you can|you may|happy to) (?:keep )?(?:{_RECORD}|{_RECORDING})\b|\b(?:record|recording) is (?:fine|okay|good)\b"
 )
+_LEAVE_IT = re.compile(rf"\b(?:no|not|nope|never)\b|{_CARRY_ON.pattern}")
 _ONLY_NOISE = re.compile(rf"(?:(?:oh|um+|uh+|hmm+|well|so|{_DEAR}|thanks|thank you|hi|hello|hey|what|sorry|pardon)[\s,.!?]*)+")
+
+
+def yes_or_no(reply: str) -> bool:
+    """Whether a reply opens with a yes or with a no."""
+    return bool(_SAID_YES.match(reply) or _REPLY_NO.match(reply))
 
 
 def says_yes(reply: str) -> bool:
@@ -1442,6 +1448,8 @@ _FEELING = re.compile(
     r"|upset(?:s|ting)?|angry|mad|unhappy|scare[sd]?|scary|awkward|strange|sneaky|annoy(?:s|ed|ing)?|offen(?:d|ds|ded|sive)|afraid|uneasy|irritat\w+|disturb\w*|stress\w*"
     r"|embarrass\w*|self conscious|odd|awful|bad|terrible|horrible|funny|regret|spied|problems?|issues?|trouble[sd]?|wrong|rude|silly|unfair|resent|freak\w*|bug(?:s|ged)?|suspicious|hurts?|put off|too much|intrusive|invasive|objections?)\b"
 )
+# "My wife hates that I'm recording this." A yes to that may be about her.
+_FEELS_THAT = re.compile(rf"{_FEELING.pattern} (?:that|when|if|about) (?:i|we|me|us|this|you)\b")
 _ADDRESSED = re.compile(r"\b(?:you|your|anyone|anybody|everyone|everybody|either of you|any of you)\b")
 _TO_STOP = re.compile(
     rf"\b(?:{_STOPS}|off|away|without)\b|\bnot (?:{_ADV}){{0,2}}(?:be |being )?(?:{_RECORDED}|{_RECORDING}|{_RECORD})"
@@ -1594,7 +1602,7 @@ def _read_ask(text: str, open_subject: bool, strayed: bool, names: frozenset[str
         return _wary(last, announces(said))
     if _affirmative_announcements(said) and _ends_on_recording(said) or _tells_in_its_own_words(last):
         # "Shall we do Tuesday? I'm recording this, by the way." A yes is to Tuesday.
-        return Ask(LOOSE, True) if any(_requests(s) or _unplaced(s) for s in kept) or _SORRY.search(said) else found(
+        return Ask(LOOSE, True) if any(_requests(s) or _unplaced(s) or _FEELS_THAT.search(s) for s in kept) or _SORRY.search(said) else found(
             TOLD, True, last if re.search(r"\byour (?:permission|consent|okay)\b", last) else "")
     if permission_question(said):
         return Ask(LOOSE)
@@ -1923,6 +1931,43 @@ def _read_wary(reply: str, ask: Ask, names: frozenset[str]) -> str:
             not leftover or not _REPLY_OPEN.search(re.sub(_NOT_A_BIT, " ", leftover))):
         return UNCLEAR
     return UNSURE
+
+
+# "Should I not be recording this?" A no to that can mean no, you should not.
+_ASKED_BACKWARDS = re.compile(r"\b(?:should|shall|can|could|may|would|do|am|are|did) (?:i|we) not\b|\bme not to\b")
+_LOOKED_FOR = re.compile(r"\b(?:see|seen|saw|find|found|lost) (?:the|that|my|our) recording\b")
+_ITS_NAME = re.compile(rf"\b(?:the|this|that|my|our) (?:whole )?(?:{_RECORDING}|recorder)\b")
+
+
+def brings_it_up(text: str) -> bool:
+    """
+    Whether a turn mentions that this conversation is recorded, however it is put.
+
+    Questions about whether the machine works are let go by, and so is a recording
+    somebody made some other time.
+    """
+    text = _LOOKED_FOR.sub(" ", _PLAYED_BACK.sub(" ", text.replace("county recorder", "county")))
+    return any((raises_recording(s) or bool(_ITS_NAME.search(s)) or permission_question(s))
+               and not (_LOGISTICS.search(s) or _YOURS.search(s) or _AN_OLD_ONE.search(s))
+               for s in sentences(text))
+
+
+def settles_it(reply: str, asked: str, names: frozenset[str] = frozenset()) -> bool:
+    """
+    Whether the reply to a turn that brings the recording up is one this module knows
+    to have nothing against it: a clear yes, a plain no to "does it bother you?", or a
+    sentence that is plainly about something else.
+    """
+    heard = _hear_grants(reply)
+    if all(map(_is_business, sentences(heard))):
+        return True
+    ask = read_ask(asked, False)
+    if ask.kind == ELSEWHERE or _ONLY_NOISE.fullmatch(heard):
+        return False
+    if _ASKED_BACKWARDS.search(asked) and not (_KEEP_GOING.search(heard) or _CARRY_ON.search(heard)):
+        return False
+    answer = read_reply(reply, ask, names)
+    return answer == AGREES or ask.kind == WARY and answer == UNCLEAR
 
 
 def seconds(reply: str) -> bool:

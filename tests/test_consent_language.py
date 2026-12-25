@@ -2259,6 +2259,11 @@ def test_talk_that_only_mentions_recording_causes_nothing(lines):
     assert reading(*lines) == ("unclear", False)
 
 
+def test_a_needless_note_about_ordinary_talk_is_rare():
+    """Anything unplaced said straight after the recording comes up is reported, so there are some."""
+    assert sum(heard(*lines).left_open for lines in ORDINARY) <= 8
+
+
 @pytest.mark.parametrize("lines", HELD_YES, ids=_ids)
 def test_a_yes_with_something_unexplained_in_it_waits_for_a_person(lines):
     assert reading(*lines)[0] == "unclear"

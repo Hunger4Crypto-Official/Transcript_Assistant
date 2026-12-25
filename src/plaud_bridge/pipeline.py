@@ -56,6 +56,9 @@ from .storage import Vault, VaultError
 
 log = get("pipeline")
 
+# Between a sentence in `Pipeline.problems` and the words it is about.
+WHAT_WAS_SAID = "\nWhat was said:\n"
+
 
 class PipelineError(RuntimeError):
     pass
@@ -482,7 +485,10 @@ class Pipeline:
         )
         for warning in rec.compliance.warnings:
             log.warning("%s: %s", rec.source_name, warning)
-            self.problems.append(f"{rec.source_name}: {warning}")
+            # Shown and not logged: the log is a plain file, and these are their words.
+            said = (WHAT_WAS_SAID + rec.compliance.exchange
+                    if rec.compliance.exchange and "may have objected" in warning else "")
+            self.problems.append(f"{rec.source_name}: {warning}{said}")
 
     def _analyse(self, rec: Recording, only: set[str] | None = None) -> None:
         assert rec.transcript is not None
@@ -708,7 +714,7 @@ class Pipeline:
         and the original they came from is still in the inbox.
         """
         rec.transcript, rec.analyses, rec.episodes = None, [], []
-        rec.compliance.consent_quote = ""
+        rec.compliance.consent_quote = rec.compliance.exchange = ""
         for match in rec.routes:
             match.evidence = []
         for kind in ("transcript", "analysis"):
@@ -855,6 +861,7 @@ class Pipeline:
         # and the original still in the inbox, which the next run puts right.
         self.db.upsert(rec)
         if self._hold_original(rec, path, until):
+            self._hold_words(rec, until)
             return True
         self.db.audit(
             "held_original_not_stored",
@@ -935,6 +942,28 @@ class Pipeline:
             )
             return False
         return True
+
+    def _hold_words(self, rec: Recording, until: datetime | None) -> None:
+        """
+        Keep the exchange a possible objection was in, for whoever decides about it.
+
+        In the vault, beside the original, and for as long. Nothing else of a held
+        recording's transcript is kept, and without this the person asked to judge
+        the words would be asked without seeing them.
+        """
+        if not rec.compliance.exchange:
+            return
+        day = (rec.recorded_at or rec.ingested_at).strftime("%Y/%m/%d")
+        try:
+            dest = self.vault.write(f"{day}/{rec.id}.exchange.txt", rec.compliance.exchange, rec.id)
+        except (VaultError, OSError) as exc:
+            self.problems.append(
+                f"{rec.source_name} is held, but the words that may be an objection could not "
+                f"be stored: {exc} Listen to the recording itself before you decide.")
+            return
+        rec.artifact_paths["exchange"] = str(dest)
+        self.db.set_artifact_paths(rec.id, rec.artifact_paths)
+        self.db.record_artifact(rec.id, "exchange", str(dest), True, until)
 
     def _secure_held(self) -> None:
         """

@@ -648,7 +648,8 @@ python run.py quarantine --forget-all      # bulk delete, through real forget
 
 `--release-all` never includes an explicit refusal. Someone who said "don't
 record this" is not a batch decision; those release one at a time with
-`release <id>`, or not at all. What you release goes back to the inbox cleared:
+`release <id>`, or not at all. It leaves out anything that may be an objection too:
+`release <id>`, and the Held tab, show you what was said first. What you release goes back to the inbox cleared:
 the next `run`, or Process in the app, takes it to the end. That applies to every profile, not only client
 calls: an objection in a family, coaching, or unfiled recording is held the same
 way. `COMPLIANCE.md` section 1 has the details.

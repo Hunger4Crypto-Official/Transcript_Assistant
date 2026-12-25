@@ -624,7 +624,19 @@ conversation, or a no to somebody who asked to. What may be an objection and is
 not clearly one holds a client call, and elsewhere is reported to the person as a
 problem of the run, because nothing later would bring it up. A reply to the
 question that the parser cannot read is one of those: a report about nothing costs
-a minute, and an objection nobody hears about cannot be put right. And when no routing model
+a minute, and an objection nobody hears about cannot be put right.
+
+**A possible objection is judged by a person who has read it.** Three rounds of adding
+wordings each closed the last gaps and showed new ones, and each gap was the same: a
+real refusal read as a maybe, and a maybe released by one click. So the click went. A
+release shows the exchange and takes a typed word, checked by the server, and a bulk
+release leaves these out. Whether a reply raises one no longer depends on how the
+question was worded either: the reply is on the short list of ones that are fine, or it
+is reported. The exchange is the only part of a held recording's transcript that is
+kept, in the vault, with the original's expiry date, because nobody can judge words
+they are not shown.
+
+And when no routing model
 ruled on a consent-requiring profile, any of its keywords is enough to apply its
 rule, because the alternative was a client call filed where nobody asks.
 

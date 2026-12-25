@@ -179,6 +179,24 @@ const steps = {
     await page.keyboard.press("Escape");
     out.returned = await page.evaluate(() => document.activeElement.id);
   },
+  async heldWords() {
+    await page.locator("#tabbtn-held").click();
+    await page.getByRole("button", { name: "Read what was said" }).click();
+    await page.waitForSelector("#heldlist .said");
+    out.said = await page.locator("#heldlist .said").innerText();
+    out.unnamed = await unnamed();
+    out.faint = (await contrast("#heldlist .said,#heldlist .badge,#heldlist label,#heldlist button")).filter((c) => c.ratio < 4.5);
+    if (job.shots) await page.screenshot({ path: `${job.shots}/${job.dark ? "dark" : "light"}-held-words.png`, fullPage: true });
+    const box = page.getByLabel("Read these words");
+    out.focused = await box.evaluate((el) => el === document.activeElement);
+    for (const word of ["yes", "AGREED"]) {
+      await box.fill(word);
+      const answer = answered("/api/quarantine/act");
+      await page.getByRole("button", { name: "Release", exact: true }).click();
+      out[word] = (await (await answer).json()).ok;
+    }
+    await page.waitForFunction(() => !document.querySelector("#heldlist .said"));
+  },
   async everyTab() {
     out.unnamed = [];
     out.faint = [];
