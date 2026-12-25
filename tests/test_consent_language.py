@@ -726,6 +726,20 @@ CONSENT = [
 ]
 
 REFUSED = [
+    # somebody else's rule, given as the answer
+    ("Sasson: Would you be okay if I recorded?", "Marge: My son told me never to agree to that."),
+    (ASK, "Client: Yeah, my policy is never to allow that."),
+    (ASK, "Client: Yes. My policy prohibits it."),
+    (ASK, "Client: I'm not supposed to be recorded."),
+    (ASK, "Client: I'm forbidden from being recorded."),
+    (ASK, "Client: My lawyer won't let me."),
+    (ASK, "Client: My attorney advised me not to be recorded."),
+    (ASK, "Client: My wife would hate that, so no."),
+    (TOLD, "Client: That's against company policy."),
+    ("Sasson: Hello.", "Client: Our compliance team won't let me be recorded."),
+    # about their English or the line, and then a no all the same
+    (ASK, "Client: My English is not so good, but I don't want to be recorded."),
+    (ASK, "Client: That's not good for me."),
     ("Sasson: Buddy, can daddy record you singing?", "Kid: No! Don't!"),
     # the speaker's own refusal, with somebody else in the sentence as the reason
     ("Sasson: Is it okay if I record this?", "Client: I don't want to be recorded as my job forbids it."),
@@ -1057,6 +1071,14 @@ REFUSED = [
 ]
 
 DOUBTFUL = [
+    # said about an objection, and not to make one
+    ("Sasson: How was the drive?", "Client: It's not that I mind being recorded."),
+    ("Sasson: How was the drive?", "Client: I'm not saying I don't want to be recorded, I'm just asking."),
+    (ASK, "Client: I don't see why my boss wouldn't allow it."),
+    # a poor line is not a poor opinion of it
+    (ASK, "Client: I didn't catch that, my English is not so good."),
+    (ASK, "Client: Sorry, the line isnt so good."),
+    (ASK, "Client: My hearing is not good."),
     # a yes to a question about the recording that did not ask to make it
     ("Sasson: Does it bother you that I'm recording?", "Client: Yes."),
     ("Sasson: Are you upset that I'm recording this?", "Client: Yes."),
@@ -1282,7 +1304,6 @@ DOUBTFUL = [
     ("Sasson: Hello, this is Sasson, we're on a recorded line.", "Bill: Well un-record it."),
     ("Sasson: Hello, this is Sasson, we're on a recorded line.", "Bill: Is there an unrecorded one?"),
     ("Sasson: I'm recording so I can pull the numbers later, is that okay?", "Bill: Pull them now instead."),
-    ("Sasson: Would you be okay if I recorded?", "Marge: My son told me never to agree to that."),
     ("Sasson: Do you mind if I record us?", "Marge: Oh, please, no."),
     ("Sasson: I've got the recorder running.", "Wife: You have got to be kidding me."),
     ("Sasson: I've got the recorder running.", "Kid: Can you take it out of here?"),
@@ -1385,8 +1406,6 @@ UNCLEAR = [
     (ASK, "Client: It's okay, I guess."),
     (ASK, "Client: Fine."),
     (ASK, "Client: Sure, after I sign something."),
-    (ASK, "Client: Yeah, my policy is never to allow that."),
-    (ASK, "Client: Yes. My policy prohibits it."),
     (ASK, "Client: Yes. But my income stays out of it."),
     (ASK, "Client: You can record the first part."),
     (ASK, "Client: Go ahead and try."),

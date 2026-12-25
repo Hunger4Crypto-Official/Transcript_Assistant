@@ -85,6 +85,50 @@ def test_a_first_person_refusal_is_a_refusal_whoever_else_is_named(asked):
     assert not misread([asked], said, "refused")
 
 
+# Said to soften a refusal, in front of it or behind it, and it is still one.
+NOT_AS_SUCH = ["Not that I don't trust you, but {}.", "It's not that I don't trust you, {}.", "It's not that I don't trust you but {}",
+               "{}, not because I don't trust you.", "{}. It's not that I don't like you.", "I'm not saying I think you're up to something, but {}.",
+               "It's not because we have anything to hide, {}.", "{} and it's not that I'm hiding anything."]
+IN_PLAIN_WORDS = [*NOT_ME, "please stop recording", "no recording please", "I do not consent to being recorded",
+                  "please don't record this", "I just don't want to be recorded"]
+
+
+@pytest.mark.parametrize("asked", [PERMISSION[0], "I'm recording this call.", "So, how was the drive?"])
+def test_a_softened_refusal_is_a_refusal(asked):
+    said = [soft.format(refusal) for soft, refusal in product(NOT_AS_SUCH, IN_PLAIN_WORDS)]
+    assert not misread([asked], said, "refused")
+
+
+def test_said_about_an_objection_it_is_only_a_doubt():
+    said = ["It's not that I mind being recorded.", "It's not that I don't want to be recorded."]
+    assert not misread(["So, how was the drive?"], said, "doubtful")
+
+
+# Somebody else's rule is an answer like any other, and it is the speaker's own no.
+WHO = ["My boss", "My lawyer", "My company", "Our policy", "The union", "Head office", "Our compliance team"]
+FORBIDS = ["doesn't allow it", "won't let me be recorded", "won't let me", "doesn't allow recording", "prohibits it",
+           "forbids recording", "doesn't permit this", "told me never to agree to that", "advised me not to be recorded",
+           "doesn't want me to be recorded", "has forbidden us to be recorded"]
+I_MAY_NOT = ["not supposed to be recorded", "not allowed", "not allowed to do that", "forbidden from being recorded",
+             "prohibited from being taped", "not permitted to let you record", "under orders not to be recorded"]
+NONE_OF_US = ["None of us want this recorded.", "Nobody here wants to be recorded.", "Neither of us agreed to that.",
+              "No one here is comfortable with it."]
+
+
+@pytest.mark.parametrize("asked", [PERMISSION[0], PERMISSION[1], "I'm recording this call."])
+def test_a_rule_given_as_the_answer_is_a_refusal(asked):
+    said = ([f"{who} {verb}." for who, verb in product(WHO, FORBIDS)]
+            + [f"{i} {may_not}." for i, may_not in product(["I'm", "We're", "I am"], I_MAY_NOT)] + NONE_OF_US)
+    assert not misread([asked], said, "refused")
+
+
+def test_a_rule_about_something_else_is_not_a_refusal():
+    said = ["My doctor doesn't allow me to eat before surgery.", "I'm not supposed to drive after the surgery.",
+            "I was told not to worry about it.", "My landlord won't let me paint.", "My English is not so good.",
+            "The signal is not so good.", "Sorry, my connection isn't great."]
+    assert not misread([PERMISSION[0], "I'm recording this call."], said, "doubtful", "nothing")
+
+
 OFFERS = ["Do you want me to stop recording?", "Should I stop recording?", "I'm recording this. Should I turn it off?",
           "I can stop recording if you want.", "Would you prefer I stop recording?", "How about I stop recording?",
           "What if I turned the recorder off?", "Are you more comfortable if I don't record?",
@@ -133,6 +177,10 @@ def _run(cfg):
     ("Is it okay if I record this?", "I don't want to be recorded as my job forbids it."),
     ("Is it okay if I record this?", "My boss says I'm not allowed to be recorded."),
     ("Hi, I'm recording this call.", "Company policy says I can't be recorded."),
+    ("Is it okay if I record this?", "I don't want to be recorded, not because I don't trust you."),
+    ("Is it okay if I record this?", "It's not that I don't trust you, but please stop recording."),
+    ("Is it okay if I record this?", "My company doesn't allow recording."),
+    ("Is it okay if I record this?", "I'm not supposed to be recorded."),
 ])
 def test_the_app_does_not_release_a_refusal_that_gives_somebody_else_as_the_reason(
         tmp_path, monkeypatch, asked, said):

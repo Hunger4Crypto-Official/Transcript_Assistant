@@ -187,6 +187,11 @@ ADR-034 has the reasoning for what follows.
   first-person refusal that names somebody else, or a reason, in the same sentence.
   The rule for coaching talk had made them a possible objection, which a click in
   the app could release.
+- **A refusal that is softened, or given as somebody else's rule, is a refusal.** "It's
+  not that I don't trust you, but please stop recording" was a possible objection, and
+  so were "my lawyer won't let me", "I'm not supposed to be recorded" and "our policy
+  doesn't allow it" said in answer to you. "My English is not so good" and "the line
+  isn't great" were refusals, and are not.
 - **A yes to "is it a problem that I'm recording?" is not consent.** Nor is a yes to
   any other question about the recording that does not ask to make it ("are you
   upset that I'm recording this?", "does that make you uncomfortable?"). It was read

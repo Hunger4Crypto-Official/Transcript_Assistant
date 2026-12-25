@@ -86,6 +86,9 @@ _REWRITES = [(re.compile(p), r) for p, r in [
      r"\1 is"),
     (r"\bid (?=(?:really |much |honestly |actually )?(?:rather|prefer|like|love|appreciate|say|feel|mind|be)\b)",
      "i would "),
+    # A poor line, or poor English, is not a poor opinion of being recorded.
+    (r"\b((?:my|our|the|this|your) (?:\w+ )?(?:english|spanish|language|accent|hearing|ears|line|connection|signal|reception|service|wifi|internet|phone|sound|audio|speaker|headset|battery|memory)) (?:(?:is|was|are|has been) not|isnt|wasnt|arent) "
+     r"(?:(?:so|very|too|that|really|all that|been|being|at all) )*(?:good|great|okay|fine|clear|strong|perfect|all right|working|the best)\b(?! (?:with|for|to) (?:me|us|it|that|you)\b)", r"\1 is poor"),
     (r"\bill (?=(?:just |go ahead and )?(?:turn|switch|shut|stop|pass|record|be|probably|never|forget)\b)", "i will "),
 ]]
 _WORD = re.compile(r"[a-z0-9']+")
@@ -316,6 +319,8 @@ _REFUSE = [re.compile(p) for p in [
     # I don't want / like / agree to ... being recorded
     rf"\b{_ME} {_ADVS}{_NOT} {_ADVS}{_WILLING} {_GOVERNED}{_RECORDS_US}\b",
     rf"\b{_ME} {_ADVS}{_NOT} {_ADVS}(?:to )?(?:{_BE} )+{_RECORDED}\b(?<!was not recorded)",
+    # my boss won't let me be recorded
+    rf"\bnot {_ADVS}(?:let|allow|permit|want) (?:me|us) (?:to )?(?:{_BE} )?{_RECORDED}\b",
     # I'm not giving you permission to record
     rf"\b{_ME} {_ADVS}{_NOT} {_ADVS}(?:give|giving|given|gave|grant|granting)"
     rf" (?:\w+ ){{0,4}}?{_PERMISSION}(?: \w+)? (?:{_GOVERNED})(?:{_RECORD}|{_RECORDS_US})\b",
@@ -545,7 +550,12 @@ _STORY = [re.compile(p) for p in [
     rf"\bi (?:told|asked|warned|begged|said to) {_NOT_YOU}(?:\w+ ){{1,3}}(?:that )?(?:i did not|i would not|i was not|not to|to not|to stop)\b[^.?!;]*\b{_BACK_THEN}\b{_UNTIL_ME}",
 ]]
 # "It's not that I mind being recorded." Said about an objection, and not to make one.
-_NOT_AS_SUCH = re.compile(r"\bnot (?:that|saying|because) (?:i|we)\b")
+# Only as far as the clause goes: "it's not that I don't trust you, I just don't want to
+# be recorded" is a refusal, and so is the same thing said the other way round.
+_NOT_AS_SUCH = re.compile(
+    r"\bnot (?:that|saying|because) (?:i|we)\b.*?"
+    r"(?=[,.?!;:]|\b(?:but|and|so|just|because|please|only|it is)\b|\b(?:i|we) (?:do|would|will|am|are|can|have|really|honestly|prefer|refuse)\b|$)"
+)
 
 # Talk about what to do when a client objects is the subject of a coaching session,
 # and has every word of an objection in it. Nobody in it is objecting to this
@@ -601,6 +611,7 @@ _MY_OWN = [re.compile(p) for p in [
     rf"\b(?:i|we) {_ADVS}(?:{_NOT}|(?:should|may|must|might|shall|need|dare) {_ADVS}not) (?:\w+ ){{0,6}}?(?:{_RECORDED}|{_AGENT} (?:{_RECORD}|{_RECORDING}))",
     rf"\b(?:i|we) {_ADVS}(?:(?:do|will|would|must|have to) )?{_ADVS}(?:refuse|decline|object|oppose|mind|forbid)\b[^.?!;]{{0,40}}\b(?:{_RECORDED}|{_RECORDING}|{_RECORD})",
     rf"\b(?:i|we) (?:would )?{_ADVS}(?:rather|prefer)\b[^.?!;]{{0,40}}\bnot\b[^.?!;]{{0,30}}\b(?:{_RECORDED}|{_RECORDING}|{_RECORD})",
+    rf"\bnot {_ADVS}(?:let|allow|permit|want) (?:me|us) (?:to )?(?:{_BE} )?{_RECORDED}\b",
     rf"\b(?:stop|quit) {_RECORDING} (?:me|us)\b|\b(?:do not|never) {_RECORD} (?:me|us)\b",
     rf"\b(?:my|our) {_PERMISSION}\b",
 ]]
@@ -619,6 +630,43 @@ _FILED_AS = re.compile(
     r"\brecorded as (?:(?:a|an|being|having|either) )*(?:absent|absence|present|late|tardy|sick|missing|excused|unexcused|no show|paid|unpaid|sold|single|married|divorced"
     r"|income|expenses?|loss|profit|sale|gift|resident|deceased|male|female)\b"
 )
+
+
+# Somebody else's rule, given as the answer to "is it okay if I record this?". Nothing
+# about the recording has to be in it: "my lawyer won't let me" is the whole of a no.
+_IT_OR_ME = (
+    rf"(?:{_THIS_TALK}|it|{_IT_THERE}|me|us|(?:any |the |your |my |our )?(?:{_RECORDING}|recordings?|recorders?)|(?:me |us |you |anyone |anybody |people |calls |{_THIS_TALK} )?(?:to )?(?:be |being |get |getting )?"
+    rf"(?:{_RECORDED}|{_RECORD}|{_RECORDING}))"
+)
+_TO_BE = (
+    rf"(?:(?:to|from) (?:let (?:you|anyone|anybody|people) |allow |agree to |consent to |do |have |permit |accept )*(?:be |being |get |getting |having )?"
+    rf"(?:any |a |{_THIS_TALK} )?(?:{_RECORDED}|{_RECORD}|{_RECORDING}|it|that|this|so)\b|(?:to|from)(?: (?:do|doing) (?:it|that|this|so))?{_END}|{_END})"
+)
+_A_RULE = [re.compile(p) for p in [
+    # I'm not supposed to be recorded, we aren't allowed, I'm forbidden from it
+    rf"\bnot {_ADVS}(?:supposed|allowed|permitted|meant|authorized|cleared|able|free)(?: {_TO_BE}|{_END})",
+    rf"\b(?:forbidden|prohibited|banned|barred|prevented|stopped)(?: me| us)?(?: {_TO_BE}|{_END})",
+    # my boss won't let me, our policy doesn't allow it, none of us want this recorded
+    rf"\b(?:not|never|nobody|none of (?:us|them)|no one)\b(?: \w+){{0,4}}? (?:let|lets|allow|allows|allowed|permit|permits|want|wants|like|likes|approve of|authorize|consent to|consents to|agree to|agrees to|agreed to)"
+    rf" {_IT_OR_ME}(?:{_END}| (?:be |being )?(?:{_RECORDED}|{_RECORD}|{_RECORDING}))",
+    rf"\b(?:none|neither|nobody|no one)(?: of us| here)?(?: \w+){{0,3}}? (?:let|allow|want|wants|like|likes|agree to|agrees to|agreed to|consent to|okay with|comfortable with|happy with|happy about|fine with)"
+    rf" {_IT_OR_ME}(?:{_END}| (?:be |being )?(?:{_RECORDED}|{_RECORD}|{_RECORDING}))",
+    rf"\b(?:prohibits?|forbids?|bans?|disallows?|bars?|prevents?) (?:(?:us|me|you|anyone|staff|employees) (?:from )?)?{_IT_OR_ME}",
+    rf"\b(?:{_IT_THERE}|{_RECORDING}|recordings) is (?:{_ADV}){{0,2}}(?:against|not in line with) (?:(?:the|our|my|company|their|office|firm) )*(?:rules?|polic(?:y|ies)|law|contract|orders)\b|\bagainst (?:our|my|company) (?:\w+ )?(?:rules?|polic(?:y|ies)|contract)\b",
+    # my attorney advised me not to, we are under orders not to
+    r"\b(?:advised|told|asked|instructed|warned|ordered|advises|tells|says|said|orders|instructions|policy|is|was)(?: (?:me|us))? (?:not|never) to (?:let (?:you|anyone|anybody|people) |allow |agree to |consent to |have |permit |accept |do )*"
+    rf"(?:(?:be |being |get )?(?:{_RECORDED}|{_RECORD}|{_RECORDING})|(?:it|that|this){_END}|{_THIS_TALK} (?:be |being )?{_RECORDED})|\badvised(?: (?:me|us))? against (?:{_IT_THERE}|being {_RECORDED}|{_RECORDING}|{_THIS_TALK} being {_RECORDED})",
+    rf"\b(?:advised|told|asked|instructed|warned|ordered)(?: (?:me|us))? (?:(?:not|never) to{_END}|to (?:say no|refuse|decline|object)\b)",
+    rf"\b(?:so|then),? (?:it is )?(?:a )?no{_END}",
+]]
+# "I don't see why my boss wouldn't allow it." The one shape that turns it round.
+_NO_RULE = re.compile(r"\b(?:see|know|think of) (?:any reason )?why\b|\bno reason\b|\bnot like\b|\b(?:nobody|no one|not|never) (?:has )?(?:ever )?(?:say|said|says|told)\b")
+
+
+def _forbids(sentence: str) -> bool:
+    """Whether a reply says that something or somebody does not allow the speaker to be recorded."""
+    sentence = _NOT_AS_SUCH.sub(" ", _FILED_AS.sub(" ", _QUOTED.sub(" ", sentence)))
+    return not (_HYPOTHETICAL.search(sentence) or _NO_RULE.search(sentence)) and any(rx.search(sentence) for rx in _A_RULE)
 
 
 def _still_refuses(text: str) -> bool:
@@ -689,7 +737,9 @@ def objection(text: str, raised: bool, by_owner: bool = False, direct: bool = Fa
             continue
         said_not_to = _imperative(sentence) or _finds(_REFUSE, _DID_IT_STOP.sub(" ", sentence))
         second_hand = _second_hand(sentence, direct)
-        if said_not_to and not _NOT_AS_SUCH.search(sentence) and not second_hand:
+        if said_not_to and not second_hand and _still_refuses(_NOT_AS_SUCH.sub(" ", _DID_IT_STOP.sub(" ", sentence))):
+            return REFUSED
+        if direct and _forbids(sentence):
             return REFUSED
         maybe = maybe or said_not_to
         if by_owner:
