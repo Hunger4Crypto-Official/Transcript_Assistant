@@ -62,13 +62,25 @@ def test_a_recording_cannot_be_newer_than_its_file():
 
 
 @pytest.mark.parametrize("name", [
-    "Marcus DOB 2001-05-06 quote.m4a", "policy 2019-03-01 renewal.mp3", "20180704 claim.wav",
+    "Marcus since 2001-05-06 quote.m4a", "policy 2019-03-01 renewal.mp3", "20180704 claim.wav",
 ])
 def test_a_day_in_the_name_long_before_the_recorder_ran_is_about_something_else(name):
     recorder = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
     assert dates.recorded_when(name, COPIED, recorder) == (recorder, dates.FROM_CONTAINER)
     # Straight off the recorder, where the two dates are the same.
     assert dates.recorded_when(name, COPIED, COPIED) == (COPIED, dates.FROM_FILE)
+
+
+@pytest.mark.parametrize("name", [
+    "Marcus DOB 2001-05-06 quote.txt", "Marcus d.o.b. 2001-05-06.txt", "marcus_dob_20010506.txt",
+    "Marcus born 2001-05-06.txt", "Marcus date of birth: 2001-05-06.txt",
+])
+def test_a_date_of_birth_in_the_name_dates_nothing(name):
+    assert dates.recorded_when(name, COPIED) == (COPIED, dates.FROM_FILE)
+    both = name.replace(".txt", " call 2024-04-30.txt")
+    assert dates.from_name(both, COPIED).date().isoformat() == "2024-04-30"
+    # A birthday is a day people record.
+    assert dates.recorded_when("Noa birthday 2024-04-30.txt", COPIED)[1] == dates.FROM_NAME
 
 
 def test_a_name_with_a_time_in_it_beats_a_converter_that_stamped_its_own_day():
@@ -121,7 +133,7 @@ def test_the_name_dates_a_recording_whose_file_was_copied_today(sandbox):
 
 
 @pytest.mark.parametrize("name,lost", [
-    ("Marcus DOB 2001-05-06 quote.txt", "analysis, original, transcript"),
+    ("Marcus since 2001-05-06 quote.txt", "analysis, original, transcript"),
     ("client 2023-03-01.txt", "original"),
     ("client.txt", ""),
 ])
@@ -135,7 +147,7 @@ def test_a_new_recording_that_is_due_for_deletion_already_is_mentioned(sandbox, 
         said = [p for p in pipe.problems if "retention --execute" in p]
         assert len(said) == bool(lost)
         if lost:
-            assert f"dated {name.split()[-2] if 'DOB' in name else '2023-03-01'}" in said[0]
+            assert f"dated {name.split()[-2] if 'since' in name else '2023-03-01'}" in said[0]
             assert "(from the file name)" in said[0] and f"its {lost} is already past" in said[0]
             assert "correct it in the app's Library" in said[0]
     finally:
@@ -143,7 +155,7 @@ def test_a_new_recording_that_is_due_for_deletion_already_is_mentioned(sandbox, 
 
 
 @pytest.mark.parametrize("name,flagged", [
-    ("Marcus DOB 2001-05-06 quote.txt", {"analysis", "source", "transcript"}),
+    ("Marcus since 2001-05-06 quote.txt", {"analysis", "source", "transcript"}),
     ("client 2023-03-01.txt", {"source"}),
 ])
 def test_the_deletion_list_says_when_only_a_file_name_dates_a_recording(sandbox, name, flagged):

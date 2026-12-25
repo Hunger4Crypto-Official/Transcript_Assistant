@@ -326,7 +326,7 @@ inside the file, otherwise the file's own date, which the app keeps when you pic
 file. None may be later than the file itself. A day in the name that is more than
 three days before the recorder's own date, with no time of day beside it, is taken
 for something else, such as a birth date or a policy date, and the recorder's date
-is used. If the date is wrong, correct it in the app's Library: the expiry of
+is used. A date written after "DOB" or "born" is never used. If the date is wrong, correct it in the app's Library: the expiry of
 everything stored for it moves with it. When a new recording's date already makes
 some of it due for deletion, the run says so, with the date and where it came from,
 so you can correct it before the next sweep. The list you confirm before a sweep

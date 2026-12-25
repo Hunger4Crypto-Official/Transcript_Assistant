@@ -31,6 +31,8 @@ _IN_NAME = re.compile(
     r"(?<!\d)(20\d\d)([-_. ]?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)"
     r"(?:[ _T-]+(?:at[ _]+)?([01]\d|2[0-3])[-:._h]?([0-5]\d)(?:[-:._]?([0-5]\d))?(?!\d))?"
 )
+# "Marcus DOB 2001-05-06": a date that says it is somebody's, and not the recording's.
+_BORN = re.compile(r"(?<![a-z])(?:dob|d\.o\.b\.?|born(?: on)?|birth ?date|date of birth)[\s:_.-]*$", re.IGNORECASE)
 _SLACK = timedelta(days=1)      # clocks, time zones, and a recorder that rounds
 _ABOUT = timedelta(days=3)     # a call saved under the day before, not another year
 # How a sentence names where a date came from.
@@ -38,9 +40,15 @@ IN_WORDS = {FROM_PERSON: "the date you gave"}
 _EARLIEST = datetime(2000, 1, 1, tzinfo=UTC)
 
 
+def _in_name(name: str) -> re.Match | None:
+    """The first date in a file name that is not called a date of birth."""
+    stem = Path(name).stem
+    return next((m for m in _IN_NAME.finditer(stem) if not _BORN.search(stem[:m.start()])), None)
+
+
 def from_name(name: str, file_date: datetime) -> datetime | None:
     """The date in a file name, in this computer's time zone, or None."""
-    found = _IN_NAME.search(Path(name).stem)
+    found = _in_name(name)
     if not found:
         return None
     year, _sep, month, day, hour, minute, second = found.groups()
@@ -58,7 +66,7 @@ def from_name(name: str, file_date: datetime) -> datetime | None:
 
 def _has_time(name: str) -> bool:
     """Whether the date in a name has a time of day, which only a recording needs."""
-    found = _IN_NAME.search(Path(name).stem)
+    found = _in_name(name)
     return bool(found and found.group(5))
 
 
