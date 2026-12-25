@@ -297,9 +297,10 @@ ADR-034 has the reasoning for what follows.
 - **"I don't want my social security number recorded" is a refusal again,** and so is any part
   named before the word: "I'm not comfortable with my health being recorded", "I don't want
   anything I say on tape". The app released these once AGREED was typed. "Not okay with you
-  recording this" needs no "I'm" in front of it.
+  recording this" needs no "I'm" in front of it. "I don't want his name recorded on the deed"
+  and "the amount recorded on my bill" are read by you, and are no refusals.
 - COMPLIANCE.md says which recordings wait for a yes: those filed as client calls. One that
-  was filed as Unfiled is held only by an objection.
+  was filed as Unfiled is held only by a refusal.
 - **"I don't do recordings" is a refusal** when it answers you.
 - **"Are you driving?" / "No" after a yes is no refusal.** "Driving" was taken for a name.
 - **"I refuse this" is a refusal again,** and so is "don't record the wedding" when you asked

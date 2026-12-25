@@ -186,15 +186,16 @@ end of the 90 seconds, on what anybody but you says:
 - anything that mentions recording, in any form: "can we do this part unrecorded?", "is
   this still going on tape?", "do you keep a transcript?". Papers ("my driving record") and
   shows ("I record the game") are left out. "Don't record the part about my health" and "I
-  don't want my social security number recorded" are refusals, whatever part is named;
+  don't want my social security number recorded" are refusals. When more follows the word, as in
+  "recorded on the deed", it may be about a paper, and you read it;
 - the device or what it makes, by whatever name, one or several: "that thing", "those
   machines", "your phone", "forget the audio". A washing machine and a CPAP are left out;
 - a no to whatever short question you ask right after the yes, whoever it names and however it
   starts: "hold on, is your wife good with that?", "same for Lee?". It counts as the same
   question again unless it says what else it is about (cover, family, work, health, an address,
   a date, a price). What you say before it ("one more thing,", "before we go over your
-  coverage,", "since she's on the policy too,") does not matter, unless it is what "that"
-  stands for ("thirty a month, is that okay?"). Any form of no counts: "I don't think so",
+  coverage,", "since she's on the policy too,") does not matter, unless it is what the question
+  is about ("thirty a month, is that okay?", "after the accident, is everyone okay?"). Any form of no counts: "I don't think so",
   "she's not", "I doubt it". "Does anyone mind?" and "any objections?" count at any time,
   whatever comes before them, and there a yes is the objection. At home the question has to sound like asking for permission;
 - a no from somebody else: "my husband says no", "she won't have it", "my wife prefers you
@@ -267,11 +268,12 @@ these out. A refusal stays a refusal, and a call with no yes is held even with
 finished before you switched it on stays finished, and `reanalyse` works on it as before. It is
 off as shipped, because it costs a look at every client call. `run.py doctor` and the app's readiness list say when it is on.
 
-**All of this is for recordings filed as client calls.** A yes is waited for, and an opening
-is kept for you to read, only on a profile that requires consent. A call with a client that
-names nothing the insurance profile knows is filed as Unfiled, or under another profile, and
-only an objection holds it there. Unfiled stays on this machine and is encrypted. Look
-through it, and the Library, now and then for client calls.
+**Waiting for a yes is only for recordings filed as client calls.** A yes is waited for, and a
+possible objection held until you have read it, only on a profile that requires consent.
+Elsewhere a refusal is held and a possible objection is reported with the words. A call with a
+client that names nothing the insurance profile knows is filed as Unfiled, or under another
+profile. Unfiled stays on this machine and is encrypted. Look through it, and the Library, now
+and then for client calls.
 
 **The recorder has other names.** "My Plaud is on", "the mic is live", "mind if an AI
 notetaker joins?" and "I'm transcribing this" bring the recording up, and so do "can I
