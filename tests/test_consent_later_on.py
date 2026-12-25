@@ -201,7 +201,10 @@ def test_an_order_out_of_nowhere_is_shown_to_whoever_releases_a_client_call():
     for hello, said in product(OPENINGS, ["Please turn it off.", "Turn that thing off, I don't want it on.", "I object.", "I refuse."]):
         assert read(hello, said, consent_needed=True) == "open", (hello, said)
         assert read(hello, said) != "refused"
-    assert read("The TV is loud.", "Turn it off.", consent_needed=True) == "nothing"
+    assert read("Hi.", "I wouldn't want my voice on any record.", consent_needed=True) == "open"
+    for hello, said in (("The TV is loud.", "Turn it off."), ("Hi.", "This is a sample, not a real recording."),
+                        ("Hi.", "I don't have a record of that payment.")):
+        assert read(hello, said, consent_needed=True) == "nothing", said
 
 
 def test_some_words_can_only_be_about_a_recording():

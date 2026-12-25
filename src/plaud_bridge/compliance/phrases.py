@@ -2146,6 +2146,10 @@ def wants_it_off(text: str, before: str = "", after: str = "") -> str:
     return REFUSED if any(not _IF_LATER.search(s) for s in off) else DOUBTFUL if off else NOTHING
 
 
+_NOT_ON_RECORD = re.compile(
+    r"\b(?:do|would|will|did) not (?!(?:\w+ )?(?:have|find|know|think|see|remember|recall|need|keep|forget|believe)\b)[^.?!;]{0,40}\brecord(?:ed|ing)?\b(?! (?:player|high|low|number|store|label)\b)")
+
+
 def objects_unprompted(text: str, before: str = "", after: str = "", consent_needed: bool = False) -> str:
     """
     The same words in a window where the recording has not come up at all.
@@ -2156,8 +2160,7 @@ def objects_unprompted(text: str, before: str = "", after: str = "", consent_nee
     releases that one is shown the words.
     """
     if wants_it_off(text, before, after) == NOTHING:
-        about = [s for s in sentences(text) if consent_needed and _ANY_RECORD.search(s) and _NEGATIVE.search(s)]
-        return DOUBTFUL if about and not any(_is_business(s) for s in about) else NOTHING
+        return DOUBTFUL if consent_needed and any(map(_NOT_ON_RECORD.search, sentences(text))) else NOTHING
     said = sentences(text)
     off = any(map(_says_to_switch_off, said))
     if off and any(rx.search(s) for rx in _WITHDRAWN for s in said):
@@ -2281,7 +2284,7 @@ _AGAIN = frozenset(
 # The same question, in words that may also belong to another one.
 _AGAIN_MAYBE = _AGAIN | frozenset(
     "confirm yes no question thoughts percent hundred real serious seriously saying say said answer clear not she he they wife husband partner spouse a or"
-    " may might shall second double check tell me let please one more time want change changing mind decide decided think thinking feel feeling opinion can could would will does did if ask asking vote turn".split())
+    " may might shall second double check tell me let please one more want change changing mind decide decided think thinking feel feeling opinion can could would will does did if ask asking vote turn".split())
 _ASKS_SURE = re.compile(r"\b(?:sure|positive|certain|really|definitely)\b")
 # What is asked about in one word on every call, and is nobody.
 _NO_NAME = re.compile(
@@ -2304,11 +2307,10 @@ def asks_again(text: str, names: frozenset[str]) -> str:
         return ""
     if not words or len(words) > 12:
         return ""
-    if names & set(words) or asked.endswith("?"):
-        if not all(w in _AGAIN or w in names for w in words) and all(
-                w in _AGAIN_MAYBE or w in names or w.isdigit() for w in words) and re.search(
-                r"\b(?:okay|fine|good|comfortable|agree|sure|confirm|yes|no|question|thoughts|percent|say|check|(?:may|can|could|might) i|real|serious(?:ly)?|saying|clear|change|changing|decided?|vote)\b", asked):
-            return MAYBE
+    if not all(w in _AGAIN or w in names for w in words) and all(
+            w in _AGAIN_MAYBE or w in names or w.isdigit() for w in words) and re.search(
+            r"\b(?:okay|fine|good|comfortable|agree|sure|confirm|yes|no|question|thoughts|percent|say|check|(?:may|can|could|might) i|real|serious(?:ly)?|saying|clear|change|changing|decided?|vote)\b", asked):
+        return MAYBE
     left = [w for w in words if w not in _AGAIN and w not in names]
     if not left:
         return SAME if names & set(words) or re.search(r"\b(?:you|your|yourself|everyone|everybody|anyone|anybody|sure|both|record\w*|we|really)\b", asked) else ""
