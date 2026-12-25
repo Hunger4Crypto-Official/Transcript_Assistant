@@ -643,6 +643,14 @@ part of a held recording's transcript that is kept, because nobody can judge wor
 are not shown. A yes can be misread too: the transcript of a processed client call quotes
 the question and the answer that were taken as one, where a person can see the mistake.
 
+**A yes is held to what follows it.** The one reading nobody is shown is a clear yes, so the
+same lesson was applied there: what is said after it is not only compared with a list of
+objections. Anything that mentions recording, anything about the answer given, and any no
+that nothing asked explains holds the call. No line may be read more kindly for coming
+after a yes, and a test reads every line of every table both ways to pin it. Holding every
+later sentence with a negative in it was tried and dropped: it held one everyday opening
+in five.
+
 And when no routing model
 ruled on a consent-requiring profile, any of its keywords is enough to apply its
 rule, because the alternative was a client call filed where nobody asks.

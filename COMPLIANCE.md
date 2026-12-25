@@ -149,7 +149,8 @@ neither. "Turn it off" and "I refuse" count from the moment being recorded has c
 up until the 90 seconds are over, whatever was said in between, unless something else
 that is switched off is named beside them. Before it has come up they are what a
 parent says about a television, so at home they cause nothing; on a profile that
-requires consent they are a possible objection, and you are shown the words. If you
+requires consent they are a possible objection, and you are shown the words.
+"Let me turn the TV down" is waiting and not refusing, straight after your question too. If you
 find a family recording held by mistake, that is worth reporting as a bug rather
 than working around.
 
@@ -157,6 +158,24 @@ than working around.
 as well, however much business came between them. "Actually, no", "can we pause it?",
 "I'd feel better if it was off" and "I changed my mind" are possible objections, and
 the yes no longer counts.
+
+**After a yes, three things are read by you whatever the wording.** From the yes to the
+end of the 90 seconds, on what anybody but you says:
+
+- anything that mentions recording, in any form: "can we do this part unrecorded?", "is
+  this still going on tape?", "do you keep a transcript?". Papers ("my driving record") and
+  shows ("I record the game") are left out. "Don't record the part about my health" is a
+  refusal, whatever part is named;
+- anything about the answer they gave: "that was a no", "I meant no", "you cut me off";
+- a no that nothing explains. After "Wonderful." or "Thank you." you had asked nothing, so
+  "absolutely not" can only be about the recording. The same goes for a bare "no" to a
+  statement, or to a question a no cannot answer ("what's your date of birth?"). "Do you
+  smoke?" / "No" and "your premium is two hundred" / "no, it's two forty" are left alone.
+
+Each is a possible objection, so some calls are held over nothing. A held call costs you a
+look at it; a yes that was not one cannot be undone. A clear yes from the same person,
+later on, settles it. Second thoughts with none of these in them ("I need to walk that
+back") can still pass, so say "just to confirm, may I record?" when you are in doubt.
 
 **The recorder has other names.** "My Plaud is on", "the mic is live", "mind if an AI
 notetaker joins?" and "I'm transcribing this" bring the recording up, and so do "can I

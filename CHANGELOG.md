@@ -241,6 +241,19 @@ ADR-034 has the reasoning for what follows.
   a sentence of business came between it and the yes. It is a refusal until the opening
   window closes. "Actually, no", "can we pause it?" and the like cancel the yes and are
   shown to you.
+- **What is said after a yes is read more strictly, not less.** "Don't record the part about
+  my health" after a yes was passed over, and is a refusal. So that this does not depend
+  on a list, a client call is now held after a yes when somebody other than you mentions
+  recording in any form ("can we do this part unrecorded?"), talks about their answer
+  ("that was a no", "you cut me off"), or says a no that nothing you asked explains
+  ("Wonderful." / "Absolutely not."). Measured on 127 everyday openings with a no in
+  them, written for this, 6 are held, as many as before.
+- **Turning a television down is not a refusal.** "Hold on, let me turn the TV down" said
+  back to your question could only be released on the command line. It is waiting, and
+  "okay, I'm back, yes, you can record" after it is consent. "And do you drink?" / "Not
+  really" was a refusal too, because "drink" was taken for a name.
+- **A transcript that is one block of text is read in seconds.** 6,000 words without a line
+  break took a minute.
 - **A second question gets its own answer.** After one yes, "and you, Lee?" / "No" and
   "are you sure?" / "not really" were filed as consent.
 - **"You don't want me to record, do you?" / "Yes" is not consent.** Neither is a yes to

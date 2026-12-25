@@ -46,6 +46,7 @@ _BARE = {
     "videotape": "record", "videotaping": "recording", "videotaped": "recorded",
     "film": "record", "filming": "recording", "filmed": "recorded",
     "til": "until", "whatcha": "what are you", "kinda": "kind of", "sorta": "sort of", "mister": "mr", "dunno": "do not know",
+    "unrecorded": "not recorded", "nonrecorded": "not recorded", "untaped": "not recorded",
     "maam": "ma'am", "mam": "ma'am", "okie": "okay",
 }
 _REWRITES = [(re.compile(p), r) for p, r in [
@@ -55,6 +56,7 @@ _REWRITES = [(re.compile(p), r) for p, r in [
     (r"\s*(?:--+|\u2014|\u2013)\s*", ", "),
     (r"-", " "),
     (r"[\"\u201c\u201d*()\[\]]", " "),
+    (r"\bnon (?=(?:recorded|taped)\b)", "not "),
     (r"\bo\.k\.", "okay"),
     (r"\bwon't\b", "will not"),
     (r"\bcan't\b", "can not"),
@@ -1716,6 +1718,7 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("filler", r"(?:i|we) (?:want to|would like to|would love to|can not wait to) (?:hear it|see it|(?:hear|see|listen to|watch) (?:that|this)|listen)(?: (?:after|afterwards|later|back|too|again))*"),
     ("filler", r"actually|honestly|really(?!\?)|(?:that )?makes sense|let us (?:do (?:it|this|that)|go|start|begin|get started)|do not worry(?: about (?:it|that))?|as always|always|everything is (?:fine|okay|good|all right)|(?:i am )?(?:all )?ready(?: to go)?|i appreciate you"),
     ("filler", _DEAR),
+    ("filler", r"(?:i am )?back(?: now| again)?"),
     ("filler", r"uh huh|mm hmm|s[i\u00ed]|lah"),
     ("filler", r"(?:thanks|thank you)(?: (?:so much|very much|a lot))?(?: for (?:being (?:\w+ )?(?:upfront|up front|honest|open|clear|transparent)|asking|telling me|telling us|letting me know|letting us know|checking|the heads up))?|(?:i )?appreciate (?:it|that|you (?:asking|telling me|letting me know))"),
 ]]
@@ -1951,6 +1954,11 @@ def read_reply(reply: str, ask: Ask, names: frozenset[str] = frozenset()) -> str
     return UNSURE if open_question or "no" in kinds or _REPLY_OPEN.search(leftover) else UNCLEAR
 
 
+def allows_it(reply: str, names: frozenset[str] = frozenset()) -> bool:
+    """"Yes, you can record." It names what it agrees to, so it need not follow the question."""
+    return bool(_ANY_RECORD.search(reply)) and read_reply(reply, Ask(OKAY), names) == AGREES
+
+
 def _read_wary(reply: str, ask: Ask, names: frozenset[str]) -> str:
     """
     What is said to a question about the recording that did not ask to make it.
@@ -2094,7 +2102,7 @@ _REVERSED = re.compile(
 )
 _SECOND_THOUGHTS = re.compile(
     rf"{_CHANGED_MIND.pattern}|\bon (?:second|further|reflection)\b(?: thoughts?)?|\b(?:second thoughts|thought better of|scratch that|i take (?:that|it|this) back|take back (?:what i|my)|better not|maybe not|rather not|rather you did not"
-    rf"|not (?:so |too |really |that |entirely |quite )?(?:sure|comfortable|happy|okay|easy|keen) (?:about|with|on) (?:it|that|this){_ENDS}|no to (?:it|that|this|the {_RECORDER})|off the record|(?:is|be|stays?|keep (?:it|this|that)) private|between us|regret (?:saying|agreeing)|should not have (?:said|agreed)|said yes too"
+    rf"|not (?:so |too |really |that |entirely |quite )?(?:sure|comfortable|happy|okay|easy|keen) (?:about|with|on) (?:it|that|this){_ENDS}|no to (?:it|that|this|the {_RECORDER})|off the record|(?:is|be|stays?|keep (?:it|this|that)) private|between (?:us|you and me|ourselves)|regret (?:saying|agreeing)|should not have (?:said|agreed)|said yes too"
     rf"|(?:never|did not) (?:really |actually |even )?(?:say|said|agree|agreed) (?:yes|okay|so|to (?:it|that|this|any of this)){_ENDS}|(?:get|opt|way|back) out of (?:it|that|this|being|the {_RECORDING}))"
     rf"|{_CAUGHT_OUT.pattern}"
 )
@@ -2160,7 +2168,8 @@ def objects_unprompted(text: str, before: str = "", after: str = "", consent_nee
     releases that one is shown the words.
     """
     if wants_it_off(text, before, after) == NOTHING:
-        return DOUBTFUL if consent_needed and any(map(_NOT_ON_RECORD.search, sentences(text))) else NOTHING
+        said = sentences(_GRANT.sub(_GRANTED, text))  # "I don't care if you record."
+        return DOUBTFUL if consent_needed and any(map(_NOT_ON_RECORD.search, said)) else NOTHING
     said = sentences(text)
     off = any(map(_says_to_switch_off, said))
     if off and any(rx.search(s) for rx in _WITHDRAWN for s in said):
@@ -2246,9 +2255,17 @@ _FOOTAGE = re.compile(
     r"(?! ?(?:calls?|chats?|meetings?|conferences?|sessions?|conversations?|interviews?|messages?|memos?|games?|clips?|from|that|which)\b)(?! of (?!(?:this|us|you|me|our|the (?:call|meeting|conversation))\b))"
 )
 
+# "Hold on, let me turn the TV down." What is switched off has a name, and it is no recorder.
+_A_TV = (
+    r"(?:the|that|this|my|our) (?:\w+ )?(?:tv|television|telly|radio|stereo|music|oven|stove|kettle|dishwasher|washer|dryer|microwave|vacuum|blender"
+    r"|fan|heater|lights?|lamp|air conditioner|shower|tap|hose|faucet|alarm|xbox|playstation|nintendo)"
+)
+_SWITCHES_A_TV = re.compile(rf"\b(?:turn|switch|shut|power)(?:ing|ed)? (?:({_A_TV}) (?:off|down)|(?:off|down) ({_A_TV}))\b")
+
 
 def in_other_words(text: str, footage: bool = True) -> str:
     """The text with whatever it calls the recorder, or the recording, put as "the recorder" and "this"."""
+    text = _SWITCHES_A_TV.sub(lambda m: f"see to {m.group(1) or m.group(2)}", text)
     for rx, to in _BY_OTHER_NAMES:
         text = rx.sub(to, text)
     return " ".join((_FOOTAGE.sub(r"\1 this ", text) if footage else text).replace(" ?", "?").split()).replace(" .", ".").replace(" ,", ",").replace(" ?", "?")
@@ -2292,6 +2309,11 @@ _NO_NAME = re.compile(
     r"|else|anything|nothing|something|again|see|hear|see|ready|there|january|february|march|april|june|july|august|september|october|november|december"
     r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|geico|allstate|progressive|aetna|cigna|humana|\d+")
 SAME, MAYBE = "same", "maybe"
+# "Do you object?" "Having doubts?" "You don't sound sure." A yes to these is no yes.
+_DOUBTS = re.compile(
+    r"\b(?:disagree|object|refus(?:e|ing)|doubts?|regrets?|uneasy|hesita\w+|reluctant|unsure|not (?:sound|seem|look|feel|really|so|too|very|entirely|quite)|rather (?:not|i)|chang(?:e|ed|ing) (?:your|that) (?:mind|answer)|thinking twice|that back)\b"
+    r"|^(?:(?:so|okay|then|and|oh|wait),? )*(?:it is |that is )?(?:a )?no(?: then)?\s*[?.]*$"
+)
 
 
 def asks_again(text: str, names: frozenset[str]) -> str:
@@ -2305,7 +2327,7 @@ def asks_again(text: str, names: frozenset[str]) -> str:
     words = _WORD.findall(asked)
     if not asked.endswith("?") and not names & set(words) and not re.match(r"(?:and|what about|how about|are|do) (?:you|\w+)[.,]? ?\w*\.?$", asked):
         return ""
-    if not words or len(words) > 12:
+    if not words or len(words) > 12 or _DOUBTS.search(asked):
         return ""
     if not all(w in _AGAIN or w in names for w in words) and all(
             w in _AGAIN_MAYBE or w in names or w.isdigit() for w in words) and re.search(
@@ -2317,7 +2339,7 @@ def asks_again(text: str, names: frozenset[str]) -> str:
     if len(left) > 1 or _BUSINESS.search(left[0]) or _DAILY_LIFE.search(left[0]) or _NO_NAME.fullmatch(left[0]):
         return ""
     name = left[0]
-    if re.search(r"\byou\b|\byour\b", asked) and re.search(rf"^(?:(?:and|so|okay|great|thanks) )*{name}, |, {name}\s*\?$|\byou {name}\s*\?$", asked):
+    if re.search(r"\byou\b|\byour\b", asked) and re.search(rf"^(?:(?:and|so|okay|great|thanks) )*{name}, |, {name}\s*\?$|(?<!do )(?<!did )\byou {name}\s*\?$", asked):
         return SAME  # "Lee, are you okay with it?" Whoever that is, they are being asked.
     return MAYBE if re.fullmatch(rf"(?:(?:and|so|okay|great|thanks|thank you|what about|how about|mr|mrs|ms|miss|dr)[, ]+)*{name}\s*[?.]*", asked) else ""
 
@@ -2339,3 +2361,130 @@ def leaves_it_be(reply: str, names: frozenset[str] = frozenset()) -> bool:
     heard = _hear_grants(reply)
     kinds, leftover = _words_of(heard, names)
     return "no" not in kinds and not (_REPLY_OPEN.search(leftover) or _NEGATIVE.search(leftover) or _AVERSE.search(leftover))
+
+
+# ---- the net behind the lists, once somebody has said yes --------------------------------
+#
+# A yes lets a client call through, so what is said after one is not only looked up. From
+# there to the end of the window, whoever has not got the recorder is held to three rules
+# that need no list of objections: what mentions recording at all is read by a person, so
+# is what talks about the answer they gave, and so is a no that nothing they were asked
+# explains. A held call costs a look at it, and a yes that was not one cannot be undone.
+_SAYS_RECORD = re.compile(r"\b(?:\w*record(?:s|ed|er|ers|ing|ings)?|(?:un)?tap(?:e|es|ed|ing)|transcri\w+)\b")
+# Papers, and not this call: "my medical records", "a clean driving record".
+_PAPERS = re.compile(
+    r"\b(?:(?:driving|medical|health|hospital|criminal|police|court|public|tax|school|bank|credit|work|employment|military|dental|vaccination|payment|clean|good|perfect|spotless) )+records?\b"
+)
+_A_PART = re.compile(
+    r"\b(?:this|that|next|last|first|money|health|medical|private) (?:\w+ )?(?:part|bit|section|piece)\b.*\b(?:not|no|never|out|off|without|just|private|privately|skip|leave|keep|kept|save|share|between)\b"
+    r"|\b(?:not|no|never|skip|leave|keep|without)\b.*\b(?:this|that|next|last|first|money|health|medical|private) (?:\w+ )?(?:part|bit|section|piece)\b"
+)
+_THE_ANSWER = re.compile(
+    r"\b(?:a|my|that|the|first|earlier|your|as|for|say|said|saying|answered) (?:(?:first|earlier|last|firm|hard|big|real|actual) )?(?:yes|no|yeah|nope)\b(?! (?:problems?|worries|idea|rush|one|matter|longer|big|kidding|doubt|wonder|more|reason)\b)"
+    r"|\b(?:my|first|earlier|last|that|the|real) answer\b|\b(?:not|never|had not) (?:\w+ )?(?:answer|answered|finished|done talking|mean it|mean that|mean to)\b|\bmean (?:yes|no)\b"
+    r"|\b(?:meant|misspoke|misheard|mishear|misunderstood|misunderstand|heard (?:me|that|it) wrong|sarcastic|joking|kidding|cut me off|cutting me off|interrupted)\b"
+    r"|\b(?:going|about|trying|wanted|started) to (?:say|answer|finish)\b|\bnot what i\b|\b(?:is|was) what i (?:said|was saying)\b|\bi was saying\b|\b(?:i|we) (?:was|were) (?:just )?(?:talking|speaking) to\b"
+    r"|\b(?:spoke|said (?:it|that|so)|answered|agreed) too\b|\bagree(?:d)? to\b|\b(?:that|it) was (?:for|to) my\b|\b(?:what|when|before) (?:did )?(?:i|we) (?:just )?(?:said|say|agree|agreed)\b|\b(?:asked|said) (?:me )?(?:before|earlier|a (?:minute|moment|second) ago)\b"
+)
+# "No problem." "Not bad." Each has a no in it and says none.
+_NO_HARM = re.compile(
+    rf"{_GRANTED}|\bno (?:problem|worries|rush|hurry|kidding|doubt|wonder|pressure|trouble|big deal|biggie|complaints)\b|\bnot (?:bad|too bad|a problem|to worry)\b|\bdo not worry\b"
+    r"|\bcan not (?:complain|wait)\b|\bwhy not\b|\bif not\b|\bor not\b"
+)
+# "Thank you." "No, thank you." It is only that when they were thanked.
+_THANKED = re.compile(r"\b(?:no,? thank you|no,? thanks|not at all)\b")
+_GOES_BACK = re.compile(rf"{_NEGATIVE.pattern}|\b(?:none|nothing|actually|sorry|wait|hang on|hold on|hardly|except|instead|rather|on reflection|let me finish)\b")
+# A no and nothing with it that could say what it is a no to.
+_ONLY_NO = re.compile(
+    r"(?:(?:oh|um+|uh+|er+|well|hmm+|actually|honestly|really|sorry|wait|but|and|so|yeah|okay|look|hey|hell|god|please|absolutely|certainly|definitely|of course|obviously|just|then|i said|i am afraid|afraid"
+    rf"|no|not|never|not (?:really|at all|a chance|happening|in a million years|on your life|today|now|yet|so fast|quite|exactly)|no (?:way|chance|sir|ma'am|thanks|thank you)|{_DEAR})[\s,.!]*)+"
+)
+_WANTS_A_FACT = re.compile(
+    r"\b(?:what|when|where|who|which|how (?:old|many|much|long|tall|far|often|do you (?:spell|pronounce|say))) (?!about\b|if\b|else\b|like\b)")
+_PROMPTS = re.compile(
+    r"\b(?:tell|walk|give|show|remind|fill) me\b|\blet me (?:know|ask)\b|\b(?:any|and|or) (?:\w+ ){0,3}\w+[.?]?$|\b(?:what|how) about\b|\bdescribe\b|\bgo ahead\b|\bask you\b")
+
+
+_A_WORD_OF_THANKS = 4  # "Awesome, appreciate it." No longer than that, and in any words.
+
+
+def _asks_something(text: str) -> bool:
+    """Whether a turn asks for anything, so that a no in the next one can be the answer."""
+    return any(_is_question(s) or _PROMPTS.search(s) for s in sentences(text))
+
+
+def _has_a_subject(sentence: str) -> bool:
+    """Whether a sentence is about something of its own: a policy, a house, a number."""
+    return bool(_BUSINESS.search(sentence) or _DAILY_LIFE.search(sentence) or re.search(rf"\b{_NUMBER}\b", sentence))
+
+
+def _asked_about_the_answer(text: str, before: str) -> bool:
+    """
+    "Was that a no?" "Yes." Whether somebody asked about the yes itself, and what came
+    back does not plainly stand by it.
+    """
+    asked = last_sentence(before)
+    if _has_a_subject(asked) or not any(rx.search(_NO_HARM.sub(" ", asked)) for rx in (_THE_ANSWER, _SECOND_THOUGHTS, _DOUBTS)):
+        return False
+    if re.search(r"\b(?:yes|yeah|okay|agree)\b", asked) and not _NEGATIVE.search(asked):
+        return not says_yes(text)
+    return not _REPLY_NO.match(text)
+
+
+def unsettles(text: str, before: str = "") -> bool:
+    """
+    Whether a turn said after somebody's yes has to be read before that yes counts.
+
+    `before` is the turn it follows. Nothing here says that it is an objection, only
+    that nothing here can say it is not.
+    """
+    mentions = _PAPERS.sub(" ", text)
+    if any(not _another_show(mentions[m.end():]) for m in _SAYS_RECORD.finditer(mentions)):
+        return True
+    if _A_PART.search(text) or _ABOUT_THE_RECORDING.search(text) or _THE_ANSWER.search(_NO_HARM.sub(" ", text)):
+        return True
+    if _asked_about_the_answer(text, before):
+        return True
+    heard = _NO_HARM.sub(" ", _GRANT.sub(_GRANTED, text)).strip(" ,.!")
+    if re.search(r"\b(?:thanks?|appreciate)\b", before):
+        heard = _THANKED.sub(" ", heard)
+    if not _GOES_BACK.search(heard):
+        return False
+    only_no = bool(_ONLY_NO.fullmatch(heard))
+    if _asks_something(before):
+        # "What's your date of birth?" "No." It is not a date of birth.
+        return only_no and "never" not in heard and bool(_WANTS_A_FACT.search(last_sentence(before)))
+    if len(_WORD.findall(before)) > _A_WORD_OF_THANKS and not _ACK_ONLY.match(before):
+        return only_no
+    # "Yes." "Wonderful." "No, I was only being polite." All that was said is the yes.
+    return any(_GOES_BACK.search(s) and not _has_a_subject(s) for s in sentences(heard))
+
+
+# What is recorded, when it is something else after all. The rest of what `_OTHER_THING`
+# lists are facts, and "don't record my address" is said to somebody who is about to.
+_A_SHOW = re.compile(
+    r"(?:games?|shows?|songs?|music|podcasts?|tv|movies?|films?|football|soccer|baseball|basketball|match(?:es)?|recitals?|concerts?|practices?|homework|channels?|episodes?|finale"
+    r"|deeds?|macros?|voicemails?|albums?|tracks?|series|races?|dances?|plays?|guitar|piano|drums?|playoffs|parade|wedding|speech|lecture|class|classes"
+    r"|posters?|box|boxes|paper|package|hole|ankle|wrist|wires?|cables?|cords?|cardboard|envelopes?|pipes?|hoses?|signs?|banner|wall|floor|frame|seam)$"
+)
+_OBJECT_OF_IT = re.compile(rf"\b({_RECORD}|{_RECORDING}) (?!(?:{_THIS_TALK})\s*(?:$|[,.?!;]))(?:the|any|any of|my|our|that|this|these|those|them|all|his|her|their|what|when|its?)\b[^,.?!;]*")
+
+_LETS_NOTHING = re.compile(rf"(?:^|[,.] ?|\b(?:but|and|so|please|just) )(?:do not|never) (?:let|have|get) (?:\w+ ){{1,3}}(?:be |get )?{_RECORDED}")
+
+
+def _another_show(after: str) -> bool:
+    """Whether the words after "record" name a game, a song, or a box to be taped up."""
+    return any(_A_SHOW.match(w) for w in _WORD.findall(after)[:4])
+
+
+def bars_a_part(text: str) -> bool:
+    """
+    "Don't record the part about my health." Whatever part of it is named, they have said
+    not to record it, and the rest of the call was recorded with it.
+    """
+    for sentence in sentences(_GRANT.sub(_GRANTED, text)):
+        whole = _OBJECT_OF_IT.sub(lambda m: m.group(0) if _another_show(m.group(0)[len(m.group(1)):]) else f"{m.group(1)} this", sentence)
+        if (whole != sentence and _still_refuses(whole) or _LETS_NOTHING.search(sentence)) and not (
+                _second_hand(whole) or any(rx.search(sentence) for rx in _STORY)):
+            return True
+    return False
