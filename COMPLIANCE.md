@@ -57,6 +57,7 @@ The consent detector scans the first 90 seconds for three things:
    | "Is it a problem that I'm recording?" | "No, not at all" | consent |
    | "Is it a problem that I'm recording?", "Are you upset that I'm recording?" | "Yes" | not consent, and reported as a possible objection |
    | "I can stop recording if you want" | "Yes, that's fine" | not consent, and reported as a possible objection |
+   | "You don't want me to record, do you?" | "Yes" | not consent, and reported as a possible objection |
    | "Is this a good time?" | anything | not consent |
 
    **Every word of the yes has to be understood.** A reply is consent when it is
@@ -74,7 +75,9 @@ The consent detector scans the first 90 seconds for three things:
    yes to it never counts, however friendly it was. A yes to your *next* question is not an
    answer to this one, and neither is a yes when you asked two things at once
    ("I record these calls and I'll put you on speaker, is that okay?"). Ask it
-   by itself. If several people answer, each of them has to have said yes. "Is
+   by itself. If several people answer, each of them has to have said yes. If you ask
+   again ("are you sure?") or ask the next person ("and you, Lee?"), the first yes does
+   not answer that: a no there is a refusal, and an unclear answer is reported. "Is
    that okay with you?" gets you a cleaner recording than "do you mind?".
 
 All three are required on a profile that requires consent. You agreeing with yourself does not count, and there is
@@ -127,10 +130,24 @@ Ordinary talk is not an objection. The negative has to be about recording this
 conversation ("I don't want you recording this", "I never agreed to be recorded",
 "off the record, please"), or be a no to somebody who asked to record it. "I
 don't think it recorded" and "can I record a video?" / "no, it's dinner time" are
-neither. "Turn it off" and "I refuse" count only when being recorded has just
-come up, because the first is also what a parent says about a television. If you
+neither. "Turn it off" and "I refuse" count from the moment being recorded has come
+up until the 90 seconds are over, whatever was said in between, unless something else
+that is switched off is named beside them. Before it has come up they are what a
+parent says about a television, so at home they cause nothing; on a profile that
+requires consent they are a possible objection, and you are shown the words. If you
 find a family recording held by mistake, that is worth reporting as a bug rather
 than working around.
+
+**A yes can be taken back.** "Actually, can you turn it off?" is a refusal after a yes
+as well, however much business came between them. "Actually, no", "can we pause it?",
+"I'd feel better if it was off" and "I changed my mind" are possible objections, and
+the yes no longer counts.
+
+**The recorder has other names.** "My Plaud is on", "the mic is live", "mind if an AI
+notetaker joins?" and "I'm transcribing this" bring the recording up, and so do "can I
+record the video?" and "I'm recording the audio". An objection to any of them is heard
+like any other. A yes to them is not consent, because the person may not know what a
+Plaud does: say that you are recording.
 
 **Saying yes to an offer to stop is an objection.** "Do you want me to stop
 recording?" / "Yes" is a refusal, because the offer names the recording. "I'm
@@ -151,7 +168,8 @@ reason, and the person who may not be recorded is still the one speaking. The sa
 goes for a rule given as the answer when you ask: "my manager said no recording", "my
 lawyer won't let me", "our policy doesn't allow it". Being polite about it changes
 nothing: "it's not that I don't trust you, but please stop" is a refusal. "It's not
-that I mind being recorded" is a possible one. The app does not release a refusal.
+that I mind being recorded" is a possible one when it comes unprompted, and a refusal
+when it is said straight back to you. The app does not release a refusal.
 
 **A possible objection is decided by you, after reading it.** No list of wordings is
 complete, so the software does not try to have the last word. "I hate being recorded",

@@ -211,6 +211,19 @@ ADR-034 has the reasoning for what follows.
   no longer passed over: it may be fine to stop. "Please do" is a refusal.
 - **"I want you to erase this conversation" is reported,** and "I won't be recorded
   as absent" is no longer a refusal.
+- **A yes can be taken back later.** "Actually, can you turn it off?" was ignored when
+  a sentence of business came between it and the yes. It is a refusal until the opening
+  window closes. "Actually, no", "can we pause it?" and the like cancel the yes and are
+  shown to you.
+- **A second question gets its own answer.** After one yes, "and you, Lee?" / "No" and
+  "are you sure?" / "not really" were filed as consent.
+- **"You don't want me to record, do you?" / "Yes" is not consent.** Neither is a yes to
+  any other question put in the negative, or to "do I need your permission?".
+- **The recorder is known by its other names.** "Turn it off" after "I have my Plaud
+  on", "the mic is on", "I'm transcribing this" or "can I use an AI notetaker?" was not
+  linked to the recording, so one click released it. So was a no to "can I record the
+  video?". On a client call, "turn it off" before anything was said about recording is
+  shown to you before you can release it.
 - **A possible objection is reported.** On a client call it holds the recording.
   On the other profiles the recording is processed, and the run says somebody may
   have objected and around what time. That now includes any reply to "can I record

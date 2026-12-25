@@ -739,6 +739,12 @@ CONSENT = [
 ]
 
 REFUSED = [
+    # a phone that takes the notes is recording, and so is whatever else does
+    ("Wife: Why is your phone face up like that?",
+     "Sasson: It's just taking notes.",
+     "Wife: Put it away. I'm serious."),
+    ("Sasson: I've got my recorder here, it takes the notes for me.", "Client: Can we do this without that?"),
+    ("Sasson: The phone's just taking notes.", "Wife: Turn it off."),
     # near the plain answers, and not one
     (ASK, "Client: No, I have an objection from my side."),
     (ASK, "Client: For me it is not fine."),
@@ -1164,9 +1170,6 @@ DOUBTFUL = [
     ("Sasson: So your premium is about ninety dollars.",
      "Client: Wait, are you taping me? Please erase whatever you've got so far."),
     ("Sasson: Recording helps me remember what you told me.", "Client: I understand, but please don't."),
-    ("Wife: Why is your phone face up like that?",
-     "Sasson: It's just taking notes.",
-     "Wife: Put it away. I'm serious."),
     ("Kid: Dad, turn that off.",),
     ("Maya: Is that thing on? Ew, no, I'm not talking with that on.",),
     ("Eli: Bro, are you recording me? Delete that.",),
@@ -1181,7 +1184,6 @@ DOUBTFUL = [
     ("Mom: whats that red light", "Sasson: its recording mom", "Mom: oh no no no erase that i sound terrible"),
     ("Client: Hold on, did you say this is recorded? Delete that, please.",),
     ("Friend: Dude, put the phone away. I don't need my divorce on your little tape.",),
-    ("Sasson: I've got my recorder here, it takes the notes for me.", "Client: Can we do this without that?"),
     ("Sasson: You said yes to the recording earlier, right?", "Client: I never said yes to that. Take it down."),
     ("Sasson: So about the policy renewal.", "Client: Hang on, is that yoke recording? Ah no, get rid of that."),
     ("Sasson: The app keeps a recording for me.", "Client: I not want my voice in the machine. Please no."),
@@ -1196,7 +1198,6 @@ DOUBTFUL = [
     ("Client: I don't want my voice on that thing.",),
     ("Client: Could you put that recorder in your bag?",),
     ("Sasson: Just so you know, this call is being recorded.", "Client: That's a bit invasive."),
-    ("Sasson: The phone's just taking notes.", "Wife: Turn it off."),
     ("Wife: Is that thing listening to us? Unplug it.",),
     ("Wife: I'm not saying another word while that thing is on.",),
     ("Client: I will not have my medical history on your recorder.",),

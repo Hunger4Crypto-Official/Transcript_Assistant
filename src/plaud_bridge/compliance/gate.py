@@ -158,12 +158,18 @@ class ComplianceGate:
         # Whether consent has to be RECORDED is a policy each profile sets.
         # Whether somebody who said "don't record this" is listened to is not:
         # a spouse, a trainee, or a stranger is as much a party as a client.
+        needs_consent = any(
+            self.cfg.profile(pid).require_consent
+            for pid in profile_ids
+            if pid in self.cfg.profiles
+        )
         result = None
         if rec.transcript is not None:
             result = detect_consent(
                 rec.transcript,
                 self.window,
                 owner_label=self.cfg.get("diarization.owner_label"),
+                consent_needed=needs_consent,
             )
             if result.refused:
                 # A refusal is categorically different from missing consent, and
@@ -197,12 +203,6 @@ class ComplianceGate:
                 return verdict
 
         # --- spoken consent, where the profile requires it -----------------
-        needs_consent = any(
-            self.cfg.profile(pid).require_consent
-            for pid in profile_ids
-            if pid in self.cfg.profiles
-        )
-
         left_open = result is not None and result.left_open and released not in ("words", "refusal")
         if not needs_consent:
             verdict.consent = ConsentStatus.NOT_REQUIRED
