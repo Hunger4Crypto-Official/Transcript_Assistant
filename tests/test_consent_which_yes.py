@@ -101,7 +101,7 @@ def test_a_no_from_whoever_else_is_there_is_heard():
 
 
 OPENERS = ["", "Actually, ", "Hold on, ", "Oh, ", "Sorry, ", "Great, and ", "Okay, ", "Quick thing, "]
-THEM = ["Lee", "your wife", "everyone", "the others", "your broker"]
+THEM = ["Lee", "your wife", "everyone", "the two of you", "your broker"]
 ASKS_THEM = ["is {} okay with that?", "is that okay with {}?", "is {} alright with it too?", "how about {}?", "{} too?", "did {} agree?", "does {} know?",
              "is {} on board?", "same for {}?", "can I record {} too?"]
 ASKS_WHO_MINDS = ["does {} mind?", "would {} mind?", "any objection from {}?", "does {} object?", "is {} against it?", "does {} have a problem with that?"]
@@ -238,7 +238,7 @@ def _withdrawn(lines):
 
 def test_a_no_from_another_room_is_read_unless_they_were_asked_about_cover():
     who = ["My husband", "My wife", "She", "My boss", "Lee"]
-    noes = ["says no", "said no to that", "won't have it", "isn't happy with it", "told me not to do this", "hates this", "is against it", "wouldn't allow that"]
+    noes = ["says no", "said no to that", "won't have it", "isn't happy with it", "told me not to do this", "hates this", "is against it", "wouldn't allow that", "is shaking her head"]
     assert not misread(_withdrawn(f"{w} {no}." for w, no in product(who, noes)), "open", "refused")
     assert not misread([(ASK, "Yes.", "Does your husband want the bigger policy?", "He says no."), (ASK, "Yes.", "Does he have insurance at work?", "She says no."),
                         (ASK, "Yes.", FINE, "My doctor says I'm fine."), (ASK, "Yes.", FINE, "My son isn't covered by it."),
@@ -260,6 +260,7 @@ def test_what_you_may_not_do_with_it_is_read_whatever_the_verb():
 def test_a_part_to_be_cut_out_is_read_whatever_it_is_about():
     cuts = ["Please delete", "Can you cut", "Take out", "Could you erase", "Lose"]
     parts = ["the part about my mother", "the bit about my job", "the last five minutes", "the last thing I said", "the part where I cried"]
+    assert not misread(_withdrawn(["Don't use the part about my mother.", "Leave my mother out of it."]), "open", "refused")
     assert not misread(_withdrawn(f"{cut} {part}{'?' if cut.startswith('C') else '.'}" for cut, part in product(cuts, parts)), "open", "refused")
     assert said(ASK, "Yes.", FINE, "Let me take a minute to write that.") == "consent"
 

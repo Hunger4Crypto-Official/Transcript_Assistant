@@ -2461,7 +2461,7 @@ def asks_again(text: str, names: frozenset[str], wavered: bool = False) -> str:
 # How a question asks for a yes to something, and how it asks for what is against it. Neither is
 # needed to be read as asking again: they only say what a yes to it means.
 _ASKS_FOR_A_YES = re.compile(
-    rf"\b(?:(?<!\ba ){_AT_EASE}|agree\w*|consent\w*|approve\w*|accept|allow|let|permission|too|as well|also|same|(?:what|how) about|yes|say|said|know|knows|told|tell|aware|record\w*)\b")
+    rf"\b(?:(?<!\ba ){_AT_EASE}|agree\w*|consent\w*|approve\w*|accept|allow|let|permission|go ahead|green light|blessing|too|as well|also|same|(?:what|how) about|yes|say|said|know|knows|told|tell|aware|record\w*)\b")
 _ASKS_WHO_MINDS = re.compile(
     rf"\b(?:minds?|minded|objects?|objected|objecti\w+|against|oppos\w+|disagrees?|hesitant|reluctant|reservations?|qualms|fuss|complaints?|balk|rather (?:not|i|we)|not)\b|{_FEELING.pattern}|{_DOUBTS.pattern}")
 _OPENER = re.compile(rf"^(?:(?:okay|all right|great|good|perfect|thanks|thank you|wonderful|awesome|cool|sure|right|oh|um+|uh+|er+|well|so|and|but|now|then|actually|sorry|wait|hold on|hang on|one (?:second|moment|sec)|{_DEAR})[, ]+)+")
@@ -2489,7 +2489,7 @@ def _asked_last(text: str) -> str:
     at = next((i for i in range(len(said) - 1, -1, -1) if _is_question(said[i])), None)
     if at is None or any(map(_has_a_subject, said[at + 1:])):
         return ""
-    return _OPENER.sub("", said[at])
+    return re.sub(r"\b(?:two|three|four) of (?=you|them)", "all of ", _OPENER.sub("", said[at]))
 
 
 def may_ask_again(text: str, consent_needed: bool) -> bool:
@@ -2708,10 +2708,10 @@ _ORDERS = re.compile(
 # "she won't have it". A no from another room is about what they were asked there.
 _SOMEBODY = r"\b(?!(?:i|you|we|it|that|this|there|these|those|who|what|which|where|when|how|and|but|so|or|if|do|did|does|just|to|of|not)\b)\w+"
 _THEY_SAY_NO = re.compile(
-    rf"{_SOMEBODY} (?:\w+ly |just |also |still )?(?:(?:says?|said|saying|goes|thinks?|answered|votes?|voted)(?: (?:that|it is|it was|a|an|hell|absolutely|definitely|flat))*|(?:told|tells|telling) (?:me|you|us)) (?:no|never|not to|do not|we (?:should|can|must) not|(?:i|you) (?:should|can|must) not)\b(?! (?:one|longer|matter|later|more|two|reason|idea)\b)"
+    rf"{_SOMEBODY} (?:\w+ly |just |also |still )?(?:(?:says?|said|saying|goes|thinks?|answered|votes?|voted)(?: (?:that|it is|it was|a|an|hell|absolutely|definitely|flat))*|(?:told|tells|telling) (?:me|you|us)) (?:no|never|stop|not to|do not|we (?:should|can|must) not|(?:i|you) (?:should|can|must) not)\b(?! (?:one|longer|matter|later|more|two|reason|idea)\b)"
     rf"|{_SOMEBODY} (?:\w+ly |just )?(?:will|would|does|do|is|are|can|could|did) not (?!(?:need|have|know|remember|see|get|take|make|work|live|drive|smoke|drink|do|use|find|understand|hear|believe|mind|care|home|here|there|sure|covered|insured|eligible|on|in|qualify|cover|pay|offer|include)\b)(?:\w+ ){{1,4}}?(?:it|that|this|any of (?:it|that|this))(?: (?:either|at all|one bit))?{_END}"
     rf"|{_SOMEBODY} (?:\w+ly |just )?(?:will|would) not (?:have|do|allow|hear of) (?:it|that|this)\b"
-    rf"|{_SOMEBODY} (?:\w+ly |just )?(?:hates?|minds?|objects?|objected|refuses?|refused|forbids?|(?:is|are|was) (?:dead set |totally |really )?(?:against|opposed to|shaking (?:his|her|their) heads?))(?: (?:to )?(?:it|that|this|the idea|all (?:of )?(?:this|that)))?(?: no)?{_END}|\w's (?:dead set |totally |really )?against (?:it|that|this){_END}"
+    rf"|{_SOMEBODY} (?:\w+ly |just )?(?:hates?|minds?|objects?|objected|refuses?|refused|forbids?|(?:is|are|was) (?:dead set |totally |really )?(?:against|opposed to|shaking (?:his|her|their) heads?))(?: (?:to )?(?:it|that|this|the idea|all (?:of )?(?:this|that)))?(?: no)?{_END}|\w's (?:(?:dead set |totally |really )?against (?:it|that|this)|shaking (?:his|her) head)\b"
 )
 # "You can't use this." "I don't want this kept." "Could you not save that?" What is not to be
 # done goes by its shape. What people say of a price or a deal that way is left out.
@@ -2724,8 +2724,9 @@ _NOT_ALLOWED = re.compile(
 )
 # "Delete the part about my mother." It is cut out of something, and only a recording has it.
 _CUTS_A_PART = re.compile(
-    rf"\b(?:{_LET_IT_GO}|take|taking|leave|leaving|edit|bleep|blank|rewind|redact|mute|skip)\b(?: \w+){{0,3}}? (?:parts?|bits?|sections?|piece|stuff|things?|sentence|words?) (?:about|on|with|where|when|i|we)\b"
+    rf"\b(?:{_LET_IT_GO}|take|taking|leave|leaving|edit|bleep|blank|rewind|redact|mute|skip|not (?:use|keep|save|share|play|put|include))\b(?: \w+){{0,3}}? (?:parts?|bits?|sections?|piece|stuff|things?|sentence|words?) (?:about|on|with|where|when|i|we)\b"
     rf"|\b(?:{_LET_IT_GO}|take|taking|edit|bleep|blank|rewind|redact|mute)\b(?: \w+){{0,2}}? (?:last|first|past|previous) (?:\w+ ){{0,3}}(?:minutes?|seconds?|moments?|half|bits?|parts?|sentence|thing i said)\b"
+    r"|\b(?:leave|leaving|keep|keeping) (?:\w+ ){1,3}out of (?:it|this|that)\b"
 )
 _JUST_US = re.compile(
     r"\b(?:can|could|may|might|let|want|like|prefer|rather|need|please|should|would)\b[^.?!;]{0,40}\b(?:in private|privately|alone|(?:just|only)(?: be)?(?: between)? (?:us|you and me|you and i|the (?:two|three) of us)|one on one)\b"
@@ -2734,7 +2735,7 @@ _JUST_US = re.compile(
 _AN_APP = re.compile(rf"\b(?:{_LET_IT_GO}|put (?:away|down)|turn(?:ing)? off|switch(?:ing)? off|leave) (?:the|that|this|your) (?:\w+ )?(?:{_DEVICE}|phones|apps)\b(?! (?:payment|bill|plan|insurance|coverage)\b)")
 # "Not anymore." A yes can be over too, unless they were asked for something that was.
 _NO_LONGER = re.compile(
-    rf"(?:(?:oh|um+|uh+|er+|well|hmm+|sorry|wait|but|and|so|okay|look|hey|please|{_DEAR})[\s,.!]+)*(?:actually,? (?:no|not)|no,? actually|not (?:any ?more|any longer|now)|no (?:more|longer)|enough|that is enough|enough (?:now|already)|(?:i|we) have had enough)(?:[\s,.!]+(?:please|thanks|thank you|sorry|now|{_DEAR}))*[\s.!]*"
+    rf"(?:(?:oh|um+|uh+|er+|well|hmm+|sorry|wait|but|and|so|okay|look|hey|please|{_DEAR})[\s,.!]+)*(?:actually,? (?:no|not)|no,? actually|not (?:any ?more|any longer|now)|no (?:more|longer)|enough|that is enough|enough (?:now|already)|(?:i|we) have had enough)(?:[\s,.!]+(?:please|thanks|thank you|sorry|no|now|{_DEAR}))*[\s.!]*"
 )
 _COVER = re.compile(r"\b(?:insur\w+|cover\w*|polic(?:y|ies)|plans?)\b")
 _THEIR_VIEW = re.compile(rf"\b(?:{_PEOPLE}|he|she|they|him|her|them|everyone|everybody|both|doctor|boss|lawyer|agent)\b")
