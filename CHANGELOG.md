@@ -278,7 +278,7 @@ ADR-034 has the reasoning for what follows.
   husband says no"), what you may not do ("you can't use this", "I don't want this kept",
   "could you not save it?"), a part to be cut out ("delete the last five minutes"), a wish to
   talk alone, and a yes that is over ("not anymore", "enough"). "Do you have life insurance
-  now?" / "Not anymore" is held with them. The everyday openings held are as many as before.
+  now?" / "Not anymore" is held with them.
 - **"One more thing, is your daughter happy with that?" / "Nope" is heard.** What stands in
   front of the question no longer hides it, unless it says what the question is about
   ("thirty a month, is that okay?"), and "I don't think so" or "she's not" is a no like any
@@ -288,7 +288,18 @@ ADR-034 has the reasoning for what follows.
   confidential"), the rules ("that's illegal here"), the yes as a thing ("yes was a mistake"),
   a shaken head whatever was asked before, and unease about "this" with nothing else named. Of
   87 withdrawals made up afterwards 29 still passed, where 42 did before; COMPLIANCE.md says
-  so, and `read_every_opening` is the answer. Of 171 everyday openings 12 are held, as before.
+  so, and `read_every_opening` is the answer. Of the same 171 everyday openings 12 are held, as
+  before. Of 71 fresh ones 7 were, where 4 were before; two everyday questions and "told me not
+  to buy" have been let go since.
+- **"Before we go over your coverage, does anyone there mind?" / "Yes, my wife does" is
+  heard.** When or why you ask no longer counts as what the question is about, with a comma
+  or without. "My wife prefers you don't" and "I didn't say it was okay" are read by you too.
+- **"I don't want my social security number recorded" is a refusal again,** and so is any part
+  named before the word: "I'm not comfortable with my health being recorded", "I don't want
+  anything I say on tape". The app released these once AGREED was typed. "Not okay with you
+  recording this" needs no "I'm" in front of it.
+- COMPLIANCE.md says which recordings wait for a yes: those filed as client calls. One that
+  was filed as Unfiled is held only by an objection.
 - **"I don't do recordings" is a refusal** when it answers you.
 - **"Are you driving?" / "No" after a yes is no refusal.** "Driving" was taken for a name.
 - **"I refuse this" is a refusal again,** and so is "don't record the wedding" when you asked

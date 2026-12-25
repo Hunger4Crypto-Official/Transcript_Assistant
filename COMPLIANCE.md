@@ -185,19 +185,20 @@ end of the 90 seconds, on what anybody but you says:
 
 - anything that mentions recording, in any form: "can we do this part unrecorded?", "is
   this still going on tape?", "do you keep a transcript?". Papers ("my driving record") and
-  shows ("I record the game") are left out. "Don't record the part about my health" is a
-  refusal, whatever part is named;
+  shows ("I record the game") are left out. "Don't record the part about my health" and "I
+  don't want my social security number recorded" are refusals, whatever part is named;
 - the device or what it makes, by whatever name, one or several: "that thing", "those
   machines", "your phone", "forget the audio". A washing machine and a CPAP are left out;
 - a no to whatever short question you ask right after the yes, whoever it names and however it
   starts: "hold on, is your wife good with that?", "same for Lee?". It counts as the same
   question again unless it says what else it is about (cover, family, work, health, an address,
-  a date, a price). What you say before it ("one more thing,", "quick question,") does not
-  matter unless that names a subject ("thirty a month, is that okay?"). Any form of no
-  counts: "I don't think so", "she's not", "I doubt it". "Does anyone mind?" and "any objections?" count at any time, and there a yes
-  is the objection. At home the question has to sound like asking for permission;
-- a no from somebody else: "my husband says no", "she won't have it", "my boss wouldn't allow
-  that". "Does your husband want the rider?" / "He says no" is left alone;
+  a date, a price). What you say before it ("one more thing,", "before we go over your
+  coverage,", "since she's on the policy too,") does not matter, unless it is what "that"
+  stands for ("thirty a month, is that okay?"). Any form of no counts: "I don't think so",
+  "she's not", "I doubt it". "Does anyone mind?" and "any objections?" count at any time,
+  whatever comes before them, and there a yes is the objection. At home the question has to sound like asking for permission;
+- a no from somebody else: "my husband says no", "she won't have it", "my wife prefers you
+  don't", "my boss wouldn't allow that". "Does your husband want the rider?" / "He says no" is left alone;
 - what you may not do, or what is not to happen to it: "you can't use this", "I don't want that
   kept", "I don't want anyone listening to this", "could you not save it?";
 - the button they want pressed, and whether it goes on: "hit stop", "press pause", "why is it
@@ -223,8 +224,9 @@ end of the 90 seconds, on what anybody but you says:
   end it", "could you stash that?", "is that still going?". "End that policy" names it, and is
   left alone. At home, where "put it on the list" is said all day, only asking for something
   to stop, end or be deleted counts;
-- anything about the answer they gave: "yes was a mistake", "that was a no", "I meant no", "you cut me off", "I
-  regret the okay I gave you", "I just press yes to everything";
+- anything about the answer they gave: "yes was a mistake", "I didn't say it was okay", "that was a
+  no", "I meant no", "you cut me off", "I regret the okay I gave you", "I just press yes to
+  everything";
 - showing that they never heard the question, or took you for somebody else: "what were you
   asking me?", "this is she, who is this?", "I thought you were a robot", "wrong button";
 - anything but business or a pleasantry straight after "Wonderful." or "Thank you.": "hmm",
@@ -240,7 +242,7 @@ look at it; a yes that was not one cannot be undone. A clear yes from the same p
 later on, to a question that asks to record, settles it.
 
 **What can still pass.** `compliance.read_every_opening` (below) is the only complete
-protection. With it off, a yes still stands when it is taken back by:
+protection of a client call. With it off, a yes still stands when it is taken back by:
 
 - a hint or a figure of speech that names none of the above ("I've gone cold on the idea",
   "let's do this the quiet way");
@@ -264,6 +266,12 @@ these out. A refusal stays a refusal, and a call with no yes is held even with
 `on_missing_consent: flag`. It decides what goes through from now on, so a call that was
 finished before you switched it on stays finished, and `reanalyse` works on it as before. It is
 off as shipped, because it costs a look at every client call. `run.py doctor` and the app's readiness list say when it is on.
+
+**All of this is for recordings filed as client calls.** A yes is waited for, and an opening
+is kept for you to read, only on a profile that requires consent. A call with a client that
+names nothing the insurance profile knows is filed as Unfiled, or under another profile, and
+only an objection holds it there. Unfiled stays on this machine and is encrypted. Look
+through it, and the Library, now and then for client calls.
 
 **The recorder has other names.** "My Plaud is on", "the mic is live", "mind if an AI
 notetaker joins?" and "I'm transcribing this" bring the recording up, and so do "can I

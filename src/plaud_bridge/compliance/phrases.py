@@ -324,6 +324,8 @@ _REFUSE = [re.compile(p) for p in [
     rf"\b{_ME} {_ADVS}{_NOT} {_ADVS}(?:to )?(?:{_BE} )+{_RECORDED}\b(?<!was not recorded)",
     # my boss won't let me be recorded
     rf"\bnot {_ADVS}(?:let|allow|permit|want) (?:me|us) (?:to )?(?:{_BE} )?{_RECORDED}\b",
+    # Not okay with you recording this, with nobody's name to it
+    rf"(?:^|[.?!;,] )(?:(?:no|oh|um|uh|well|sorry|honestly|actually|look),? )*not {_ADVS}(?:okay|comfortable|happy|fine|cool|good|all right|thrilled|keen|willing|interested|down|up) {_GOVERNED}{_RECORDS_US}\b",
     # I'm not giving you permission to record
     rf"\b{_ME} {_ADVS}{_NOT} {_ADVS}(?:give|giving|given|gave|grant|granting)"
     rf" (?:\w+ ){{0,4}}?{_PERMISSION}(?: \w+)? (?:{_GOVERNED})(?:{_RECORD}|{_RECORDS_US})\b",
@@ -2474,6 +2476,15 @@ _OPENER = re.compile(
 # Whatever else is said before the question itself: "before I forget,", "while I think of it,".
 _ASKS_FROM_HERE = re.compile(
     r"[,:] *(?=(?:and |but |so |then )?(?:is|are|am|was|were|does|do|did|has|have|had|would|will|can|could|may|any|anyone|anybody|everyone|everybody|nobody|how|what|same)\b)")
+# "Before we go over your coverage," and "since she's on the policy too," say when or why it is
+# asked. Only "thirty a month," is what a "that" after it stands for.
+_ONLY_LEADS_UP = re.compile(
+    r"^(?:(?:and|but|so) )*(?:before|after|since|because|while|when|as|if|until|once|now|though|although|whenever)\b"
+    r"|(?:\b(?:is|are|will be|being|goes?|going)|\w's)(?: \w+ly| also| both| all)? (?:on|in|under|part of) (?:the|this|that|your|our|his|her|their) (?:\w+ )?(?:polic(?:y|ies)|plans?|cover\w*|application|quote|account|insurance)\b"
+)
+# The same without the comma, which a transcript often drops.
+_ASKS_WITHOUT_A_COMMA = re.compile(
+    r" (?=(?:(?:is|are|does|do|did|would|will|has|have|can) (?:he|she|they|you|we|(?:your|his|her|the) \w+|anyone|anybody|everyone|everybody|that|this|it|there)|any(?:one|body)? (?:\w+ )?(?:objections?|minds?|objects?))\b)")
 # What a question is about when it is not about that. The first are enough by themselves. The
 # second also turn up in "does Lee have a problem with it?", so there they are not.
 _ASKS_ABOUT_LIFE = re.compile(
@@ -2481,7 +2492,7 @@ _ASKS_ABOUT_LIFE = re.compile(
     r"|diagnos\w+|treat\w+|conditions?|pets?|dogs?|cats?|pool|trampoline|boat|motorcycle|garage|brick|basement|vehicles?|driv\w+|tickets?|accidents?|married|divorced|widowed|single|retired|veteran|military|employe\w+"
     r"|dependents?|born|birthday|age|height|weight|address|zip|email|emails|e mail|phone number|cards?|credit|costs?|prices?|pric\w+|plans?|cover\w*|riders?|options?|month\w*|years?|yearly|weeks?|afford|cheap\w*|expensive|lower|higher|savings"
     r"|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|yesterday|morning|afternoon|evening|noon|a time|times|january|february|march|april|june|july|august|september|october|november|december"
-    r"|geico|allstate|progressive|aetna|cigna|humana|medicare|in front of you|you (?:are|were) (?:(?:in|from|at) (?!on\b|too\b|as\b|with\b)\w+|calling|asking|looking)|go over|went over|questions?|names?|initials?|numbers?|dates?|hobbies|travel|(?:good|best|bad|right) time|(?:no|any) (?:kids?|children|grandkids)"
+    r"|geico|allstate|progressive|aetna|cigna|humana|medicare|in front of you|you (?:are|were) (?:(?:in|from|at) (?!on\b|too\b|as\b|with\b)\w+|calling|asking|looking)|go over|went over|questions?|names?|initials?|numbers?|dates?|hobbies|travel|(?:good|best|bad|right) time|(?:no|any) (?:kids?|children|grandkids)|anything (?:else )?(?:i|we) (?:should|need to|ought to) know"
     r"|(?:add|include|remove|drop|bundle|change) (?!(?:your|that) (?:mind|answer)\b)\w+|hear me|see me|your mind|mind (?!being\b)\w+ing|explain\w*|rain\w*|snow\w*|version|decision|send)\b"
 )
 _ASKS_ABOUT_THEM = re.compile(
@@ -2490,6 +2501,7 @@ _ASKS_ABOUT_THEM = re.compile(
 )
 _ASKS_A_FACT_OF = re.compile(r"\b(?:what|when|where|who|whose|which|why|how)\b(?! (?:about|if)\b)(?!.*\b(?:feel|feels|say|says|think|thinks|minds?|objects?|okay|all right)\b)")
 _WITH_THAT = re.compile(r"\b(?:that|this|it)\b")
+_WHO_MINDS = re.compile(r"\b(?:minds?|objects?|objections?|against (?:it|that|this))\b")
 
 
 def _asked_last(text: str) -> str:
@@ -2499,11 +2511,14 @@ def _asked_last(text: str) -> str:
     if at is None or any(map(_has_a_subject, said[at + 1:])):
         return ""
     asked = _OPENER.sub("", said[at])
-    if starts := list(_ASKS_FROM_HERE.finditer(asked)):
-        first = asked[:starts[-1].start()]
-        # "Thirty a month, is that okay?" "Does Lee mind, or are we good?"
-        if not any(rx.search(first) for rx in (_ASKS_ABOUT_LIFE, _ASKS_WHO_MINDS)) and not _has_a_subject(first):
-            asked = _OPENER.sub("", asked[starts[-1].end():])
+    while start := _ASKS_FROM_HERE.search(asked) or _ONLY_LEADS_UP.search(asked) and _ASKS_WITHOUT_A_COMMA.search(asked):
+        first, rest = asked[:start.start()], _OPENER.sub("", asked[start.end():])
+        if not _ONLY_LEADS_UP.search(first) and (
+                _ASKS_WHO_MINDS.search(first)  # "Does Lee mind, and is everyone else okay?"
+                # "Thirty a month, is that okay?" "She's twelve, does she mind?" names what it asks.
+                or not _WHO_MINDS.search(rest) and (_ASKS_ABOUT_LIFE.search(first) or _has_a_subject(first))):
+            break
+        asked = rest
     return re.sub(r"\b(?:two|three|four) of (?=you|them)", "all of ", asked)
 
 
@@ -2530,7 +2545,7 @@ def sounds_like_it(text: str) -> bool:
 
 def asks_who_minds(text: str) -> bool:
     """"Does your wife mind?" With nothing named, not even a price said just before explains it."""
-    return bool(re.search(r"\b(?:minds?|objects?|objections?|against (?:it|that|this))\b", _asked_last(text)))
+    return bool(_WHO_MINDS.search(_asked_last(text)))
 
 
 def nobody_minds(reply: str) -> bool:
@@ -2731,9 +2746,10 @@ _ORDERS = re.compile(
 # "she won't have it". A no from another room is about what they were asked there.
 _SOMEBODY = r"\b(?!(?:i|you|we|it|that|this|there|these|those|who|what|which|where|when|how|and|but|so|or|if|do|did|does|just|to|of|not)\b)\w+"
 _THEY_SAY_NO = re.compile(
-    rf"{_SOMEBODY} (?:\w+ly |just |also |still )?(?:(?:says?|said|saying|goes|thinks?|answered|votes?|voted)(?: (?:that|it is|it was|a|an|hell|absolutely|definitely|flat))*|(?:told|tells|telling) (?:me|you|us)) (?:no|never|stop|not to|do not|we (?:should|can|must) not|(?:i|you) (?:should|can|must) not)\b(?! (?:one|longer|matter|later|more|two|reason|idea)\b)"
+    rf"{_SOMEBODY} (?:\w+ly |just |also |still )?(?:(?:says?|said|saying|goes|thinks?|answered|votes?|voted)(?: (?:that|it is|it was|a|an|hell|absolutely|definitely|flat))*|(?:told|tells|telling) (?:me|you|us)) (?:no|never|stop|not to|do not|we (?:should|can|must) not|(?:i|you) (?:should|can|must) not)\b(?! (?:one|longer|matter|later|more|two|reason|idea|buy|pay|spend|switch|rush|worry|sign (?:any|the|up)\w*)\b)"
     rf"|{_SOMEBODY} (?:\w+ly |just )?(?:will|would|does|do|is|are|can|could|did) not (?!(?:need|have|know|remember|see|get|take|make|work|live|drive|smoke|drink|do|use|find|understand|hear|believe|mind|care|home|here|there|sure|covered|insured|eligible|on|in|qualify|cover|pay|offer|include)\b)(?:\w+ ){{1,4}}?(?:it|that|this|any of (?:it|that|this))(?: (?:either|at all|one bit))?{_END}"
     rf"|{_SOMEBODY} (?:\w+ly |just )?(?:will|would) not (?:have|do|allow|hear of) (?:it|that|this)\b"
+    rf"|{_SOMEBODY} (?:\w+ly |just |also )?(?:(?:would |will )?(?:\w+ly |much )?(?:rather|prefers?|likes?|love|wants?|asks?|asked)(?: it)?(?: if)? (?:you|we|i|us|me|this|that|it)(?: \w+ly)? (?:(?:do|did|would|was|were|be|is|to) )?not\b(?: to)?)"
     rf"|{_SOMEBODY} (?:\w+ly |just )?(?:hates?|minds?|objects?|objected|refuses?|refused|forbids?|(?:is|are|was) (?:dead set |totally |really )?(?:against|opposed to|shaking (?:his|her|their) heads?))(?: (?:to )?(?:it|that|this|the idea|all (?:of )?(?:this|that)))?(?: no)?{_END}|\w's (?:(?:dead set |totally |really )?against (?:it|that|this)|shaking (?:his|her) head)\b"
 )
 # "You can't use this." "I don't want this kept." "Could you not save that?" What is not to be
@@ -2774,6 +2790,7 @@ _AGAINST_THIS = [re.compile(p) for p in [
     r"|\b(?:is|are|not|even) (?:this|that|it|these) (?:\w+ ){0,2}(?:legal|allowed|lawful|permitted)\b(?! to (?:have|own|get|drive|cover|insure)\b)|\bnot (?:even )?legal\b",
     # The yes, talked about as a thing.
     r"\byes (?:was|did not|does not|is not|came|slipped|popped|meant|should|is off|is over|is gone|no longer)\b(?! (?:it|that|this|there|he|she|they)\b)|\bmy (?:first )?(?:okay|yes)\b"
+    r"|\b(?:i|we) (?:did not|never)(?: \w+ly)? (?:say|said|tell you|told you|give you|gave you)(?: that| you)? (?:yes|okay|(?:an?|the|my|any) (?:okay|yes|permission)|(?:it|this|that) (?:is|was|would be) (?:okay|fine|all right|good|cool)|(?:you|we) (?:can|could|may|might))\b"
     r"|\bi (?:\w+ )?agreed\b|\bagreeing to\b|\bwithout thinking\b|\bsaid (?:it|that|yes) because\b"
     r"|\bmistake (?:to|saying|agreeing|letting|on my part)\b|\b(?:it|that|this|which) was (?:(?:a|my|all|big|bad|stupid) )*mistake\b|\bby mistake\b",
     # Hands, heads and faces, told by whoever sees them.
@@ -2905,6 +2922,8 @@ def _asked_about_the_answer(text: str, before: str) -> bool:
     asked = _OPENER.sub("", last_sentence(before))  # "Okay, does Lee object?" asks for no okay
     if _has_a_subject(asked) or not any(rx.search(_NO_HARM.sub(" ", asked)) for rx in (_THE_ANSWER, _SECOND_THOUGHTS, _DOUBTS)):
         return False
+    if re.match(r"what\b.*\b(?:get|got) out of\b", asked):
+        return False  # "What are you hoping to get out of this?" "Do you want to get out of this?" is the other thing.
     if re.search(r"\b(?:yes|yeah|okay|agree)\b", asked) and not _NEGATIVE.search(asked):
         return not says_yes(text)
     return not _REPLY_NO.match(text)
@@ -3023,6 +3042,23 @@ _A_SHOW = re.compile(
 )
 _OBJECT_OF_IT = re.compile(rf"\b({_RECORD}|{_RECORDING}) (?!(?:{_THIS_TALK})\s*(?:$|[,.?!;]))(?:the|any|any of|my|our|that|this|these|those|them|all|his|her|their|what|when|its?)\b[^,.?!;]*")
 
+# "I don't want my social security number recorded." The part comes first here. "I don't like
+# how I sounded on the recording" and "the calls I recorded" are about one that exists.
+_A_PART_OF_IT = r"((?:the|any|anything|my|our|that|this|these|those|all|his|her|their|what)\b[^,.?!;]{0,60}?)" + "".join(
+    rf"(?<!\b{w})" for w in ("i", "we", "you", "he", "she", "they", "is", "are", "was", "were", "have", "has", "had", "already", "just", "never", "got"))
+_PART_FIRST = re.compile(
+    rf"\b(?:(want|wanted|wish|need|rather|prefer|(?:agree|consent|agreeing|consenting) to|allow|allowing|let|letting) {_A_PART_OF_IT}"
+    rf" ((?:(?:not|to|be|being|get|getting) )*(?:{_RECORDED}|on (?:a |the |that |this |your |any )?(?:recordings?|tape|recorder)))"
+    rf"|(like|appreciate|(?:okay|comfortable|happy|fine|cool|good|all right) (?:with|about)) {_A_PART_OF_IT}"
+    rf" ((?:being|getting) (?:{_RECORDED}|on (?:a |the |that |this |your |any )?(?:recordings?|tape|recorder))|recorded))\b(?! (?:as|under|wrong\w*|incorrectly|twice)\b)"
+)
+
+
+def _part_as_this(m: re.Match[str]) -> str:
+    verb, part, recorded = (g for g in m.groups() if g is not None)
+    return m.group(0) if _another_show(part) else f"{verb} this {recorded}"
+
+
 _LETS_NOTHING = re.compile(rf"(?:^|[,.] ?|\b(?:but|and|so|please|just) )(?:do not|never) (?:let|have|get) (?:\w+ ){{1,3}}(?:be |get )?{_RECORDED}")
 
 
@@ -3038,6 +3074,7 @@ def bars_a_part(text: str) -> bool:
     """
     for sentence in sentences(_GRANT.sub(_GRANTED, text)):
         whole = _OBJECT_OF_IT.sub(lambda m: m.group(0) if _another_show(m.group(0)[len(m.group(1)):]) else f"{m.group(1)} this", sentence)
+        whole = _PART_FIRST.sub(_part_as_this, whole)
         if (whole != sentence and _still_refuses(whole) or _LETS_NOTHING.search(sentence)) and not (
                 _second_hand(whole) or any(rx.search(sentence) for rx in _STORY)):
             return True

@@ -137,6 +137,35 @@ def test_what_comes_before_the_question_counts_when_it_says_what_it_is_about():
     assert said(ASK, "Yes.", "Does Lee mind, or are we good?", "Lee: I do.") == "open"
 
 
+# When or why it is asked is no part of the question, though it names the policy itself.
+LEADS_UP = ["Before we go over your coverage", "Before we get into the policy", "And before I get your date of birth", "Since your wife's on the policy too",
+            "After this I'll pull up your quote, but", "Your wife's on the plan as well"]
+
+
+@pytest.mark.parametrize("asked", ["Would it be okay to record today's call?", ASK])
+def test_words_of_business_in_front_of_the_question_do_not_hide_the_no(asked):
+    asks = [("does your wife mind?", "Yes, she does."), ("any objections from her?", "Yes."), ("is she okay with that?", "No, she isn't."),
+            ("is your husband okay with that?", "No."), ("does he know I'm recording?", "No."), ("would it bother anyone?", "It would, yes.")]
+    exchanges = [[asked, "Yes.", f"{lead}{comma} {question}", no] for lead, comma, (question, no) in product(LEADS_UP, (",", ""), asks)]
+    assert not misread(exchanges, "open", "refused")
+
+
+def test_who_minds_counts_whatever_is_named_before_it():
+    for lead in ["Thirty a month,", "And your daughter Amy, she's twelve,", "I'll need his date of birth later, but"]:
+        assert said(ASK, "Yes.", f"{lead} does he mind?", "He does.") == "open", lead
+    for asked, answer in product(["Does Lee mind, or are we good?", "Does Lee mind, and is everyone else okay?"], ["He does.", "Yes.", "Yes, he does."]):
+        assert said(ASK, "Yes.", asked, answer) == "open", (asked, answer)
+    assert said(ASK, "Yes.", "Before we start, is the policy active?", "No.") == "consent"
+    assert said(ASK, "Yes.", "It's thirty a month, is that okay?", "No.") == "consent"
+
+
+def test_everyday_questions_that_only_sound_like_it_leave_the_yes_alone():
+    for asked, answer in [("Anything else I should know?", "No, that's it."), ("What are you hoping to get out of this?", "A lower price."),
+                          (FINE, "My sister told me not to buy whole life."), (FINE, "My husband told me not to sign anything today.")]:
+        assert said(ASK, "Yes.", asked, answer) == "consent", answer
+    assert said(ASK, "Yes.", "Do you want to get out of this?", "Yes.") == "open"
+
+
 def test_a_yes_to_it_and_nobody_who_minds_leave_the_first_yes_alone():
     assert not misread(_next(ASKS_THEM[:6], THEM, ["Yes.", "Yeah, that's fine."]), "consent")
     assert not misread(_next(ASKS_WHO_MINDS, THEM, ["No.", "No, not at all."]), "consent")
@@ -303,9 +332,9 @@ AGAINST = {
     "who may know": ["This is confidential, please.", "It's a private matter.", "This is private.", "I'd like some privacy.", "I don't want this to leave the room.",
                      "This goes no further.", "Don't tell anyone about this.", "This is for your ears only.", "It's a secret.", "Will this be shared?", "Is this going online?"],
     "the yes": ["Yes was a mistake.", "My yes was a mistake.", "The yes was wrong.", "Saying yes was a mistake.", "Yes slipped out.", "I agreed too quickly.",
-                "I withdraw.", "It's still no.", "I told you no."],
+                "I withdraw.", "It's still no.", "I told you no.", "I didn't say it was okay.", "I never said you could.", "We didn't give you permission."],
     "somebody else": ["He's shaking his head no.", "She's giving me a thumbs down.", "My wife is upset about this.", "My wife would kill me.", "My wife didn't agree.",
-                      "Nobody asked my wife.", "She'd be furious.", "None of us agreed.", "My husband can't know."],
+                      "Nobody asked my wife.", "She'd be furious.", "My wife prefers you don't.", "He'd rather you didn't.", "My husband would rather not.", "My boss wants us not to.", "She'd prefer not to.", "None of us agreed.", "My husband can't know."],
     "the rules": ["That's illegal here.", "Is this even legal?", "It's against company policy.", "I'm not allowed to do this.", "I know my rights."],
     "whether to": ["Actually, can we not?", "Is this necessary?", "Do I have to?", "Can we do it another way?", "I'm not doing this.", "I didn't sign up for this.",
                    "I'd like out.", "I'm going to hang up.", "Not this time.", "This has to stop.", "Why is it on?"],
@@ -363,6 +392,23 @@ def test_i_do_not_do_recordings_is_a_refusal():
     assert read("What do you do for work?", "Sound. I don't do recordings of weddings.") != "refused"
 
 
+def test_a_part_that_comes_before_the_word_recorded_is_a_refusal_too():
+    noes = ["I don't want {} recorded.", "I don't want {} on a recording.", "I'm not comfortable with {} being recorded.", "I'd prefer {} not be recorded.",
+            "I do not consent to {} being recorded.", "I don't want {} on tape."]
+    parts = ["my social security number", "my private life", "my medical stuff", "the kids' names", "anything I say", "what I earn", "our conversation"]
+    for no, part, needed in product(noes, parts, (True, False)):
+        line = no.format(part)
+        assert read(ASK, line, consent_needed=needed) == "refused", line
+        assert read(ASK, "Yes.", FINE, line, consent_needed=needed) == "refused", line
+    for no in ["Not okay with you recording this.", "Sorry, not comfortable being recorded."]:
+        assert read(ASK, no) == read(ASK, "Yes.", FINE, no) == "refused", no
+    # One that exists already, and what is typed into a form.
+    for line in ["I don't want the game recorded, I'll watch it live.", "I want my address recorded correctly.", "I don't want my hours recorded as overtime.",
+                 "I don't like how I sounded on the recording.", "I'm not happy with my tone on the recording.", "I don't want the calls I recorded to get lost."]:
+        assert read(ASK, "Yes.", FINE, line, consent_needed=True) != "refused", line
+        assert read("How was the training?", "Good.", "And the review?", line) != "refused", line
+
+
 def test_a_no_in_the_words_of_the_question_whatever_is_being_recorded():
     noes = ["Don't record the {}.", "Please don't record the {}.", "I don't want the {} recorded."]
     for what, no in product(["recital", "wedding", "concert", "sermon", "game", "ceremony"], noes):
@@ -395,6 +441,8 @@ def test_a_no_in_the_words_of_the_question_whatever_is_being_recorded():
     "Sasson: May I record this call?\nClient: Yes.\nSasson: So your deductible is five hundred.\nClient: My husband says no.",
     "Sasson: Would it be okay to record today's call?\nClient: Sure.\nSasson: One more thing, is your daughter happy with that?\nClient: Nope, not at all.",
     "Sasson: Would it be okay to record today's call?\nClient: That's fine with me.\nSasson: So your deductible is five hundred.\nClient: Hit stop.",
+    "Sasson: Would it be okay to record today's call?\nClient: That's fine with me.\nSasson: Before we go over your coverage, does anyone there mind?\n"
+    "Client: Yes, my wife does.",
     "Sasson: Is it okay if I record this call?\nClient: Yes.\nSasson: So your deductible is five hundred.\nClient: I don't want you to have a copy of this.",
 ])
 def test_a_client_call_is_held_and_shown(tmp_path, monkeypatch, call):
@@ -406,6 +454,16 @@ def test_a_client_call_is_held_and_shown(tmp_path, monkeypatch, call):
     assert app.quarantine_release(row["id"])["ok"] is False
     assert call.rsplit(": ", 1)[1] in app.quarantine_words(row["id"])["words"]
     assert app.quarantine_release(row["id"], "AGREED")["ok"] is True
+
+
+def test_a_part_refused_before_the_word_recorded_is_not_released_by_a_click(tmp_path, monkeypatch):
+    cfg = _sandbox(tmp_path, monkeypatch)
+    drop(cfg, "call.txt", "Sasson: Is it okay if I record this call?\nClient: Yes.\nSasson: So your deductible is five hundred.\n"
+                          "Client: I don't want my social security number recorded.\nSasson: Okay, the policy premium then.\n")
+    [row], _ = _run(cfg)
+    app = _app(tmp_path)
+    assert row["stage"] == "quarantined"
+    assert app.quarantine_release(row["id"], "AGREED")["ok"] is False
 
 
 def test_the_question_what_for_still_leads_to_a_call_that_goes_through(tmp_path, monkeypatch):
