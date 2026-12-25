@@ -128,7 +128,7 @@ def test_a_short_question_right_after_the_yes_is_the_same_one_again(rest):
 @pytest.mark.parametrize("asked", ["Would it be okay to record today's call?", ASK])
 def test_a_no_after_an_opener_is_heard_whatever_the_first_question_was(asked):
     questions = ["One more thing, is your daughter happy with that?", "Quick question, is Lee okay with that?", "Alright, does that work for Lee?",
-                 "I forgot to ask, does your wife know I'm recording?"]
+                 "I forgot to ask, does your wife know I'm recording?", "Which reminds me, does Lee approve?", "Is Lee up for this?"]
     assert not misread(product([asked], ["Yes.", "Go right ahead."], questions, ["Nope, not at all.", "I don't think so.", "No."]), "open", "refused")
 
 
@@ -328,7 +328,7 @@ def test_a_withdrawal_is_read_by_topic_whatever_was_said_just_before(topic, aske
     ("You mentioned a letter.", "Yes, I'm worried about it."), (FINE, "That doesn't sound right, I thought it was two fifty."), ("Your birthday is in May, right?", "That's right."),
     ("The rate went up in March.", "That's not right."), ("Do you smoke?", "I don't do that anymore."), (FINE, "I didn't know that."), (FINE, "I can't do that."),
     ("Great, let me pull up your file.", "My wife can hear you too, you're on speaker."), ("This one builds cash value.", "I don't care about that."),
-    ("It pays into the account.", "Can I withdraw money from it?"), (FINE, "I haven't thought about this much."),
+    ("It pays into the account.", "Can I withdraw money from it?"), (FINE, "I'm not familiar with this."), (FINE, "I don't really understand this."),
 ])
 def test_the_same_words_about_something_else_leave_the_yes_alone(asked, answer):
     assert said(ASK, "Yes.", asked, answer) == "consent"
