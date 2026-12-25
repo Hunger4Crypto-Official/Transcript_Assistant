@@ -2093,7 +2093,7 @@ _REVERSED = re.compile(
     r"(?:(?:no|not|never|do not|better not|maybe not|please no|please do not)\b(?! (?:problem|worries|idea|rush|doubt|kidding|wonder|matter|only|just|to mention|bad|yet)\b)|stop\b|$|[.!]$)"
 )
 _SECOND_THOUGHTS = re.compile(
-    rf"{_CHANGED_MIND.pattern}|\bon (?:second|further|reflection)\b(?: thoughts?)?|\b(?:second thoughts|thought better of|scratch that|i take (?:that|it|this) back|take back what i|better not|maybe not|rather not|rather you did not"
+    rf"{_CHANGED_MIND.pattern}|\bon (?:second|further|reflection)\b(?: thoughts?)?|\b(?:second thoughts|thought better of|scratch that|i take (?:that|it|this) back|take back (?:what i|my)|better not|maybe not|rather not|rather you did not"
     rf"|not (?:so |too |really |that |entirely |quite )?(?:sure|comfortable|happy|okay|easy|keen) (?:about|with|on) (?:it|that|this){_ENDS}|no to (?:it|that|this|the {_RECORDER})|off the record|(?:is|be|stays?|keep (?:it|this|that)) private|between us|regret (?:saying|agreeing)|should not have (?:said|agreed)|said yes too"
     rf"|(?:never|did not) (?:really |actually |even )?(?:say|said|agree|agreed) (?:yes|okay|so|to (?:it|that|this|any of this)){_ENDS}|(?:get|opt|way|back) out of (?:it|that|this|being|the {_RECORDING}))"
     rf"|{_CAUGHT_OUT.pattern}"
@@ -2210,7 +2210,7 @@ _BY_OTHER_NAMES = [(re.compile(p), to) for p, to in [
     (rf"\b(?:my|the|this|our) (?:little )?(?:mics?|microphones?) (?:is|are) (?:{_ADV})?(?:on|live|hot|open|running){_NOT_PLACED}", "the recorder is on"),
     (rf"\b(?:my|the|this|a|our) (?:little )?(?:mics?|microphones?) (on|live|running|open)\b{_NOT_PLACED}", "the recorder on"),
     (r"\b(?:the |my |this |live )*transcription is (?:on|running|going)\b|\b(?:turned|switched) on (?:the |live )*transcription\b", "the recorder is on"),
-    (rf"\b(i|we|me|us|to|just) video(?= (?:{_THIS_TALK}|it)\b)", r"\1 record"), (r"\bvideoing\b", "recording"),
+    (rf"\b(i|we|me|us|to|just) video(?= (?:{_THIS_TALK}|it)\b|\s*\?)", r"\1 record"), (r"\bvideoing\b", "recording"),
     (r"\btak(?:e|es|ing) (?:the |my |some )?notes (?:with|using) (?:an?|my|the|this) (?:\w+ )?(?:app|ai|device|gadget|tool|bot|assistant)\b", "recording this"),
     (r"\b(?:my |an |the |a |our )?(?:ai|otter|note bot|bot)(?: (?:assistant|agent|helper|app|bot))? (?:(?:has |is |will |can |could |may |might |to )?(?:join(?:s|ed|ing)?|sit(?:s|ting)? in|on|listens?|be here|dial(?:s|ed)? in))\b", "the recorder is on"),
     (r"\b(?:run|do|start|get|make|have|keep|running|doing|making|keeping) (?:a|an|the|some) (?:live |full )*transcription\b", "make a recording"),
@@ -2281,7 +2281,7 @@ _AGAIN = frozenset(
 # The same question, in words that may also belong to another one.
 _AGAIN_MAYBE = _AGAIN | frozenset(
     "confirm yes no question thoughts percent hundred real serious seriously saying say said answer clear not she he they wife husband partner spouse a or"
-    " want change changing mind decide decided think thinking feel feeling opinion can could would will does did if ask asking vote turn".split())
+    " may might shall second double check tell me let please one more time want change changing mind decide decided think thinking feel feeling opinion can could would will does did if ask asking vote turn".split())
 _ASKS_SURE = re.compile(r"\b(?:sure|positive|certain|really|definitely)\b")
 # What is asked about in one word on every call, and is nobody.
 _NO_NAME = re.compile(
@@ -2307,7 +2307,7 @@ def asks_again(text: str, names: frozenset[str]) -> str:
     if names & set(words) or asked.endswith("?"):
         if not all(w in _AGAIN or w in names for w in words) and all(
                 w in _AGAIN_MAYBE or w in names or w.isdigit() for w in words) and re.search(
-                r"\b(?:okay|fine|good|comfortable|agree|sure|confirm|yes|no|question|thoughts|percent|real|serious(?:ly)?|saying|clear|change|changing|decided?|vote)\b", asked):
+                r"\b(?:okay|fine|good|comfortable|agree|sure|confirm|yes|no|question|thoughts|percent|say|check|(?:may|can|could|might) i|real|serious(?:ly)?|saying|clear|change|changing|decided?|vote)\b", asked):
             return MAYBE
     left = [w for w in words if w not in _AGAIN and w not in names]
     if not left:
