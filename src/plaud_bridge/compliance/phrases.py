@@ -1670,7 +1670,7 @@ _REPLY_WORDS = [(kind, re.compile(rf"(?:{p})(?![\w'])")) for kind, p in [
     ("permission", rf"(?:totally|perfectly|completely|absolutely) (?:{_NICE}|comfortable|happy)"),
     ("permission", rf"(?:i am|we are) (?:(?:very|quite|totally|completely) )?(?:open|agreeable) to (?:{_YOU_RECORDING}|{_THAT})"),
     ("filler", r"(?:that is )?fair(?: enough)?"),
-    ("none", r"none(?: at all| whatsoever| here| from me| that i can think of)?|not any"),
+    ("none", r"none(?: at all| whatsoever| here| from (?:me|us|(?:my|our) (?:side|end))| that i can think of)?|not any"),
     ("no", r"no"),
     ("heard", r"i understand|we understand|understood|got it|i see|i know|i hear you|noted"),
     ("filler", r"um+|uh+|er+|mm+|hmm+|mhm+|ah+|oh|well|okay|all right|so|hey|hi|hello|pleasantry|and|then|now|at all|please|today|fine|good|great|grand|cool|perfect|haha|ha|too|also|as well|goodness|gosh|heavens|shoot"),

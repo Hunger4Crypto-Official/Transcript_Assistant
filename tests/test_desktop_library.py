@@ -440,7 +440,7 @@ def test_only_the_packaged_app_does_that(live, monkeypatch):
     _process(live, client=CLIENT_CALL)
     refused = {"id": "rec_x", "action": "release"}
     monkeypatch.setattr(live.controller, "quarantine_release",
-                        lambda _rid: {"ok": False, "error": "use run.py release"})
+                        lambda _rid, _word: {"ok": False, "error": "use run.py release"})
     assert live.call("/api/quarantine/act", refused)[1]["error"] == "use run.py release"
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert live.call("/api/quarantine/act", refused)[1]["error"] == "use plaud-bridge.exe release"

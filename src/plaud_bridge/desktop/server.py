@@ -1818,8 +1818,9 @@ async function heldWords(id){
   el.innerHTML=`<pre class="said">${esc(j.words)}</pre>
     <label class="detail" for="agreed-${esc(id)}">Read these words. If this person agreed to be recorded, type AGREED:</label>
     <div class="row"><input id="agreed-${esc(id)}" type="text" autocomplete="off">
-    <button class="small" onclick="heldAct('${esc(id)}','release',$('agreed-${esc(id)}').value)">Release</button></div>`;
-  $("agreed-"+id).focus();}
+    <button class="small">Release</button></div>`;
+  const box=$("agreed-"+id); box.focus();
+  el.querySelector("button").onclick=()=>heldAct(id,"release",box.value);}
 async function heldAct(id,action,confirm){
   const j=await POST("/api/quarantine/act",{id:id,action:action,confirm:confirm||""});
   if(!j.ok&&confirm!==undefined){alert(j.error); return;}  /* the words stay on the page */

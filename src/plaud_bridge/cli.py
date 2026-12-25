@@ -1306,12 +1306,13 @@ def cmd_release(args) -> int:
             if not confirmed:
                 return 1
 
+        detail = "released after human review"
+        if scope == "words":
+            detail += ("; the possible objection could not be shown" if not words else
+                       "; the possible objection was printed, and --yes given" if args.yes else
+                       "; the possible objection was shown and confirmed")
         try:
-            released = _release_media(
-                cfg, db, args.recording_id, scope=scope,
-                detail="released after human review" if scope != "words" else
-                       "released after the possible objection was shown and confirmed" if words else
-                       "released after human review; the possible objection could not be shown")
+            released = _release_media(cfg, db, args.recording_id, detail=detail, scope=scope)
         except (VaultError, OSError) as exc:
             print(f"not released: {exc}")
             return 1

@@ -254,6 +254,13 @@ def test_a_single_release_shows_them_and_asks_for_the_word(held, capsys, monkeyp
     assert "shown and confirmed" in _audit(cfg, rid)[0]
 
 
+def test_a_release_told_not_to_ask_is_recorded_as_one_nobody_confirmed(held, capsys):
+    cfg, rid, _app = held
+    assert _cli(cfg, "release", rid, "--yes") == 0
+    assert f"Marcus: {SAID}" in capsys.readouterr().out
+    assert "--yes given" in _audit(cfg, rid)[0] and "confirmed" not in _audit(cfg, rid)[0]
+
+
 def test_a_single_release_says_when_they_cannot_be_shown(held, capsys, monkeypatch):
     cfg, rid, _app = held
     _exchange(cfg, rid)[0].unlink()

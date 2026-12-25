@@ -52,6 +52,7 @@ CONSENT = [
     ("Sasson: Before we start, can I record this call?", "Client: S\u00ed, yes, of course you can."),
     ("Sasson: I'm going to record this, okay?", "Client: Okay, no problem lah."),
     ("Sasson: I'm recording this call for my notes. Any objection?", "Client: No, no objection from my side."),
+    ("Sasson: Any objections to me recording?", "Client: None from my side."),
     ("Sasson: I'm recording this. Is that okay?", "Client: It is okay, yes. Do what you need."),
     ("Sasson: Do I have your consent to record?", "Client: You do indeed."),
     ("Sasson: Can we record this meeting?", "Client: Yes, kindly go ahead and record."),
