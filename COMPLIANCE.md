@@ -187,7 +187,7 @@ end of the 90 seconds, on what anybody but you says:
   this still going on tape?", "do you keep a transcript?". Papers ("my driving record") and
   shows ("I record the game") are left out. "Don't record the part about my health" and "I
   don't want my social security number recorded" are refusals. What may be about a paper or an
-  app ("the claim recorded", "his name recorded on the deed", "my driving") is read by you;
+  app ("the claim recorded", "my wife's name recorded on the deed", "my driving") is read by you;
 - the device or what it makes, by whatever name, one or several: "that thing", "those
   machines", "your phone", "forget the audio". A washing machine and a CPAP are left out;
 - a no to whatever short question you ask right after the yes, whoever it names, however it

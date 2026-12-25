@@ -352,7 +352,7 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                 who == asker and ask.kind or phrases.asks_who_minds(turn.text)) and phrases.may_ask_again(turn.text, consent_needed):
             again = phrases.MAYBE  # "Hold on, is Lee fine with that?" Nothing else has come up yet.
         if again:
-            now = phrases.ask_again(turn.text)
+            now = phrases.ask_again(phrases.last_sentence(turn.text) if again == phrases.SAME else turn.text)
         if who == asker or not ask.kind or now.names_it:
             if now.kind == phrases.EXPLAINED:
                 if i and (stands.get(turns[i - 1].speaker) == phrases.AGREES or phrases.asks_about_it(turns[i - 1].text)):

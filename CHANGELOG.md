@@ -298,12 +298,13 @@ ADR-034 has the reasoning for what follows.
   that" are read by you too.
 - **"Are you retired?" / "No" after a yes is no refusal.** The word after "are you" was taken
   for a name, on every profile, and nothing in the app released the call. "Are you covered?",
-  "is that your cell?" and other plain questions are not held at all any more.
+  "is that your cell?" and most other plain questions are not held at all any more. "Is anyone
+  else with you?" / "No, just me" is read by you, and was a refusal.
 - **"I don't want my social security number recorded" is a refusal again,** and so are other
   things people say or are, named before the word: "I'm not comfortable with my health being
   recorded", "I don't want anything I say on tape". The app released these once AGREED was
-  typed. "Not okay with you recording this" needs no "I'm" in front of it. "I don't want his
-  name recorded on the deed", "the amount recorded on my bill" and "my driving" are read by
+  typed. "Not okay with you recording this" needs no "I'm" in front of it. "I don't want my
+  wife's name recorded on the deed", "the amount recorded on my bill" and "my driving" are read by
   you, and are no refusals.
 - COMPLIANCE.md says which recordings wait for a yes: those filed as client calls. One that
   was filed as Unfiled is held only by a refusal.
