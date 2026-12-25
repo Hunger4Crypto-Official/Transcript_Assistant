@@ -151,7 +151,8 @@ def test_nor_is_a_yes_to_any_objections_a_yes():
     ("Did you get my email?", "No."), ("Is this a good time?", "Not really, can you call back?"), ("Is your son still on the plan?", "No."),
     ("Is your husband joining us?", "No, he's at work."), ("Is your wife okay with the price?", "Not really."), ("Does your wife want the rider?", "She says no."),
     ("Do you have your card in front of you?", "No."), ("You're in Tampa, right?", "No, Orlando."), ("Do you have any questions before we start?", "No."),
-    ("Did you watch the game?", "Yes."), ("Do both of you drive?", "No, just me."), ("Did the agent explain it?", "He went too fast."),
+    ("Did you watch the game?", "Yes."), ("Do both of you drive?", "No, just me."),
+    ("Okay, did Ray refer you?", "He went on and on about you."), ("Did the agent explain it?", "He went too fast."),
 ])
 def test_a_question_that_says_what_it_is_about_is_not_asking_again(asked, answer):
     assert said(ASK, "Yes.", asked, answer) == "consent"
