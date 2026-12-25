@@ -293,12 +293,18 @@ ADR-034 has the reasoning for what follows.
   to buy" have been let go since.
 - **"Before we go over your coverage, does anyone there mind?" / "Yes, my wife does" is
   heard.** When or why you ask no longer counts as what the question is about, with a comma
-  or without. "My wife prefers you don't" and "I didn't say it was okay" are read by you too.
-- **"I don't want my social security number recorded" is a refusal again,** and so is any part
-  named before the word: "I'm not comfortable with my health being recorded", "I don't want
-  anything I say on tape". The app released these once AGREED was typed. "Not okay with you
-  recording this" needs no "I'm" in front of it. "I don't want his name recorded on the deed"
-  and "the amount recorded on my bill" are read by you, and are no refusals.
+  or without, and a second question in the same breath ("shall we start?") does not take its
+  place. "My wife prefers you don't", "I didn't say it was okay" and "I'm no longer okay with
+  that" are read by you too.
+- **"Are you retired?" / "No" after a yes is no refusal.** The word after "are you" was taken
+  for a name, on every profile, and nothing in the app released the call. "Are you covered?",
+  "is that your cell?" and other plain questions are not held at all any more.
+- **"I don't want my social security number recorded" is a refusal again,** and so are other
+  things people say or are, named before the word: "I'm not comfortable with my health being
+  recorded", "I don't want anything I say on tape". The app released these once AGREED was
+  typed. "Not okay with you recording this" needs no "I'm" in front of it. "I don't want his
+  name recorded on the deed", "the amount recorded on my bill" and "my driving" are read by
+  you, and are no refusals.
 - COMPLIANCE.md says which recordings wait for a yes: those filed as client calls. One that
   was filed as Unfiled is held only by a refusal.
 - **"I don't do recordings" is a refusal** when it answers you.

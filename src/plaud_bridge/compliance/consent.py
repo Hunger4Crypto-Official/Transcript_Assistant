@@ -300,7 +300,8 @@ def _listen(turns: list[_Turn], names: frozenset[str], announced_at: int | None,
                 against = phrases.turns_it_down(turn.text) and answer != phrases.AGREES or plainly and answer in (
                     phrases.DECLINES, phrases.UNSURE)
                 answer = phrases.UNSURE if against and not phrases.is_about_cover(turn.text) and not (
-                    ask.kind == phrases.MIND and phrases.nobody_minds(turn.text)) else phrases.NO_ANSWER
+                    ask.kind == phrases.MIND and phrases.nobody_minds(turn.text)) and not (
+                        phrases.nothing_to_add(asking.text, turn.text)) else phrases.NO_ANSWER
             if answer == phrases.AGREES and not _may_settle(
                     ask, asking, checking, stands.get(who, phrases.AGREES), turn, names):
                 answer = phrases.UNSURE
@@ -512,7 +513,7 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
         # Nothing is read more kindly for having come after a yes, so what would be a
         # possible objection out of nowhere is asked about here as well.
         later = "" if by_owner else (
-            (came_up or raised) and (phrases.REFUSED if phrases.bars_a_part(turn.text)
+            (came_up or raised) and (phrases.REFUSED if phrases.bars_a_part(turn.text, came_up)
                                      else phrases.wants_it_off(turn.text, before, after, consent_needed))
             or phrases.objects_unprompted(turn.text, before, after, consent_needed))
         back = came_up and not by_owner and phrases.takes_it_back(turn.text, before, after)

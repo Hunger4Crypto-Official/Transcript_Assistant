@@ -172,6 +172,30 @@ def test_words_in_front_never_hide_the_question_that_was_heard_without_them():
         assert said(ASK, "Yes.", asked, no) == "open", asked
 
 
+def test_a_no_to_any_question_of_a_turn_is_heard():
+    """"Shall we start?" after it does not take the place of "is your wife okay with that?"."""
+    asks = [("Lee, are you okay with that too", "No, I'm not."), ("Is your wife okay with that", "No, she isn't."), ("Is that okay with everybody there", "No, it's not."),
+            ("Are you still okay with that", "No, I'm not."), ("Does your wife mind", "She does."), ("Is everyone okay with that", "No, my wife isn't.")]
+    after = [", shall we start?", "? Shall we start?", ", should I get her on the line?", "? Anything else I should know?", ", is there anything else I should know?"]
+    assert not misread(([ASK, "Yes.", ask + then, no] for (ask, no), then in product(asks, after)), "open", "refused")
+    for asked, no in [("Does Lee mind, or is he okay with it?", "Yes."), ("Does Lee mind, or is he okay with it?", "No."), ("Anything else I should know?", "My wife isn't okay with it."),
+                      ("Anything else I should know?", "Not everyone here agreed."), ("It's not expensive, does your wife mind?", "Yes, she does.")]:
+        assert said(ASK, "Yes.", asked, no) == "open", (asked, no)
+    assert said(ASK, "Yes.", "Is that okay? Do you smoke?", "No.") == "consent"
+    for lead, no in product(["Oh, ", "One more, ", "Sorry, one more, ", "Last one, ", "And before we start, ", "Real quick, "], ["No.", "Definitely not.", "I'm afraid not."]):
+        assert said(ASK, "Yes.", f"{lead}and your wife?", no) == "open", (lead, no)
+
+
+def test_an_ordinary_question_and_a_no_are_never_a_refusal():
+    """"Are you retired?" "No." The word after "are you" was taken for a name."""
+    asks = ["Are you retired?", "Are you diabetic?", "Are you married?", "Are you covered?", "Are you the policyholder?", "Are you busy?", "Have you moved?", "Is that your cell?",
+            "Is it still on Oak Street?", "Can I put you on hold?", "Do you have a will?", "After the surgery how is that going?"]
+    for asked, lead, no in product(asks, ("", "Great. "), ("No.", "No, not really.")):
+        assert said(ASK, "Yes.", lead + asked, no) == read(ASK, "Yes.", lead + asked, no) == "consent", lead + asked
+    assert read(ASK, "Yes.", "Great. Are you happy with them?", "No.") != "refused"
+    assert said(ASK, "Yes.", "And you, Lee?", "Lee: No.") == "refused"
+
+
 @pytest.mark.parametrize(("asked", "answer"), [
     ("If I send it Friday, is that okay?", "No, I'm away."), ("If we meet Tuesday, is that okay with your wife?", "No, she works."), ("After the accident, is everyone okay?", "No, my wife broke her arm."),
     ("Since the rate went up, are you still happy with them?", "No."), ("When I send the bill, is quarterly okay?", "No, monthly."), ("After lunch, are you free?", "No."),
@@ -186,7 +210,8 @@ def test_everyday_questions_that_only_sound_like_it_leave_the_yes_alone():
         assert said(ASK, "Yes.", asked, answer) == "consent", answer
     for asked in ["Do you want to get out of this?", "What, you want to get out of this?", "So what, do you want to get out of this?", "What made you want to get out of this?"]:
         assert said(ASK, "Yes.", asked, "Yes, please.") == "open", asked
-    for line in ["My wife told me not to switch that on.", "My lawyer told me not to sign up for this.", "My lawyer said not to sign any releases.", "My lawyer said never buy into that."]:
+    for line in ["My wife told me not to switch that on.", "My lawyer told me not to sign up for this.", "My lawyer said not to sign any releases.", "My lawyer said never buy into that.",
+                 "My wife told me not to sign the consent form.", "My lawyer told me not to sign anything or talk to anyone.", "My wife told me not to switch my camera on."]:
         assert said(ASK, "Yes.", FINE, line) == "open", line
     for line in ["My wife prefers you don't call before nine.", "I didn't say it was okay to drop it.", "My son likes it not too hot."]:
         assert said(ASK, "Yes.", FINE, line) == "consent", line
@@ -365,7 +390,8 @@ AGAINST = {
     "whether to": ["Actually, can we not?", "Is this necessary?", "Do I have to?", "Can we do it another way?", "I'm not doing this.", "I didn't sign up for this.",
                    "I'd like out.", "I'm going to hang up.", "Not this time.", "This has to stop.", "Why is it on?"],
     "no words anybody listed": ["I'm not so sure about this now.", "I'm not into this.", "I'm against it.", "This feels wrong.", "This isn't for anyone else.",
-                                "I can't trust this.", "Nobody should be keeping this.", "I'm having doubts.", "They could use this against me."],
+                                "I can't trust this.", "Nobody should be keeping this.", "I'm no longer okay with that.", "I don't think I'm comfortable with this.", "I'm not sure I'm okay with it.", "I hate this.",
+                                "I don't think that's okay.", "I don't think we should do that.", "I'm having doubts.", "They could use this against me."],
 }
 
 
@@ -421,14 +447,16 @@ def test_i_do_not_do_recordings_is_a_refusal():
 def test_a_part_that_comes_before_the_word_recorded_is_a_refusal_too():
     noes = ["I don't want {} recorded.", "I don't want {} on a recording.", "I'm not comfortable with {} being recorded.", "I'd prefer {} not be recorded.",
             "I do not consent to {} being recorded.", "I don't want {} on tape."]
-    parts = ["my social security number", "my private life", "my medical stuff", "the kids' names", "anything I say", "what I earn", "our conversation", "my wedding plans", "anything about my practice",
+    parts = ["my social security number", "my private life", "my medical stuff", "the kids' names", "anything I say", "what I earn", "our conversation", "anything about my practice",
              "a word of this"]
     for no, part, needed in product(noes, parts, (True, False)):
         line = no.format(part)
         assert read(ASK, line, consent_needed=needed) == "refused", line
         assert read(ASK, "Yes.", FINE, line, consent_needed=needed) == "refused", line
     for no in ["Not okay with you recording this.", "Sorry, not comfortable being recorded.", "And not okay with you recording my wife.", "Not okay with recording this.",
-               "I'm not comfortable with my health being recorded as well.", "I don't want my health recorded as we talk.", "I don't want to have my health recorded."]:
+               "I'm not comfortable with my health being recorded as well.", "I don't want my health recorded as we talk.", "I don't want to have my health recorded.",
+               "I don't want my social security number recorded anywhere.", "I'm not comfortable with my medical stuff being recorded on your phone.", "I don't want my health recorded if that's okay.",
+               "I'm not comfortable having my medical history recorded.", "Don't let my date of birth be recorded."]:
         assert read(ASK, no) == read(ASK, "Yes.", FINE, no) == "refused", no
     # One that exists already, and what is typed into a form.
     for line in ["I don't want the game recorded, I'll watch it live.", "I want my address recorded correctly.", "I don't want my hours recorded as overtime.",
@@ -436,9 +464,17 @@ def test_a_part_that_comes_before_the_word_recorded_is_a_refusal_too():
                  "I'm not happy with the amount recorded on my bill.", "I don't want my husband's name recorded on the deed.", "I don't want my payment recorded late again.",
                  "My mom didn't want her weight recorded.", "I didn't want my time recorded, I was slow.", "I don't want my fingers on the tape.", "I don't want the video my brother recorded.",
                  "I don't want my kids to forget his voice so I had him on tape.", "I don't want my daughter's third grade piano recital recorded.",
+                 "I don't want my driving recorded.", "We don't want the claim recorded, we'll just pay the body shop.", "I don't like my knee being taped.", "I don't like my breaks being recorded.",
                  "Not up for recording tonight, my throat hurts.", "Not interested in recording anymore, we just play live."]:
         assert read(ASK, "Yes.", FINE, line, consent_needed=True) != "refused", line
         assert read("How was the training?", "Good.", "And the review?", line) != "refused", line
+
+
+def test_a_part_is_refused_only_once_recording_came_up():
+    for asked, answer in [("Is Dad bringing the camcorder?", "Yes, but she doesn't want her labor on tape."), ("How did your sales call go?", "He doesn't want his numbers on tape, so I took notes."),
+                          ("How was class online?", "Fine, but I don't like my room being on camera.")]:
+        for needed in (True, False):
+            assert read(asked, answer, consent_needed=needed) != "refused", answer
 
 
 def test_your_own_offer_to_stop_is_no_refusal():
