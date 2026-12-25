@@ -211,6 +211,10 @@ ADR-034 has the reasoning for what follows.
   no longer passed over: it may be fine to stop. "Please do" is a refusal.
 - **"I want you to erase this conversation" is reported,** and "I won't be recorded
   as absent" is no longer a refusal.
+- **The words are kept even if the passphrase came later.** A call held for a possible
+  objection while no passphrase was set could never be released in the app. Both runs
+  say the words are missing now, and the first one with the passphrase reads them from
+  the original again.
 - **A yes can be taken back later.** "Actually, can you turn it off?" was ignored when
   a sentence of business came between it and the yes. It is a refusal until the opening
   window closes. "Actually, no", "can we pause it?" and the like cancel the yes and are

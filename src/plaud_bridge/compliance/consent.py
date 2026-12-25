@@ -32,6 +32,10 @@ from . import phrases
 
 log = get("consent")
 
+# In the reasons of every hold a possible objection caused, and of no other.
+MAY_BE_AN_OBJECTION = "may be an objection to being recorded"
+
+
 @dataclass
 class ConsentResult:
     announced: bool = False
@@ -446,15 +450,15 @@ def _read(result: ConsentResult, turns: list[_Turn], open_turns: list[_Turn],
     if result.doubtful:
         # When, not what: this note reaches the plaintext audit trail.
         result.notes.append(
-            "something said in the opening window may be an objection to being recorded, "
+            f"something said in the opening window {MAY_BE_AN_OBJECTION}, "
             f"around {result.doubtful_time}. It was not clear enough to be read as one, and it "
             "is not consent. Listen to it before deciding"
         )
     elif result.unread:
         result.notes.append(
             f"the recording came up in the opening window, around {result.doubtful_time}, and what "
-            "was said back is not a reply this can read, so it may be an objection to being "
-            "recorded. Read it before deciding"
+            f"was said back is not a reply this can read, so it {MAY_BE_AN_OBJECTION}. "
+            "Read it before deciding"
         )
     if not result.announced:
         if announced_by_other:

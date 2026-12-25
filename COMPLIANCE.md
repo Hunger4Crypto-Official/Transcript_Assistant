@@ -182,7 +182,9 @@ place are possible objections:
   `--release-all` leaves these where they are. The audit log records that the words
   were shown. If they cannot be shown, because the vault is locked or an earlier
   version held the recording without keeping them, the app does not release it: listen
-  to it, then use `run.py release <id>`. The words are kept in the vault and go when
+  to it, then use `run.py release <id>`. A recording held while no passphrase was set
+  has no words kept yet, and the run says so. Set the passphrase and run again: they are
+  read from the original once more, on this computer, before it is put away. The words are kept in the vault and go when
   the recording is released, forgotten, or expires.
 - **On every other profile** the recording is processed, and the run tells you, in the
   app and on the command line, that somebody may have objected, when, what was said,

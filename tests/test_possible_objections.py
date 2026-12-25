@@ -21,13 +21,16 @@ import pytest
 
 from _fixtures import build_sandbox, drop
 from plaud_bridge.archive import Archive
+from plaud_bridge.audio.prepare import AudioChunk
 from plaud_bridge.cli import _print_problems, main
+from plaud_bridge.compliance.consent import ConsentResult
 from plaud_bridge.compliance.retention import RetentionSweeper
 from plaud_bridge.db import Database
 from plaud_bridge.desktop.controller import AppController
 from plaud_bridge.desktop.server import AppServer
 from plaud_bridge.llm.base import LLMResponse
-from plaud_bridge.pipeline import Pipeline
+from plaud_bridge.models import Recording, Segment, Transcript
+from plaud_bridge.pipeline import Pipeline, PipelineError
 
 ASKED = "I'm recording this. Weird, right?"
 SAID = "Honestly it gives me the ick."
@@ -237,6 +240,87 @@ def test_a_failure_to_keep_them_is_said(tmp_path, monkeypatch):
     row, problems = _run(cfg)
     assert row["stage"] == "quarantined"
     assert any("could not be stored: the disk is full." in p for p in problems)
+
+
+def _held_without_a_passphrase(tmp_path, monkeypatch, name="call.txt"):
+    cfg = _sandbox(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "")
+    drop(cfg, name, f"Sasson: {ASKED}\nMarcus: {SAID}\n{REST}")
+    row, problems = _run(cfg)
+    assert row["stage"] == "quarantined" and _exchange(cfg, row["id"]) == []
+    return cfg, row["id"], problems
+
+
+def test_words_that_could_not_be_kept_are_read_again_once_there_is_a_passphrase(tmp_path, monkeypatch):
+    cfg, rid, problems = _held_without_a_passphrase(tmp_path, monkeypatch)
+    assert any("could not be kept to show you" in p for p in problems)
+    assert any("could not be kept to show you" in p for p in _run(cfg)[1]), "the second run said nothing"
+
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-test-passphrase")
+    assert _run(cfg)[1] == []
+    app = AppController(base_dir=tmp_path, template_dir=tmp_path / "config")
+    assert f"Marcus: {SAID}" in app.quarantine_words(rid)["words"]
+    assert _files_with(cfg, SAID) == []
+    db = Database(cfg.path("database"))
+    try:
+        due = {a["kind"]: a["expires_at"] for a in db.artifacts_for(rid)}
+        assert due["exchange"] == due["source"] is not None
+    finally:
+        db.close()
+    assert app.quarantine_release(rid, "AGREED")["ok"] is True
+    assert _run(cfg)[0]["stage"] == "complete"
+
+
+@pytest.mark.parametrize("why", ["cannot be read", "reads differently"])
+def test_words_that_cannot_be_read_again_are_said_to_be_gone(tmp_path, monkeypatch, why):
+    cfg, rid, _ = _held_without_a_passphrase(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-test-passphrase")
+    if why == "cannot be read":
+        def broken(*_args):
+            raise PipelineError("cannot read call.txt: gone.")
+        monkeypatch.setattr(Pipeline, "_load_text", broken)
+    else:
+        monkeypatch.setattr("plaud_bridge.pipeline.detect_consent", lambda *_a, **_k: ConsentResult())
+    row, problems = _run(cfg)
+    assert row["stage"] == "quarantined" and _exchange(cfg, rid) == []
+    assert any("could not be read again" in p and f"run.py release {rid}" in p for p in problems)
+
+
+def test_words_that_still_cannot_be_stored_are_not_reported_as_kept(tmp_path, monkeypatch):
+    from plaud_bridge.storage.vault import Vault, VaultError
+
+    def full(*_args, **_kw):
+        raise VaultError("the disk is full.")
+
+    cfg, rid, _ = _held_without_a_passphrase(tmp_path, monkeypatch)
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-test-passphrase")
+    monkeypatch.setattr(Vault, "write_stream", full)
+    assert any("could not be kept to show you" in p for p in _run(cfg)[1]) and _exchange(cfg, rid) == []
+
+
+def test_audio_is_read_again_on_this_computer_and_only_its_opening(tmp_path, monkeypatch):
+    """Its name permits the cloud. Somebody in it may have objected, so that is not asked."""
+    cfg = _sandbox(tmp_path, monkeypatch)
+    pipe = Pipeline(cfg)
+    seen = {}
+
+    def heard(chunks, _cfg, _glossary, local_only=False):
+        seen.update(starts=[c.start for c in chunks], local_only=local_only)
+        return Transcript(segments=[Segment(0.0, 3.0, ASKED, "Sasson"), Segment(4.0, 7.0, SAID, "Marcus")])
+
+    monkeypatch.setattr(pipe.audio, "normalise", lambda path, work: (path, 3600.0))
+    monkeypatch.setattr(pipe.audio, "chunk", lambda src, work, duration: [
+        AudioChunk(i, src, i * 60.0, 60.0, 0.0) for i in range(60)])
+    monkeypatch.setattr("plaud_bridge.pipeline.transcribe", heard)
+    monkeypatch.setattr("plaud_bridge.pipeline.diarize", lambda _src, segments, _cfg: segments)
+    monkeypatch.setattr("plaud_bridge.pipeline.named_for_cloud", lambda *_a, **_k: (True, "named"))
+    try:
+        held = Recording(id="rec_held", source_name="insurance call.mp3", kind="audio")
+        words = pipe._words_again(held, tmp_path / "insurance call.mp3")
+    finally:
+        pipe.close()
+    assert words == f"00:00 Sasson: {ASKED}\n00:04 Marcus: {SAID}"
+    assert seen == {"starts": [0.0, 60.0], "local_only": True}
 
 
 # =========================================================================

@@ -31,6 +31,7 @@ from .asr.confidence import Assessment, assess, prompt_warning
 from .audio import AudioError, AudioPreparer
 from .audio.prepare import probe_created
 from .compliance import ComplianceGate, RetentionSweeper
+from .compliance.consent import MAY_BE_AN_OBJECTION, detect_consent
 from .config import Config
 from .correct import apply_corrections
 from .dates import FROM_PERSON, in_words, recorded_when
@@ -58,6 +59,11 @@ log = get("pipeline")
 
 # Between a sentence in `Pipeline.problems` and the words it is about.
 WHAT_WAS_SAID = "\nWhat was said:\n"
+WORDS_LATER = (
+    "{name} may have an objection in it, and what was said could not be kept to show you. Until "
+    "it is, the app does not release this recording. The next run that can store the original "
+    "reads the words from it again."
+)
 
 
 class PipelineError(RuntimeError):
@@ -340,17 +346,25 @@ class Pipeline:
         return rec
 
     # ---- stages ---------------------------------------------------------
-    def _transcribe_audio(self, rec: Recording, path: Path, work_dir: Path) -> None:
+    def _transcribe_audio(self, rec: Recording, path: Path, work_dir: Path,
+                          opening_only: float = 0.0) -> None:
+        """
+        Turn audio into a corrected transcript. `opening_only` is how many seconds of it
+        to read, and then never in the cloud: somebody in it may have objected.
+        """
         normalised, duration = self.audio.normalise(path, work_dir)
         rec.duration_seconds = duration
         rec.stage = Stage.PREPARED
 
-        local_only, why = self._asr_local_only(path)
+        local_only, why = ((True, "only its opening, to show what may be an objection")
+                           if opening_only else self._asr_local_only(path))
         log.info("ASR locality for %s: %s (%s)",
                  path.name, "local-only" if local_only else "cloud permitted", why)
         self.db.audit("asr_locality", f"local_only={local_only}: {why}", rec.id)
 
         chunks = self.audio.chunk(normalised, work_dir, duration)
+        if opening_only:
+            chunks = [c for c in chunks if c.start <= opening_only]
         rec.transcript = transcribe(chunks, self.cfg, self.cfg.glossary, local_only=local_only)
         rec.total_cost_usd += rec.transcript.cost_usd
         rec.stage = Stage.TRANSCRIBED
@@ -863,6 +877,8 @@ class Pipeline:
         if self._hold_original(rec, path, until):
             self._hold_words(rec, until)
             return True
+        if rec.compliance.exchange:
+            self.problems.append(WORDS_LATER.format(name=rec.source_name))
         self.db.audit(
             "held_original_not_stored",
             f"{path.name} is held, but its original could not be stored and is still "
@@ -894,10 +910,49 @@ class Pipeline:
         until = (datetime.fromisoformat(min(dated)) if dated
                  else self.retention.held_until(self._governing(held)))
         why = self.cfg.path("quarantine") / held.id / "WHY.md"
-        if self._hold_original(held, path, until) and until and not dated and why.is_file():
+        missing = any(MAY_BE_AN_OBJECTION in reason for reason in held.compliance.reasons) and not any(
+            a["kind"] == "exchange" for a in self.db.artifacts_for(held.id))
+        ready = self.vault.ready()[0]
+        if missing and ready:
+            held.compliance.exchange = self._words_again(held, path)
+        stored = self._hold_original(held, path, until)
+        if missing and (not ready or held.compliance.exchange and not stored):
+            self.problems.append(WORDS_LATER.format(name=held.source_name))
+        elif missing:
+            self._hold_words(held, until)
+        if stored and until and not dated and why.is_file():
             kept = [line for line in why.read_text(encoding="utf-8").splitlines()
                     if not line.startswith(_DUE)]
             why.write_text("\n".join(kept).rstrip() + "\n" + _due_note(until), encoding="utf-8")
+
+    def _words_again(self, held: Recording, path: Path) -> str:
+        """
+        What was said when somebody may have objected, read from the original once more.
+
+        Nothing else of a held recording's transcript is kept, so when the words could not
+        be stored at the time, because the vault was locked, this is the only way back to
+        them. Audio is read on this computer whatever its name permits.
+        """
+        again = Recording(id=held.id, source_name=held.source_name, kind=held.kind)
+        work_dir = self.cfg.path("work") / scratch_name(held.id)
+        try:
+            if held.kind == "audio":
+                self._transcribe_audio(again, path, work_dir, opening_only=self.gate.window)
+            else:
+                self._load_text(again, path)
+            words = detect_consent(again.transcript, self.gate.window,
+                                   self.cfg.get("diarization.owner_label"), consent_needed=True).exchange
+            why = "" if words else "it reads differently now. "
+        except (AudioError, ASRError, PipelineError, OSError) as exc:
+            words, why = "", f"{exc} "
+        finally:
+            AudioPreparer.cleanup(work_dir)
+        if not words:
+            self.problems.append(
+                f"{held.source_name} may have an objection in it, and what was said was not kept and "
+                f"could not be read again: {why}The app does not release it. Listen to it, then use: "
+                f"run.py release {held.id}")
+        return words
 
     def _hold_original(self, rec: Recording, path: Path, until: datetime | None) -> bool:
         """

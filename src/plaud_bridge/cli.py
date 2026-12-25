@@ -52,6 +52,7 @@ from .ask import ask, save_answer
 from .brief import build_brief
 from .brief import render as render_brief
 from .compliance import RetentionSweeper
+from .compliance.consent import MAY_BE_AN_OBJECTION
 from .config import Config, ConfigError
 from .db import Database
 from .digest import DigestBuilder, DigestOptions, fmt_value, left_out, to_html
@@ -1371,7 +1372,7 @@ def _classify_verdict(consent_status: str, reasons: list[str]) -> tuple[str, str
     joined = " ".join(reasons)
     if consent_status == "refused" or "objected to being recorded" in joined:
         return _CLASS_REFUSAL, "a party objected to being recorded"
-    if "may be an objection to being recorded" in joined:
+    if MAY_BE_AN_OBJECTION in joined:
         return _CLASS_DOUBT, "somebody may have objected to being recorded"
     if "set to false" in joined:
         line = next((r for r in reasons if "set to false" in r), "")
