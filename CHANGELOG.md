@@ -259,6 +259,8 @@ ADR-034 has the reasoning for what follows.
   never heard ("what were you asking me?"). Each let a client call through.
 - **"Are you sure?" confirms the last thing said.** After "that wasn't a yes" or "hmm", a yes
   to it was consent. Now only a question that asks to record settles it.
+- **A yes to recording a part is not a yes to all of it.** "Can I record just the first
+  part?" / "Yes" holds the call.
 - **A television named nearby excuses nobody's objection.** "The radio's off. I object to
   this." is a refusal, and "I'll turn the TV off, you turn that off" is read by a person.
 - **"Don't record this class" is a refusal when you asked to record the class,** on every

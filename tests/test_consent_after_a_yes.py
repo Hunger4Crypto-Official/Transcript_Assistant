@@ -167,6 +167,14 @@ def test_only_a_question_that_asks_to_record_settles_it():
     assert read("Can I record?", "Hmm.", "Is that okay?", "Yes, that's fine.", consent_needed=True) == "consent"
 
 
+def test_a_yes_to_recording_a_part_is_not_one_to_all_of_it():
+    for ask in ("Is it okay if I record only the first part?", "Can I record just the beginning?", "May I record just this bit?"):
+        assert read(ask, "Yes, that's fine.", consent_needed=True) == "open", ask
+        assert read(ask, "No.", consent_needed=True) == read("Can I record this?", "No.", consent_needed=True), ask
+        assert after_a_yes("Wonderful.", "That wasn't a yes.", ask, "Yes.") == "open", ask
+    assert read("Can I record this, just for my notes?", "Yes.", consent_needed=True) == "consent"
+
+
 # =========================================================================
 # Something else named beside it
 # =========================================================================

@@ -2388,6 +2388,16 @@ def points(text: str) -> bool:
     return bool(re.search(r"\b(?:that|this|it)\b", last_sentence(text)))
 
 
+_ONLY_A_PART = re.compile(
+    r"\b(?:only|just)\b[^.?!;]{0,40}\b(?:parts?|bits?|sections?|half|beginning|start|end|intro|summary|minutes?|seconds?)\b"
+    r"|\b(?:parts?|bits?|sections?|half|beginning|start|intro) (?:only|of (?:it|this|the (?:call|conversation|meeting)))\b")
+
+
+def asks_for_a_part(text: str) -> bool:
+    """"Is it okay if I record only the first part?" A yes to that is no yes to the rest, which is recorded too."""
+    return any(_ONLY_A_PART.search(s) and (raises_recording(s) or permission_question(s)) for s in sentences(text))
+
+
 def leaves_it_be(reply: str, names: frozenset[str] = frozenset()) -> bool:
     """
     Whether somebody who has already agreed adds nothing that could be second thoughts,

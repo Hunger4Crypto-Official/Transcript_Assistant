@@ -80,7 +80,8 @@ The consent detector scans the first 90 seconds for three things:
    not answer that: a no there is a refusal, and an unclear answer is reported. A yes to
    "are you sure?", "is it the recording?" or "all good?" confirms the last thing they
    said, so it counts only when that was a clear yes. After "that wasn't a yes" or "hmm",
-   ask to record again, in those words. "Is that okay with you?" gets you a cleaner
+   ask to record again, in those words. A yes to "can I record just the first part?" is
+   not consent, because all of it was recorded. "Is that okay with you?" gets you a cleaner
    recording than "do you mind?".
 
 All three are required on a profile that requires consent. You agreeing with yourself does not count, and there is

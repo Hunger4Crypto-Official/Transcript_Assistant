@@ -234,8 +234,11 @@ def _may_settle(ask: phrases.Ask, asking: _Turn, checking: bool, stands: str, tu
 
     "Are you sure?" and "all good?" confirm the last thing they said, so a yes to one counts
     only when that was a yes. "Is that okay?" may be about their hesitation as well. A
-    question that asks to record, or a yes that says so, stands by itself.
+    question that asks to record, or a yes that says so, stands by itself, unless it asked
+    for a part: all of it was recorded.
     """
+    if phrases.asks_for_a_part(asking.text):
+        return False
     if stands == phrases.AGREES or phrases.allows_it(turn.text, names):
         return True
     if checking:
