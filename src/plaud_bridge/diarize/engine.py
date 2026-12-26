@@ -22,9 +22,12 @@ from pathlib import Path
 from ..logging_setup import get
 from ..models import Segment
 from ..runtime import is_offline, resolve_local_model
+from . import library
 from .voiceprint import named_speakers
 
 log = get("diarize")
+
+DEFAULT_MODEL = "pyannote/speaker-diarization-community-1"
 
 _PIPELINE_CACHE: dict[str, object] = {}
 
@@ -38,14 +41,12 @@ def _available(cfg) -> tuple[bool, str]:
         return False, "disabled in config"
     if cfg.get("diarization.provider", "pyannote") != "pyannote":
         return False, "no diarization provider configured"
-    try:
-        import pyannote.audio  # noqa: F401
-    except ImportError:
-        return False, "pyannote.audio is not installed (pip install pyannote.audio)"
+    if why := library.problem():
+        return False, why
     # A token is only needed to DOWNLOAD the model. Once the weights are on
     # disk, requiring one would make offline diarization impossible for no
     # reason.
-    model = cfg.get("diarization.pyannote.model", "pyannote/speaker-diarization-3.1")
+    model = cfg.get("diarization.pyannote.model", DEFAULT_MODEL)
     _target, local = resolve_local_model(cfg, model, "diarization")
     if local:
         return True, "ready (local weights)"
@@ -61,10 +62,10 @@ def _available(cfg) -> tuple[bool, str]:
 
 
 def _load_pipeline(cfg):
+    library.no_reporting()
     from pyannote.audio import Pipeline
 
-    model = cfg.get("diarization.pyannote.model", "pyannote/speaker-diarization-3.1")
-    token_env = cfg.get("diarization.pyannote.hf_token_env", "HUGGINGFACE_TOKEN")
+    model = cfg.get("diarization.pyannote.model", DEFAULT_MODEL)
     if model in _PIPELINE_CACHE:
         return _PIPELINE_CACHE[model]
 
@@ -73,9 +74,7 @@ def _load_pipeline(cfg):
     if local:
         pipe = Pipeline.from_pretrained(target)
     else:
-        pipe = Pipeline.from_pretrained(
-            target, use_auth_token=os.environ.get(token_env, "").strip() or None
-        )
+        pipe = Pipeline.from_pretrained(target, **library.token(cfg))
 
     device_pref = cfg.get("diarization.pyannote.device", "auto")
     try:
@@ -98,6 +97,15 @@ def _dominant_speaker(segments: list[Segment]) -> str | None:
     return max(totals, key=totals.get) if totals else None
 
 
+def _speaker_bounds(cfg) -> dict[str, int]:
+    """How many voices to look for, as far as the config says."""
+    wanted = {
+        "min_speakers": cfg.get("diarization.min_speakers"),
+        "max_speakers": cfg.get("diarization.max_speakers"),
+    }
+    return {name: int(value) for name, value in wanted.items() if value}
+
+
 def speaker_turns(audio_path: Path, cfg) -> list[Segment]:
     """
     Who spoke when, with no transcript involved.
@@ -111,20 +119,8 @@ def speaker_turns(audio_path: Path, cfg) -> list[Segment]:
     if not ok:
         raise DiarizationError(why)
 
-    pipe = _load_pipeline(cfg)
-    kwargs = {}
-    min_s = cfg.get("diarization.min_speakers")
-    max_s = cfg.get("diarization.max_speakers")
-    if min_s:
-        kwargs["min_speakers"] = int(min_s)
-    if max_s:
-        kwargs["max_speakers"] = int(max_s)
-
-    annotation = pipe(str(audio_path), **kwargs)
-    return [
-        Segment(start=turn.start, end=turn.end, text="", speaker=str(label))
-        for turn, _, label in annotation.itertracks(yield_label=True)
-    ]
+    found = library.turns(_load_pipeline(cfg), audio_path, **_speaker_bounds(cfg))
+    return [Segment(start=start, end=end, text="", speaker=label) for start, end, label in found]
 
 
 def diarize(audio_path: Path, segments: list[Segment], cfg) -> list[Segment]:
@@ -142,20 +138,7 @@ def diarize(audio_path: Path, segments: list[Segment], cfg) -> list[Segment]:
         return segments
 
     try:
-        pipe = _load_pipeline(cfg)
-        kwargs = {}
-        min_s = cfg.get("diarization.min_speakers")
-        max_s = cfg.get("diarization.max_speakers")
-        if min_s:
-            kwargs["min_speakers"] = int(min_s)
-        if max_s:
-            kwargs["max_speakers"] = int(max_s)
-
-        annotation = pipe(str(audio_path), **kwargs)
-        turns = [
-            (turn.start, turn.end, str(label))
-            for turn, _, label in annotation.itertracks(yield_label=True)
-        ]
+        turns = library.turns(_load_pipeline(cfg), audio_path, **_speaker_bounds(cfg))
     except Exception as exc:  # noqa: BLE001
         log.warning("diarization failed, continuing without speaker labels: %s", exc)
         for seg in segments:

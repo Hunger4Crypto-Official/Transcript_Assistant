@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import socket
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -82,7 +82,7 @@ class Bench:
             source_path=f"/inbox/{recording_id}.txt",
             content_hash=f"hash-{recording_id}",
             kind="text",
-            recorded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+            recorded_at=datetime.now(UTC) - timedelta(days=days_ago),
         )
         rec.transcript = Transcript(segments=[Segment(0.0, 2.0, "spoken words", "Sasson")])
         rec.routes = [RouteMatch(profile_id=profile_id, confidence=0.9)]
@@ -402,7 +402,7 @@ def test_a_scoped_query_does_not_leak_a_co_routed_personal_commitment(bench):
     rec = Recording(
         id="rec_corouted", source_name="rec_corouted.txt",
         source_path="/inbox/rec_corouted.txt", content_hash="hash-co", kind="text",
-        recorded_at=datetime.now(timezone.utc),
+        recorded_at=datetime.now(UTC),
     )
     rec.transcript = Transcript(segments=[Segment(0.0, 2.0, "spoken words", "Sasson")])
     rec.routes = [RouteMatch(profile_id="husband", confidence=0.95),

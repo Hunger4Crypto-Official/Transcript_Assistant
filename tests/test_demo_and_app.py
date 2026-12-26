@@ -211,3 +211,31 @@ def test_the_page_offers_the_samples_and_the_palette():
     for fn in ("function openPalette()", "function runPalette(", "function paletteKey("):
         assert fn in _PAGE
     assert "Ctrl-K" in _PAGE
+
+
+def test_the_samples_show_the_gate_working_with_no_routing_model_at_all(tmp_path, monkeypatch):
+    """
+    The app's default: cloud brain, no local model. Routing may not use a cloud
+    model, so it runs on keywords, and both client calls used to be filed under
+    a profile that never asks about consent. Nothing is stubbed here.
+    """
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("PLAUD_BRIDGE_PASSPHRASE", "a-long-enough-desktop-passphrase")
+    app = AppController(base_dir=tmp_path / "home", template_dir=ROOT / "config")
+    app.install_samples()
+    summary = app.process(Brain.CLOUD)
+    assert (summary["quarantined"], summary["processed"], summary["failed"]) == (1, 3, 0), summary
+
+    db = Database(app.load_config(Brain.CLOUD).path("database"))
+    try:
+        rows = {r["source_name"]: r for r in db.query(limit=10)}
+    finally:
+        db.close()
+    held = rows[demo.NO_CONSENT_CALL.filename]
+    assert held["stage"] == "quarantined" and held["governing_profile"] == "insurance_agent"
+    consented = rows[demo.CLIENT_CALL.filename]
+    assert consented["stage"] == "complete" and consented["governing_profile"] == "insurance_agent"
+    assert consented["consent_status"] == "detected"
+
+    [entry] = app.quarantine()
+    assert "could not classify" in entry["reason"], entry

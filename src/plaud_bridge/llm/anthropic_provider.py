@@ -95,7 +95,7 @@ class AnthropicLLM(LLMProvider):
                 max_retries=self.retries,
             )
         except HttpError as exc:
-            raise LLMError(f"anthropic request failed: {exc} :: {exc.body[:300]}") from exc
+            raise LLMError(f"anthropic request failed: {exc.explained}") from exc
 
         text = "".join(
             block.get("text", "")

@@ -34,10 +34,11 @@ but marked, because you are not a contact in your own address book.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import viz
@@ -46,6 +47,7 @@ from .episodes import _STOP
 from .followups import FollowUp, FollowUpError, sort_key
 from .followups import collect as collect_followups
 from .logging_setup import get
+from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
 
 log = get("people")
@@ -201,7 +203,7 @@ def collect_people(cfg, db, archive, *, include_personal: bool = False,
     skipped the way `followups.collect` does -- an incomplete roster names its
     gaps in the log; an invented one would not know it had any.
     """
-    vault = vault or getattr(archive, "vault", None) or Vault(cfg.path("vault"))
+    vault = vault or getattr(archive, "vault", None) or Vault.for_config(cfg)
     owner = _norm(str(cfg.get("diarization.owner_label", "")))
     personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
     enrolled = _enrolled_names(vault)
@@ -216,7 +218,8 @@ def collect_people(cfg, db, archive, *, include_personal: bool = False,
 
     for row in db.query(since_days=days, limit=max_rows):
         governing = row["governing_profile"] or ""
-        if governing in personal and not include_personal:
+        claims = profile_ids(json.loads(row["payload_json"]), row)
+        if is_personal(cfg, claims) and not include_personal:
             continue
 
         record = archive.full_record(row)
@@ -492,7 +495,7 @@ def _roster_charts(people: list[Person], today=None) -> str:
     """
     if not people:
         return ""
-    today = today or datetime.now(timezone.utc).date()
+    today = today or datetime.now(UTC).date()
     shown = people[:_ROSTER_CHART_LIMIT]
 
     rows = [
@@ -545,7 +548,7 @@ def _person_charts(person: Person) -> str:
 
 
 def _roster_markdown(people: list[Person], heading: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     out: list[str] = [f"# {heading}", ""]
 
     if not people:

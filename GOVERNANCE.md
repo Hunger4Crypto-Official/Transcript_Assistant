@@ -99,7 +99,8 @@ policy every profile shares.
 - **Routing** runs local-only unless *every* routable profile permits a cloud
   LLM. In the shipped config only Sales Trainer does, so routing is local.
 - **ASR** is local unless the filename positively names a profile that permits
-  cloud ASR *and* no locked profile is implicated. Cloud is opt-in per file.
+  cloud ASR *and* no locked profile is implicated. Cloud is opt-in per file. See
+  ADR-034 for what counts as naming.
 
 **Trade-off.** Business calls get transcribed and routed locally unless you name
 the file for it. Slower, free, harmless. The reverse error is not harmless.
@@ -596,6 +597,263 @@ behaviour for no reason.
 
 ---
 
+## ADR-031: An objection is not a profile setting
+
+**Decision.** The check for somebody objecting to being recorded runs on every
+recording, before the profile's own consent rule and whatever that rule says. A
+hit quarantines, is stored to the encrypted standard, and follows the existing
+refusal rule: never released by a click, never released in bulk.
+
+**Why.** It used to run only where `require_consent` was true, which is one
+profile. So "please don't record this" was honoured from a client and ignored
+from a spouse, a trainee, and anybody in a recording the router could not place.
+Whether consent has to be captured on tape is a policy with reasonable
+exceptions. Whether a "no" is heard is not.
+
+**The cost, and how it is kept down.** Every household recording now passes
+through patterns written for client calls, and a false hit cannot be clicked
+away. So phrases that only sometimes mean "do not record me" ("turn it off", "I
+refuse") count only once recording has been mentioned in the opening window, and
+everyday uses of the word "record" are excluded and tested.
+
+**Also decided here.** A reply is read as yes, no, or unclear, against the
+question that was asked, and unclear is not consent. Consent is an allowlist:
+every word of the reply has to be one the parser knows, so a new way of saying no
+can never be read as a yes. A refusal needs a negative that governs recording this
+conversation, or a no to somebody who asked to. What may be an objection and is
+not clearly one holds a client call, and elsewhere is reported to the person as a
+problem of the run, because nothing later would bring it up. A reply to the
+question that the parser cannot read is one of those: a report about nothing costs
+a minute, and an objection nobody hears about cannot be put right.
+
+**A possible objection is judged by a person who has read it.** Three rounds of adding
+wordings each closed the last gaps and showed new ones, and each gap was the same: a
+real refusal read as a maybe, and a maybe released by one click. So the click went. A
+release shows what was said and takes a typed word, checked by the server, and a bulk
+release leaves these out. Whether a reply raises one no longer depends on how the
+question was worded either: the reply is on the short list of ones that are fine, or it
+is reported.
+
+**And so is every other hold.** A fourth round found the same gap one step further on: an
+objection with no known word in it is not a maybe either, it is "no announcement found",
+and that still took one click. The lists cannot say what they do not know, so nothing
+about a release depends on them any more. Every hold keeps the opening window, where the
+original is and with its expiry date, and every release shows it first. That is the only
+part of a held recording's transcript that is kept, because nobody can judge words they
+are not shown. A yes can be misread too: the transcript of a processed client call quotes
+the question and the answer that were taken as one, where a person can see the mistake.
+
+**A yes is held to what follows it.** The one reading nobody is shown is a clear yes, so the
+same lesson was applied there: what is said after it is not only compared with a list of
+objections. Anything that mentions recording, anything about the answer given, and any no
+that nothing asked explains holds the call. No line may be read more kindly for coming
+after a yes, and a test reads every line of every table both ways to pin it. Holding every
+later sentence with a negative in it was tried and dropped: it held one everyday opening
+in five.
+
+**And certainty is a setting, not a longer list.** Two more rounds found withdrawals with
+none of that in them. They are now caught by topic (the device, something unnamed that is to
+stop, the yes itself, a question never heard), and a yes to "are you sure?" counts only when
+it confirms a yes. The round after that found verbs and plurals the topics did not list, and a
+yes to a price taken for a yes to the recording. So two of the lists were turned round. After
+anything but a yes the question is closed, and only a few things open it again. And a request
+that does not name what it is about is held unless its verb is on a short list of everyday
+ones. The last round did the same to questions: a short one right after the yes is the same one
+again unless it says what else it is about. That narrows the gap and cannot close it, so
+`compliance.read_every_opening` holds every recording that waits for consent until a person
+has read it. It is off by default: most openings are plain, and a look at each is a price the
+owner chooses to pay.
+
+And when no routing model
+ruled on a consent-requiring profile, any of its keywords is enough to apply its
+rule, because the alternative was a client call filed where nobody asks.
+
+**Constraint.** Do not narrow the check to save a false positive without adding
+the phrase to `tests/test_consent_language.py`, in both directions.
+
+---
+
+## ADR-032: Nothing that went wrong is a dead end, and nothing held is left out
+
+**Decision.** Four rules about recordings that did not go straight through.
+
+1. *A release is recorded against the content.* `release` writes a row keyed by
+   content hash, and the gate reads it. A release affirms consent the tape does
+   not hold. It does not outrank an objection: only `release <id>` on the command
+   line, run against a recording held for one, records that. It never opens a
+   standing consent flag (`family_consent`, `spousal_consent`), which is a
+   statement about everybody the profile covers. A release that did not get a
+   recording past the gate is spent, and forgetting the recording deletes it.
+2. *A held original is moved, not copied.* Into the vault when any matched
+   profile encrypts or somebody objected, otherwise beside its `WHY.md`. It is
+   an artifact like any other, so `verify`, `retention`, and `forget` see it.
+3. *Dedupe skips finished and held recordings, and nothing else.* A recording
+   that failed is tried again, under the same id. `watch` waits an hour between
+   attempts, because a file that can never succeed is paid for every time.
+4. *Replace after saving, never before.* A second run writes new files beside the
+   old ones and removes the old ones once the index points at the new. If it
+   fails, the previous version stands and the attempt's cost goes to `spend`.
+
+**Why.** Each of these was a place a recording got stuck. A release moved a file
+and the gate, which never heard about it, held it again. A forgotten passphrase
+stranded a recording behind "already processed". A model outage in the middle of
+a `--force` destroyed the transcript it was meant to improve. And the recordings
+nobody agreed to were the ones kept twice, readable, with no expiry.
+
+**A failed analysis is not a finished one.** It is stored, searchable, counted
+separately in the run summary, and exits 2. `reanalyse` redoes it from the stored
+transcript, asks the consent gate again first, and never replaces an answer with
+an error.
+
+**Constraint.** The held clock (`retention.held_days`) starts when the recording
+was held, not when the conversation happened as it does everywhere else: the held
+file is the only copy, and expiring it before anybody could listen would decide
+the question for them.
+
+---
+
+## ADR-033: A passphrase is proven, a sweep is complete, and a page is not a file
+
+**Decision.** Four rules about what is kept, and under what.
+
+1. *One vault, one passphrase.* The first encrypted write also writes
+   `passphrase-check.enc`, and nothing is written afterwards unless the passphrase
+   opens it. A vault from before the check file proves its passphrase on what it
+   already holds: up to nine files spread across it, of which at least half have to
+   open. Half rather than one, because a vault that already lost a few files to a
+   typo must not adopt the typo. Reading is not held to any of this, so such a file
+   opens by setting the typo again. A memory ledger that will not open is never
+   written over.
+2. *When the words expire, every copy expires.* Sweeping a transcript or an
+   analysis also clears the index's copy, the memory entries, the follow-up
+   statuses, and the drafts and saved answers that quote it. That needs the
+   passphrase; without it those recordings are left whole and the sweep exits 1.
+   Recordings where only the original is due are swept either way. The index
+   overwrites what it deletes (`secure_delete`), and one from an earlier version is
+   compacted once.
+3. *The index stores paths relative to itself.* A folder that moves still opens,
+   and a restore points the index at its files where they landed. Something kept
+   outside the data folder, such as a vault on another drive, keeps an absolute
+   path until a restore maps it.
+4. *The app renders its digest in memory.* It used to write it to the outbox, in
+   the clear, on every look.
+
+**Why.** Each was a promise the code half kept. A one-letter slip locked a
+recording for ever and removed the readable original. A swept marriage stayed in
+memory and went on being put into prompts, which ADR-026 says must not happen. A
+backup restored to a new machine could not open anything in it. And looking at a
+digest left a readable copy of vault content that `forget` did not know about.
+
+**The sweeps already run.** Earlier versions deleted the files and kept the
+words. The next `run` finishes those without asking, because somebody confirmed
+each one at the time. `retention` lists them if they are still waiting for the
+passphrase.
+
+**Constraint.** Anything new that stores what somebody said has to be reachable
+from `Archive.forget_derived` or `Archive.derived_files`. `forget` and the sweep
+both go through those two, so a store that is in neither is a leak.
+
+---
+
+## ADR-034: A recording keeps its strictest profile wherever its words go
+
+**Decision.** Five rules, all of them about what happens after the gate.
+
+1. *Every use of a stored recording looks at all of its profiles.* `policy.py` holds
+   the two questions, `stays_local` and `is_personal`, and memory, follow-ups,
+   drafts, briefs, digests, people, insights, search, and answers ask them there.
+   A private recording is not filed into the memory of a profile whose prompts may
+   use the cloud, and is taken out of one where an earlier version put it.
+2. *A match no model made never permits the cloud, and is encrypted.* Routing without a local model is
+   keyword matching. Any keyword of a profile that forbids the cloud keeps the
+   recording local, and any keyword of one that encrypts encrypts it
+   (`Recording.routing_doubts`). With no such word it is still both, unless the
+   person named the file after a profile that permits the cloud: a guess that is not
+   good enough to send the words out is not good enough to leave them readable. Routing asks once per
+   episode, so one episode without an answer is enough
+   (`Recording.partly_unclassified`), and a reply that breaks partway is no answer.
+3. *An id is checked before it finds or deletes anything* (`models.is_recording_id`),
+   and nothing outside the data folders is played, the rule ADR-020 has for deleting.
+4. *An error message holds none of what was said.* Not what a model answered, not a
+   quote it invented, not the body a provider sent back.
+5. *One run at a time.* An operating system lock covers `run` and `reanalyse`; a
+   second process says so and stops. Deleting takes the same lock, because a run
+   writes back what it is holding.
+
+**Why.** The gate was right about the recording and nothing else asked it. A talk
+that was Husband and Sales Trainer had two analyses, and the second one was treated
+as coaching material by everything downstream: it went into the briefing for the
+next coaching session, which may use the cloud. Rule 2 is the same mistake one step
+earlier, in the app's default setup.
+
+**Trade-off.** A doubt does not govern. If it did, a coaching session that says
+"budget" would get Husband's fourteen days of audio. And with a cloud key alone,
+fewer coaching sessions are analysed until you name the file or run a local model.
+They are stored and searchable meanwhile, and the reason is in the record.
+
+**What naming a profile on the command line means.** `--profile insurance_agent`
+still shows that profile's own entries from a mixed recording, because you asked for
+them by name and are the only reader. A draft, which is meant to leave, does not.
+
+---
+
+## ADR-035: The packaged app can do what the command line can, except separate voices
+
+**Decision.** The Windows build ships two programs over one folder: the window, and
+`plaud-bridge.exe`, which is `cli.main` pointed at the app's own archive. The window
+gains the actions that a person who never opens a terminal cannot do without:
+deleting a recording, clearing out what has expired, restoring a backup, correcting
+a date, choosing a local model. It does not gain a way to release an objection.
+
+**Decision.** Speaker labels (pyannote) are not in the build, and the app does not
+download them.
+
+1. The model is gated. Each person has to accept its licence on Hugging Face under
+   their own account and use their own token, so a build that carried the weights
+   would be passing on something it has no right to, and a download button would
+   fail for everybody who had not done that first.
+2. It needs PyTorch, which is a few gigabytes. Every update would fetch it again.
+3. Without it nothing unsafe happens. A recording in one voice cannot show that the
+   other party agreed, so an audio client call is held, and a person listens to the
+   opening and releases it. That is slower, and it is the safe direction.
+
+The readiness list says so in the app, before the first recording rather than after.
+`packaging/README.md` says how to add them, by running the source over the same
+folder.
+
+**What a delete needs.** The page shows what will go and asks for a typed word, and
+the server checks the word again. A sweep runs only against the exact list that was
+shown: if something else has expired since, it stops. All of them take the run lock,
+so nothing is deleted from under a recording being processed.
+
+**Why the models are suggested and not switched.** The shipped 70B model runs on few
+home computers, and no smaller one is as good. Which way to lean is the owner's to
+decide, so the app says what fits and changes the config only when asked.
+
+---
+
+## ADR-036: Versions are locked, and a new major version is a decision
+
+**Decision.** `pyproject.toml` and `requirements.txt` give ranges that stop before the
+next major version. `requirements/*.txt` give the exact versions and checksums that
+CI, the Windows build, and the README install.
+
+Two libraries broke this project without a commit. One release of av dropped an
+argument and every local transcription failed; one of pyannote.audio renamed an
+argument and every recording came back in one voice. Both installed cleanly.
+
+**What looks ahead.** A lock hides the next break as well as preventing it, so one CI
+job installs the newest versions the ranges allow and decodes real audio, and compares
+the published pyannote.audio with what this project calls. The stand-ins in the tests
+accept only what that comparison lists.
+
+**A library that reports use is told not to, in code.** pyannote.audio sends its makers
+the length of each recording unless an environment variable says otherwise. It is set
+before the library is imported and before each use, and is not a setting. Read what a
+new major version sends before raising its cap.
+
+---
+
 ## Known limitations
 
 1. **Crosstalk breaks diarization.** When two people talk over each other,
@@ -613,9 +871,14 @@ behaviour for no reason.
 4. **Consent detection is phrase matching.** It catches common phrasings, treats
    an objection anywhere in the window as decisive, and requires the
    announcement to come from `diarization.owner_label` when that speaker can be
-   identified at all. Novel phrasing produces a false quarantine, which is the
-   safe direction. Add patterns to `compliance/consent.py` if you find a gap —
-   `_ANNOUNCE`, `_AGREE`, and `_REFUSE` are all worth growing.
+   identified at all. Novel phrasing on a client call produces a false
+   quarantine, which is the safe direction. A novel way of *objecting* on a
+   profile that does not require consent is reported when it looks like it might
+   be one, and missed when it does not, which is not safe. If you find a gap, pin
+   the phrase in `tests/test_consent_language.py` first, then change
+   `compliance/phrases.py`: `_REPLY_WORDS` is everything a yes may be made of, and
+   `_REFUSE` and `_REPLY_OBJECTS` are the objections. Add to `_REPLY_WORDS` with
+   care. It is the only list where one careless word can make a no into a yes.
 
 5. **LLM cost is modelled from configured rates, not billed amounts.** The rates
    in `pipeline.yaml` are a guardrail, not an invoice, and they go stale. Verify
@@ -653,6 +916,11 @@ behaviour for no reason.
    cluster containing two overlapping voices embeds to something that is neither
    of them, which the margin guard will usually reject. Usually.
 
+12. **The model tiers are sized, not scored.** The memory each needs follows from
+   its download size. How well each extracts has not been measured here, because no
+   local model runs where this is developed. `scripts/bench.py --extraction` does it
+   on your machine, on three short samples.
+
 ---
 
 ## Before you change something
@@ -666,6 +934,8 @@ behaviour for no reason.
 - [ ] If you added a stage that talks to a model, read
       `rec.compliance.force_local_processing`. Do not recompute locality from a
       profile you happen to be holding.
+- [ ] If you added something that reads stored recordings, decide locality and the
+      personal filter with `policy.py`, from the whole record.
 - [ ] If you relaxed a compliance control, write a new ADR here explaining why.
       Future you will want the reasoning, not just the diff.
 

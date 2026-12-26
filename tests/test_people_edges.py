@@ -12,7 +12,7 @@ aged or dated commitments are pinned on their exact wording.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -182,7 +182,7 @@ def test_the_bucket_dossier_explains_itself_rather_than_posing_as_a_person():
 
 
 def test_a_commitment_line_carries_its_age_and_due_date():
-    old = (datetime.now(timezone.utc) - timedelta(days=12)).date().isoformat()
+    old = (datetime.now(UTC) - timedelta(days=12)).date().isoformat()
     item = FollowUp(id="fu_1", text="send | the quote", profile_id="insurance_agent",
                     recording_id="rec_1", first_seen=old, due="Friday")
     assert _commitment_line(item) == "- **open/12d/due Friday** — send / the quote  (`rec_1`)"

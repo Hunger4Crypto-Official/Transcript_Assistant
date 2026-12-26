@@ -193,6 +193,30 @@ def test_real_audio_cannot_confirm_consent_without_diarization(tmp_path, monkeyp
     assert "only one speaker detected" in reasons
     assert "release" in reasons, "the held recording must say how to release it"
 
+    # And having to release it is only honest if releasing it works: listen to
+    # the held original, say so, and the next run carries it to the end.
+    from plaud_bridge.cli import _release_media
+    from plaud_bridge.media import locate_original, stream_plaintext
+
+    pipe = Pipeline(cfg)
+    try:
+        rid = pipe.db.query()[0]["id"]
+        original = locate_original(cfg, pipe.db, rid)
+        assert original.encrypted and original.content_type == "audio/mpeg"
+        audio = b"".join(stream_plaintext(cfg, original))
+        # What the recogniser heard is there to read first.
+        kept = next(a["path"] for a in pipe.db.artifacts_for(rid) if a["kind"] == "exchange")
+        assert "Everything said in the first 90 seconds:" in pipe.vault.read_text(Path(kept), rid)
+        assert _release_media(cfg, pipe.db, rid) == [cfg.path("inbox") / "client-call.mp3"]
+        assert (cfg.path("inbox") / "client-call.mp3").read_bytes() == audio
+
+        assert pipe.run().processed == 1
+        row = pipe.db.query()[0]
+        assert (row["id"], row["stage"]) == (rid, "complete")
+        assert row["consent_status"] == "attested"
+    finally:
+        pipe.close()
+
 
 def test_the_words_from_real_audio_come_back_out_of_the_vault(audio_sandbox):
     """The round trip a person actually cares about: put audio in, read it back."""

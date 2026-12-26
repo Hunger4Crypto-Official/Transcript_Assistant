@@ -1,5 +1,449 @@
 # Changelog
 
+**Before you upgrade: copy the `data` and `config` folders.** Opening an index
+converts it, and earlier versions cannot read it afterwards. README, "Upgrading an
+existing archive", has the steps. If a cron line says `plaud-bridge run`, change it
+to `watch --once`.
+
+## Unreleased: versions, locks, and the Windows package
+
+- **Python 3.11 is the oldest version supported.** 3.10 stopped getting security
+  fixes in October 2026. 3.14 is tested now.
+- **Installs are reproducible.** `requirements/` has a lock file with checksums for
+  running, developing, and building the Windows app, and CI, the Windows build, and
+  the README install from them. Every range stops before the next major version.
+  Dependabot proposes updates.
+- **The Windows app can find what it carries.** The build left out the voice
+  detection model, so every local transcription would have failed, and put ffmpeg in
+  a folder the app never looked in. `PlaudBridge.exe --probe` uses each part and
+  fails when one does not work; the build runs it before offering the download.
+- **An update cannot leave the app broken.** It waits for the app's own process to
+  end, where it used to take a rename as proof, unpacks beside the old version
+  instead of over it, swaps the folders, and puts the old one back if the new one
+  does not start. It refuses to run when the recordings are inside the app's folder.
+- **Updates work from a private repository** with a token. The download ignored it.
+  The token goes to GitHub and is not repeated to the storage host it redirects to.
+- **The licence is declared in the form setuptools keeps.** The old one stops
+  building in February 2027.
+- **A tagged build can publish its release.** The workflow's token could only read, so
+  the first release would have been built and then refused. Publishing is now a job of
+  its own, and the only one that may write to the repository.
+- **The ffmpeg inside the Windows app is checked.** The build stops unless the download
+  is the exact file expected. Every GitHub action is pinned to a commit and every
+  runner names its system version.
+- **CI runs each commit once,** where it ran the suite nine times. Each supported
+  Python runs it once, one of them with ffmpeg, so the tests that need real audio run
+  somewhere. The log says how many tests ran and why any was skipped. A branch of
+  documents skips the long jobs. One check, `all checks`, answers for the rest.
+- **The coverage floor is 99.3**, from 99, which was rounded and let 98.5 pass.
+- **The documents are held to the code.** Test counts are gone from the README, the
+  app's description of what it listens on is right about phone mode, and
+  `tests/test_doc_claims.py` fails when a claim it can check stops being true. The
+  README has the steps for protecting `main` and for making the repository private.
+
+- **Speaker labels work with pyannote.audio 4, and need it.** Version 4 renamed the
+  token argument and wrapped the result, so every recording came back in one voice
+  with only a line in the log. An older version is now named by the readiness
+  checks instead of failing on each recording. The default model is
+  `pyannote/speaker-diarization-community-1`, which has all its parts in one
+  repository: one licence to accept, and an offline copy that is complete. **Accept
+  its terms on huggingface.co once.** The 3.1 model still loads if your config names
+  it, but on version 4 it fetches a part from the new one as well.
+- **pyannote.audio's usage reporting is switched off.** Since version 4 it sends its
+  makers the length of every recording it processes unless told not to.
+- **It is given audio, not a file name.** Reading a file itself takes ffmpeg's shared
+  libraries, which a computer with only the ffmpeg program does not have.
+
+## Unreleased: the app, without a terminal
+
+ADR-035 has the reasoning.
+
+- **Uploads lose nothing.** Two files with one name are two recordings, where the
+  second used to replace the first. Names with curly quotes or emoji arrive, where
+  they used to leave the page stuck on "Uploading". Every file is listed as taken,
+  skipped, or not taken, with the reason. One already in the Library is not copied
+  in again.
+  A request over the size limit is told so, where a slow one could lose the
+  connection instead of the answer. `AUX.wav` and the other names Windows keeps for
+  devices are saved with an underscore in front.
+- **A recording is dated when it was made.** The app used to date everything the day
+  it was added, which started its retention again. A picked file now keeps its date;
+  a date in the file name, or one the recorder wrote inside the file, comes first.
+  A plain day in the name, more than three days before the recorder's own date, is
+  taken for a birth date or a policy date and not used, and one written beside "DOB" or
+  "born" never is. A new recording that is
+  already old enough to be deleted is named when the run ends.
+  This applies to files dropped in the inbox too. The Library shows where the date
+  came from and can correct it. **Check recordings you added through the app before
+  this**: they carry the day you added them.
+  The list you confirm before a retention sweep marks recordings that were already
+  past their window when they were added and that only a file name dates. A date you
+  gave is called that.
+- **Setup shows the key box straight away,** says when a passphrase or key is
+  already set, and saves only what you type. An empty box used to wipe both. **Lock**
+  is now its own button.
+- **The Library goes past fifty.** It shows how many there are, loads the rest, and
+  filters by name, profile, and state. Search hits, citations, follow-ups, and the
+  recordings on a person's page open the player at that moment.
+- **Delete, clear out, restore.** One recording from the Library; what has expired,
+  and a backup, from Tools. Each shows what it will do and asks for a typed word.
+- **Local models are suggested by how much memory the computer has.** The readiness
+  list no longer tells a laptop to download a 43 GB model.
+  `scripts/bench.py --extraction` scores the ones you have.
+- **`plaud-bridge.exe` ships beside the app**: the whole command line, over the same
+  recordings. Messages in the packaged app name it instead of `run.py`.
+- **The readiness list says when voices cannot be told apart** and what that means
+  for client calls. The Windows build does not include that model.
+- **The app works from a keyboard and with a screen reader.** Every field has a
+  label, rows open with real buttons, tabs use the arrow keys, and progress is
+  announced. Text on buttons and badges passes WCAG AA in light and dark.
+- **Follow-ups can include personal ones,** as the other tabs already could.
+
+## Unreleased: private words stay private after the gate, too
+
+ADR-034 has the reasoning for what follows.
+
+**Behaviour changes.**
+
+- **A recording that is private and something else is private everywhere.** A talk
+  filed under Husband and Sales Trainer stayed local while it was processed, and
+  then its Sales Trainer half was used like any coaching note: in the briefing for
+  the next coaching session, in the default brief and digest, and in drafts, all of
+  which may use the cloud. Every one of them now decides from all of a recording's
+  profiles. The digest and brief say how many they left out. Entries already in a
+  memory ledger are removed before it is next used for a cloud prompt.
+- **A recording no model could classify is not sent to the cloud**, and neither is one
+  where the model answered for some of the day and not the rest. With a cloud key
+  and no local model, a few everyday words were enough to file a family recording
+  as Sales Trainer, unencrypted, and send it. Now it stays local and is encrypted,
+  whatever words it uses, so processing one needs the passphrase. To have a coaching session
+  analysed in the cloud without a local model, name the file after the profile:
+  `sales_trainer-july.mp3`. The same goes for cloud transcription, where a file
+  named `next time.mp3` used to qualify.
+- **Requests to a local model go around the computer's proxy.** They used to follow
+  the system setting, which could hand a work proxy the whole transcript.
+- **Error messages no longer contain what was said.** A model that answered in prose
+  had the start of its answer stored in the index, the audit trail, and the log.
+  Stored ones are cleaned when the index is first opened. Old logs are yours to
+  delete.
+- **Deleting and playing take a recording's id and nothing else.** An empty id, or
+  one with a path or a wildcard in it, is refused.
+- **`reanalyse` holds a recording it finds an objection in**, instead of saying the
+  gate would and leaving it searchable. Whenever a second look ends in a hold, the
+  drafts, saved answers, and follow-up statuses made from the recording go too.
+  With the vault locked it changes nothing and says so. Nothing it cannot move into
+  the vault is deleted.
+- **One run at a time.** Two at once could mark a finished recording as failed. The
+  second now says another is in progress and exits 0. `forget`, `quarantine
+  --forget-all`, and `retention --execute` delete nothing while a run is going, and
+  exit 1: the run would have written the recording back.
+- **A scheduled `run` waits an hour before retrying a failure**, as `watch` does. In a
+  terminal it still tries at once.
+- **Held recordings show the day their original is deleted**, in `quarantine` and the
+  Held tab. Ones already held start a 30 day clock on the first run.
+  Dropping the same file in again does not start the clock again.
+- **The app's page needs its link.** Opening the bare address no longer works, because
+  every account on a computer shares it. Use the link in the app's own window.
+- **A damaged encrypted recording fails to play** instead of ending early.
+
+## Unreleased: nothing held is released unread
+
+**Behaviour changes.** ADR-031 has the reasoning, `COMPLIANCE.md` section 1 the rule.
+
+- **You read what was said before you release any held recording.** Only a possible
+  objection was shown, so an objection in words the check did not know was held as "no
+  announcement", and one click released it. The Held tab has one button for all of them
+  now, "Read what was said", and takes the word AGREED under it; the server checks it.
+  `run.py release <id>` prints the same and asks for AGREED where it asked for RELEASE.
+  A refusal is still only released on the command line, with RELEASE.
+- **The whole opening is shown,** with who said it and when, not only the part that may be
+  an objection, which comes first. It is stored with the held original and goes with it.
+  For a recording held earlier it is read from the original again, on this computer.
+- **`quarantine --release-all` prints the opening of each recording** before it asks, and
+  leaves out any it cannot show. `--yes` still releases them all without asking; a run
+  that is not in a terminal leaves the words out, and the audit log says nobody
+  confirmed them.
+- **`release <id> --yes` leaves the words out as well** when it is not in a terminal.
+- **A held file dropped in again is not blamed on the passphrase** when the vault is open.
+- **A transcript shows what was taken as consent**: the question and the answer, with who
+  said each. It quoted only the announcement.
+- **A held recording's transcript stays out of the index** on a profile that does not
+  encrypt, too. The page says when a held original is still in the inbox, or gone.
+- **A release waits for a run in progress,** and so do `memory --rebuild` and `memory
+  --forget`. The run could drop the release, or save its own copy of a memory ledger over
+  the new one and bring back what was just taken out.
+- **The app's link is not in the process list on Linux and macOS.** Starting the browser
+  with it showed it to every account on the computer. The browser is given a page in your
+  home folder that only you can read, which is removed as soon as it has been used.
+
+## Unreleased: what counts as a yes, and what counts as a no
+
+**Behaviour changes.** ADR-031 has the reasoning, `COMPLIANCE.md` section 1 the rule.
+
+- **Consent has to be plain agreement to this recording.** "Is this a good time?" /
+  "Yes" straight after the announcement is no longer consent, and neither is a yes
+  with a condition, an objection, or anything else in it ("Yes, if my wife
+  agrees"). If several people answer, each has to have said yes. Expect some
+  recordings that used to pass to be held.
+- **The question can be put many more ways.** "Would you be comfortable if I
+  recorded this?", "I've got the recorder going, any concerns?", "Permission to
+  record?" and the like are understood, and so are the ways people say yes to them:
+  "that'd be fine", "works for me", "I'm good with that", "no" to "any objections?".
+  A bare "okay", and a bare "yes" or "no" to "do you mind?", are still held.
+  Measured on exchanges written after the code was fixed in place, and scored once
+  before anything was changed: 23 of 40 plain yeses accepted in the first trial, 34
+  of 40 in the second, 5 of 5 in the third. Objections refused or reported: 29 of
+  30, 26 of 30, and 26 of 30. No false consent and no false refusal in any of the
+  258. The misses were then fixed, so expect real speech to do about as well as
+  those first scores, not better.
+- **Two false yeses are gone.** "Yes, hello?" from somebody who did not hear the
+  question, and a yes to something raised after the announcement in a sentence of
+  its own ("So we can close Friday, is that alright?").
+- **Saying you do not mind is a yes.** "I don't have a problem with you recording"
+  was held as a refusal, which no click releases. So were "I don't think it
+  recorded", "don't let me forget to record the game", and your own "I don't want
+  to miss anything so I'm recording this".
+- **More objections are heard**: "I never agreed to be recorded", "can you not
+  record this?", "I don't want this on tape", "off the record, please", and "hell
+  no", "not a chance" or "I have a problem with that" in reply.
+- **A yes to "do you want me to stop recording?" is an objection.** It was dropped
+  without a word on the profiles that do not require consent. The offer itself was
+  read as a refusal, whatever the answer; now the answer decides. "Do you want me
+  to turn it off?" is reported when somebody says yes to it.
+- **Coaching about consent is not a refusal.** "If the client says do not record,
+  you stop" and "he asked me not to record the call" were held in a way only the
+  command line can release. The wordings it knows are reported as a possible
+  objection; some it does not know are still held.
+- **"My boss says I'm not allowed to be recorded" is a refusal.** So is every other
+  first-person refusal that names somebody else, or a reason, in the same sentence.
+  The rule for coaching talk had made them a possible objection.
+- **Nobody releases a possible objection without reading it.** It took one click, or
+  `--release-all`, which leaves these recordings out now. A release given without the
+  words, by an earlier version or for another reason, does not carry a recording past one.
+- **Whatever is said back about the recording is read or reported.** "Do you want me not
+  to?" / "Yes", "is the recording a problem for you?" / "Yes, it is" and other wording no
+  list had were passed over on the profiles that do not require consent. Now a reply is
+  known to be fine or it is reported, with both lines, so expect a few more notes about
+  nothing. The words are never logged, and not printed by a run outside a terminal.
+- **A refusal that is softened, or given as somebody else's rule, is a refusal.** "It's
+  not that I don't trust you, but please stop recording" was a possible objection, and
+  so were "my lawyer won't let me", "I'm not supposed to be recorded" and "our policy
+  doesn't allow it" said in answer to you. "My English is not so good" and "the line
+  isn't great" were refusals, and are not.
+- **A yes to "is it a problem that I'm recording?" is not consent.** Nor is a yes to
+  any other question about the recording that does not ask to make it ("are you
+  upset that I'm recording this?", "does that make you uncomfortable?"). It was read
+  as agreement to an announcement. It is reported as a possible objection now, and
+  tests generate these questions instead of listing them.
+- **"Yes, that's fine" to "I can stop recording if you want" is not consent** and is
+  no longer passed over: it may be fine to stop. "Please do" is a refusal.
+- **"I want you to erase this conversation" is reported,** and "I won't be recorded
+  as absent" is no longer a refusal.
+- **A yes can be taken back later.** "Actually, can you turn it off?" was ignored when
+  a sentence of business came between it and the yes. It is a refusal until the opening
+  window closes. "Actually, no", "can we pause it?" and the like cancel the yes and are
+  shown to you.
+- **What is said after a yes is read more strictly, not less.** "Don't record the part about
+  my health" after a yes was passed over, and is a refusal. So that this does not depend
+  on a list, a client call is now held after a yes when somebody other than you mentions
+  recording in any form ("can we do this part unrecorded?"), talks about their answer
+  ("that was a no", "you cut me off"), or says a no that nothing you asked explains
+  ("Wonderful." / "Absolutely not."). Measured on 127 everyday openings with a no in
+  them, written for this, 6 are held, as many as before.
+- **A setting to read every client call first.** `compliance.read_every_opening: true` holds
+  each one, however clear the yes, until you have read how it starts and typed AGREED. It is
+  off by default, and a config without it stays valid.
+- **After a yes, more is held by topic.** The device by any name ("can you shut that thing
+  now?"), something unnamed that is to stop or may still be on ("please end it", "is that
+  still going?"), the yes itself ("the okay I gave you"), and signs that the question was
+  never heard ("what were you asking me?"). Each let a client call through.
+- **"Are you sure?" confirms the last thing said.** After "that wasn't a yes" or "hmm", a yes
+  to it was consent. Now only a question that asks to record settles it.
+- **A yes to a plan is not a yes to being recorded.** "May I record?" / "Only if my wife
+  agrees." / "So the plan is thirty a month." / "That sounds good." went through, because "So
+  the" was read as a reason for recording. After anything but a yes, only being asked to
+  record again counts, or the reason itself where they had asked for it ("what for?"). A
+  "hmm" after a yes takes its place, and a yes to "is it the recording?" is always read by
+  you.
+- **After a yes, a request is held by what it leaves out, not by its verb.** "Scrub what
+  we've said", "could you switch to notes?", "turn those machines off", "don't save this"
+  and "I just press yes to everything" went through. Now asking you for something without
+  naming it is read by you, unless it is one of the things people ask on every call. On 171
+  fresh everyday openings 12 are held, where 8 were.
+- **"And your wife?" / "No" is heard,** as "and Lee?" was. So is a no to any short question
+  right after the yes that does not say what else it is about ("hold on, is Lee good with
+  that?"), and a yes to "does anyone mind?". "I'm recording this. Okay, any objections?" /
+  "Yes" was consent, because "any objections" was taken for a name, and is held.
+- **More kinds of second thoughts after a yes are read by you:** a no from somebody else ("my
+  husband says no"), what you may not do ("you can't use this", "I don't want this kept",
+  "could you not save it?"), a part to be cut out ("delete the last five minutes"), a wish to
+  talk alone, and a yes that is over ("not anymore", "enough"). "Do you have life insurance
+  now?" / "Not anymore" is held with them.
+- **"One more thing, is your daughter happy with that?" / "Nope" is heard.** What stands in
+  front of the question no longer hides it, unless it says what the question is about
+  ("thirty a month, is that okay?"), and "I don't think so" or "she's not" is a no like any
+  other. "Does that work for Lee?" and "have you asked your wife?" count too.
+- **Withdrawals that named none of the topics are read by you after a yes:** the button ("hit
+  stop"), who may have it or know ("I don't want you to have a copy of this", "this is
+  confidential"), the rules ("that's illegal here"), the yes as a thing ("yes was a mistake"),
+  a shaken head whatever was asked before, and unease about "this" with nothing else named. Of
+  87 withdrawals made up afterwards 29 still passed, where 42 did before; COMPLIANCE.md says
+  so, and `read_every_opening` is the answer. Of the same 171 everyday openings 12 are held, as
+  before. Of 71 fresh ones 7 were, where 4 were before; two everyday questions and "told me not
+  to buy" have been let go since.
+- **"Before we go over your coverage, does anyone there mind?" / "Yes, my wife does" is
+  heard.** When or why you ask no longer counts as what the question is about, with a comma
+  or without, and a second question in the same breath ("shall we start?") does not take its
+  place. "My wife prefers you don't", "I didn't say it was okay" and "I'm no longer okay with
+  that" are read by you too.
+- **"Are you retired?" / "No" after a yes is no refusal.** The word after "are you" was taken
+  for a name, on every profile, and nothing in the app released the call. "Are you covered?",
+  "is that your cell?" and most other plain questions are not held at all any more. "Is anyone
+  else with you?" / "No, just me" is read by you, and was a refusal.
+- **"I don't want my social security number recorded" is a refusal again,** and so are other
+  things people say or are, named before the word: "I'm not comfortable with my health being
+  recorded", "I don't want anything I say on tape". The app released these once AGREED was
+  typed. "Not okay with you recording this" needs no "I'm" in front of it. "I don't want my
+  wife's name recorded on the deed", "the amount recorded on my bill" and "my driving" are read by
+  you, and are no refusals.
+- COMPLIANCE.md says which recordings wait for a yes: those filed as client calls. One that
+  was filed as Unfiled is held only by a refusal.
+- **"I don't do recordings" is a refusal** when it answers you.
+- **"Are you driving?" / "No" after a yes is no refusal.** "Driving" was taken for a name.
+- **"I refuse this" is a refusal again,** and so is "don't record the wedding" when you asked
+  to record the wedding.
+- **A finished call can be analysed again with `read_every_opening` on.** `reanalyse` said to
+  release it, and `release` said that nothing was held.
+- **A yes to recording a part is not a yes to all of it.** "Can I record just the first
+  part?" / "Yes" holds the call.
+- **A television named nearby excuses nobody's objection.** "The radio's off. I object to
+  this." is a refusal, and "I'll turn the TV off, you turn that off" is read by a person.
+- **"Don't record this class" is a refusal when you asked to record the class,** on every
+  profile. The same goes for a lecture or a match.
+- **"What can I do for you?" after a yes no longer holds the call** whatever is answered.
+- **Turning a television down is not a refusal.** "Hold on, let me turn the TV down" said
+  back to your question could only be released on the command line. It is waiting, and
+  "okay, I'm back, yes, you can record" after it is consent. "And do you drink?" / "Not
+  really" was a refusal too, because "drink" was taken for a name.
+- **A transcript that is one block of text is read in seconds.** 6,000 words without a line
+  break took a minute.
+- **A second question gets its own answer.** After one yes, "and you, Lee?" / "No" and
+  "are you sure?" / "not really" were filed as consent.
+- **"You don't want me to record, do you?" / "Yes" is not consent.** Neither is a yes to
+  any other question put in the negative, or to "do I need your permission?".
+- **The recorder is known by its other names.** "Turn it off" after "I have my Plaud
+  on", "the mic is on", "I'm transcribing this" or "can I use an AI notetaker?" was not
+  linked to the recording, so one click released it. So was a no to "can I record the
+  video?".
+- **A possible objection is reported.** On a client call it holds the recording.
+  On the other profiles the recording is processed, and the run says somebody may
+  have objected and around what time. That now includes any reply to "can I record
+  this?" that cannot be read, "that makes me nervous", "delete that", and "turn
+  that off" with nothing else it could be about, so expect the odd report about
+  nothing. Other warnings from the compliance gate now
+  appear in the same place, instead of only in the log.
+
+## Unreleased: what is kept, for how long, and under which passphrase
+
+**Behaviour changes.** ADR-033 has the reasoning.
+
+- **A mistyped passphrase is refused** instead of locking new recordings under it
+  for good. The vault now checks itself; an existing vault is recognised from what
+  it holds. The app's readiness row tells a wrong passphrase, a short one, and a
+  new vault apart, asks for a new one twice, and can show what you typed. A memory
+  ledger that will not open is no longer replaced with an empty one, a follow-up
+  status is no longer saved unencrypted because of a typo, and a backup is not made
+  under one.
+- **A backup restores into any folder, on any machine.** The index stores paths
+  relative to itself. Existing indexes are converted when they open, including one
+  already restored somewhere else and broken since. An earlier version of the tool
+  will refuse the converted index and say to upgrade.
+- **Backups include the memory ledgers and the kept originals of unencrypted
+  recordings** (`data/inbox/_processed`). Backups made before this still restore.
+- **A retention sweep removes the words, not only the files.** The copy in the
+  index, memory, follow-up statuses, and the drafts and saved answers that quote
+  the recording all go with it. Without the passphrase those recordings are left
+  whole and the command exits 1. Sweeps already done by earlier versions are
+  finished on the next run. Deleted text is overwritten in the index file.
+- **The app no longer writes the digest to disk.** The page it used to leave in
+  `data/outbox/digest.html` is removed when the app opens, by `forget`, by a sweep,
+  and before a backup.
+- **Report pages cannot run scripts.** Links in them go to your own files and
+  nowhere else, and every report page carries a policy that blocks scripts, saved
+  copies included.
+- **A digest that does not show everything says so.** Past
+  `digest.max_items_per_section` it prints "Showing the newest 40 of 45", counts
+  all of them in every total and chart, and still names the ones that need you.
+  The brief, `export`, and `search` say the same about their limits, and `review`
+  no longer stops at 200 recordings.
+
+## Unreleased: recordings that did not go straight through
+
+**Behaviour changes.** ADR-032 has the reasoning.
+
+- **Releasing a held recording now works.** It was held again on the next run, for
+  ever, because the gate never heard about the release. A release is kept against
+  the recording's content; the next ordinary `run`, or Process with nothing
+  picked, finishes it, marked `attested`. It keeps its original date. Only
+  `release <id>` gets a recording past an objection, and nothing releases past a
+  family or spousal consent flag that is off: the command says so instead.
+- **Held originals are encrypted, private, and expire.** They were kept as two
+  readable copies, one in the inbox, neither indexed. Now the one original is
+  moved into the vault (or beside its `WHY.md` on a profile that does not
+  encrypt), plays in the Library, and expires after `retention.held_days` (new,
+  30) or the profile's raw audio window if shorter. Copies held by earlier
+  versions are put away on the next run.
+- **`forget` finds the recording in the inbox too,** by content, whatever the file
+  is called, so the next run has nothing to read back in.
+- **A recording that failed is tried again** instead of being skipped as "already
+  processed". The Library shows it as failed, with the reason and a Retry button.
+  `watch` waits an hour between attempts.
+- **`run --force` no longer deletes the old version first.** New files are saved,
+  then the old ones go. If the run fails, the previous version is kept. If it is cut
+  off in between, or another program has an old file open, the next run removes what
+  is left, and until then `forget` and the retention sweep find it by its name.
+- **A failed analysis is reported as one.** The run summary counts
+  `analysis_failed` and exits 2, and **`run.py reanalyse`** (new), or Re-analyse
+  in the Library, redoes it from the stored transcript. The app says before a
+  cloud run which profiles the cloud key does not cover.
+- **`release` exits 1 with a sentence** when there is nothing it can usefully do.
+
+## Unreleased: consent, phone mode, and two engines that had stopped working
+
+**Behaviour changes. Expect more in the Held tab, on purpose.**
+
+- **An objection is honoured on every profile.** The check for "please don't
+  record this" ran only on the one profile that requires consent. It now runs on
+  Father, Husband, Sales Trainer, and Unfiled too, and holds the recording the
+  same way: not analysed, never released by a click. ADR-031.
+- **A reply is read as yes, no, or unclear.** "Absolutely not" and "of course
+  not" were taken for agreement because they contain an agreeing word; "no" and
+  "I do not consent" were taken for silence, which a click can release. A no is
+  now a refusal, an uncertain or conditional answer is not consent, "do you
+  mind?" is read the right way round, a yes to the next question no longer
+  counts, and a typographic apostrophe no longer hides a "don't".
+- **Fewer false refusals.** "I don't mind if you record" and "if you'd rather
+  not, just say so" were read as objections. They are not.
+- **A client call is not waved past the gate when no model can route it.** On
+  keywords alone an ordinary client call fell short of its profile's threshold
+  and was filed as Unfiled, where consent is never asked about. Any keyword of a
+  consent-requiring profile now applies that profile's rule until a model says
+  otherwise. This is the app's default setup (cloud brain, no local model), and
+  the sample set now shows the gate holding one recording in it.
+- **Phone mode asks the connection, not the caller, whether it is local.** The
+  page that carries the session key is served without the key only to a loopback
+  connection. A request with no Host header is refused.
+- **Local transcription works on a fresh install again.** faster-whisper does
+  not cap its audio library, and version 19 of it broke every file. It is capped
+  here, and the readiness checks now decode a moment of real audio instead of
+  only importing the package. A CI job installs `requirements.txt` fresh and
+  does the same with an mp3.
+- **The Groq analysis model was shut down by Groq on 2026-08-16.** The config
+  moves to `openai/gpt-oss-120b` with its published rates. An installed app
+  updates its own copy once and keeps the old file beside it. The app's
+  readiness check and `run.py doctor` now ask the provider whether the
+  configured model is still offered, instead of trusting that a key is enough.
+
 ## Unreleased — charts on every page, and two bugs found by looking
 
 The digest had the only charts in the product. Now every page that summarises

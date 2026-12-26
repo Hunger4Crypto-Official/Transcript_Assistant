@@ -50,7 +50,7 @@ def transcribe(chunks, cfg, glossary=None, local_only: bool = False,
         raise ASRError(
             "no ASR provider available. "
             + ("Compliance requires local processing and no local provider is "
-               "configured or installed. Run: pip install faster-whisper"
+               "configured or installed. Run: pip install -r requirements.txt"
                if local_only else "Check asr.providers in pipeline.yaml.")
         )
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -45,7 +45,7 @@ from plaud_bridge.memory import (
 )
 from plaud_bridge.storage import Vault, VaultError
 
-NOW = datetime(2026, 7, 27, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 7, 27, 9, 0, tzinfo=UTC)
 
 
 def _record(recording_id, profile_id, fields, *, when=NOW, source_name="rec.txt",
@@ -93,7 +93,7 @@ def test_parse_when_accepts_datetimes_and_assumes_utc_for_naive_ones():
     aware = datetime(2026, 1, 2, 3, 4, tzinfo=timezone(timedelta(hours=-5)))
     assert _parse_when(aware) is aware
     naive = _parse_when(datetime(2026, 1, 2, 3, 4))
-    assert naive == datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
+    assert naive == datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
 
 
 def test_parse_when_returns_none_for_blank_or_unparsable_text():
@@ -327,6 +327,7 @@ def test_an_encryption_failure_leaves_no_file_and_says_so(tmp_path, monkeypatch)
 
 def test_a_disk_failure_mid_write_leaves_no_temp_file_behind(tmp_path, monkeypatch):
     cfg, store = _store(tmp_path, monkeypatch)
+    store.vault.write("first", "claims the vault")
     store.update_from_record(_record("rec_one", "father", FATHER_FIELDS), save=False)
 
     def fail(*_a, **_k):

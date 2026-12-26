@@ -34,6 +34,9 @@ was argued for in an ADR or a red-team pass:
 - **A label is attribution, not identity.** Speaker names carry
   `voice_verified`; placeholders are bucketed as "(unidentified speakers)"
   rather than presented as people.
+- **A recording is as private as its strictest profile, everywhere.** Not only while
+  it is processed: anything that reads stored recordings decides locality and the
+  personal filter with `policy.py`, from the whole record (ADR-034).
 - **`forget` reaches everything.** Drafts, answers, memory, follow-ups,
   quarantine. A derived cache that survives `forget` is a leak — which is why
   `insights.py` deliberately stores nothing.
@@ -76,6 +79,12 @@ gate passed. Two habits close it:
 Any test touching preflight/readiness must decide ffmpeg's presence itself
 (see `_ffmpeg` in `tests/test_desktop_edges.py`), never inherit it.
 
+The app's page is a string in `desktop/server.py`, and most tests only see what the
+server answers. After changing it, run `tests/test_page_in_browser.py` with node and
+Playwright on PATH (they are here, at /opt/node22), and look at the page:
+`PAGE_SHOTS=<folder>` saves every tab in both themes. It is skipped where Playwright
+is missing, CI included, so nothing else will tell you.
+
 Adding a CLI route means updating four places or the parity tests fail, by
 design: `cli.py`'s parser + docstring, `run.py`'s docstring, `scripts/smoke.py`
 (ROUTES + ROUTE_ORDER), and `tests/test_cli_routes.py` (COVERED + READ_ONLY).
@@ -90,12 +99,12 @@ deliberately, confirm the test fails, restore. Restore with a `cp` backup —
 
 - **Ruff clean. Every smoke route passes.** Test count and coverage move; the
   numbers below are the last measurement, and `make coverage` re-measures.
-- **Coverage is 99.17% line+branch under CI's conditions** (no ffmpeg, blank
-  keys) — measured 2026-09-26 over 1,523 tests: 24 of 9,680 statements and 83
-  of 3,164 branches never run. With ffmpeg present it reads 99.34% (11
-  statements), because ~16 real-audio tests skip without it. The CI floor
-  applies to the lower number. CI enforces a floor of 99 (`COVERAGE_FLOOR` in the Makefile)
-  that only moves up. Raise it when the measurement rises; never lower it.
+- **Coverage is 99.26% line+branch under CI's conditions** (no ffmpeg, blank
+  keys), measured 2026-12-24: 29 of 11,831 statements and 87 of 3,886 branches
+  never run. With ffmpeg present it reads a little higher, because ~16 real-audio
+  tests skip without it. The CI floor applies to the lower number. CI enforces a
+  floor of 99 (`COVERAGE_FLOOR` in the Makefile) that only moves up. Raise it when
+  the measurement rises; never lower it.
   - **`compliance/gate.py` is at 100% line and branch**, mutation-verified
     (`tests/test_compliance_gate_edges.py`).
   - The 11 statements missed even with ffmpeg, so nobody re-derives them: `archive.py`
@@ -139,7 +148,10 @@ deliberately, confirm the test fails, restore. Restore with a `cp` backup —
 ## Environment
 
 - Remote container, recycled without warning. Rebuild: `python3 -m venv .venv &&
-  .venv/bin/pip install -e ".[dev]"`.
+  .venv/bin/pip install --require-hashes -r requirements/dev.txt &&
+  .venv/bin/pip install --no-deps --no-build-isolation -e .`
+- Changing a dependency: edit `pyproject.toml` and `requirements.txt` (or the `.in`
+  file), then `make lock`. `tests/test_packaging.py` fails when they disagree.
 - Network policy blocks huggingface.co, groq, azure. pypi and github work.
 - ffmpeg installs via apt. faster-whisper installs via pip.
 - Branch: `claude/build-out-feature-udg7jl`. Push with

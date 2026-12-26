@@ -12,7 +12,7 @@ over the same segments.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -43,7 +43,7 @@ def add_row(db, recording_id, *, days_ago, lines, profile_id="insurance_agent"):
     rec = Recording(
         id=recording_id, source_name=f"{recording_id}.txt",
         source_path=f"/inbox/{recording_id}.txt", content_hash=f"hash-{recording_id}",
-        kind="text", recorded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        kind="text", recorded_at=datetime.now(UTC) - timedelta(days=days_ago),
     )
     rec.transcript = Transcript(segments=[
         Segment(i * 10.0, i * 10.0 + 8.0, text, who) for i, (who, text) in enumerate(lines)

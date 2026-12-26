@@ -48,6 +48,11 @@ class RoutingResult:
 
     matches: list[RouteMatch] = field(default_factory=list)
     cost_usd: float = 0.0
+    # Profiles whose keywords appear and that no model scored: not matched, and
+    # not ruled out either. The gate decides what that means for privacy.
+    doubts: list[str] = field(default_factory=list)
+    # Whether a model weighed this text at all. With no text there was nothing to weigh.
+    classified: bool = True
 
 
 @dataclass
@@ -164,8 +169,15 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
                 llm_scores[pid] = max(0.0, min(1.0, float(entry.get("score", 0.0))))
                 evidence[pid] = [str(e) for e in (entry.get("evidence") or [])][:4]
         except (LLMError, AttributeError, ValueError, TypeError) as exc:
-            log.warning("LLM routing failed, falling back to keywords only: %s", exc)
+            # Python quotes the value it could not convert, and here that is what a
+            # model wrote about the conversation. Only our own errors are repeated.
+            log.warning("LLM routing failed, falling back to keywords only: %s",
+                        exc if isinstance(exc, LLMError)
+                        else f"the reply was not in the expected shape ({type(exc).__name__})")
             use_llm = False
+            # Half a reply is not half an answer: what it said before it broke
+            # would otherwise read as a model having classified the recording.
+            llm_scores, evidence = {}, {}
 
         # A reply that parsed but scored nothing usable is the same situation as
         # a reply that never arrived, and it has to be treated the same way.
@@ -181,8 +193,12 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
             use_llm = False
 
     matches: list[RouteMatch] = []
+    unconfirmed: list[RouteMatch] = []
+    doubts: list[str] = []
     for profile in profiles:
         kw = prescores[profile.id].score
+        if prescores[profile.id].hits and not (use_llm and profile.id in llm_scores):
+            doubts.append(profile.id)
         llm = llm_scores.get(profile.id, 0.0)
         # When the LLM stage is unavailable, keywords carry the full weight
         # rather than being scaled down into never clearing the threshold.
@@ -211,9 +227,28 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
                 )
             )
 
+        elif profile.require_consent and kw > 0 and not (use_llm and profile.id in llm_scores):
+            # Nobody ruled this out. The threshold assumes a model has weighed
+            # the content; on keywords alone an ordinary client call scores
+            # around 0.4 against a bar of 0.55, and dropping it here files the
+            # call under a profile that never asks about consent and keeps it
+            # for months instead of years. Which profile applies is a guess
+            # either way, so it is the guess that asks the question.
+            unconfirmed.append(
+                RouteMatch(
+                    profile_id=profile.id,
+                    confidence=round(confidence, 4),
+                    keyword_score=round(kw, 4),
+                    evidence=prescores[profile.id].hits[:4],
+                    unconfirmed=True,
+                )
+            )
+
     matches.sort(key=lambda m: -m.confidence)
     cap = int(cfg.get("routing.max_profiles_per_recording", 4))
-    matches = matches[:cap]
+    # Added after the cap, which exists to limit cost and must not be the thing
+    # that decides whether consent is checked.
+    matches = matches[:cap] + unconfirmed
 
     if not matches:
         fallback = cfg.get("routing.fallback_profile", "unfiled")
@@ -221,4 +256,4 @@ def route(transcript: Transcript, cfg, local_only: bool = False) -> RoutingResul
         matches = [RouteMatch(profile_id=fallback, confidence=0.0, evidence=["no confident match"])]
 
     log.info("routed to %s", ", ".join(f"{m.profile_id}={m.confidence:.2f}" for m in matches))
-    return RoutingResult(matches=matches, cost_usd=cost_usd)
+    return RoutingResult(matches=matches, cost_usd=cost_usd, doubts=doubts, classified=use_llm)

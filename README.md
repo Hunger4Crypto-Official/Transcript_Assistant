@@ -40,8 +40,8 @@ which is not a decision software should make.
 
 ```bash
 git clone <your-repo> plaud-bridge && cd plaud-bridge
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+python3 -m venv .venv && source .venv/bin/activate      # Python 3.11 or newer
+pip install --require-hashes -r requirements/runtime.txt
 
 # ffmpeg is required
 brew install ffmpeg          # macOS
@@ -55,6 +55,22 @@ python run.py doctor
 
 `doctor` tells you exactly what is missing and what will break as a result.
 Fix every `FAIL` before your first real run.
+
+### Versions
+
+`requirements/runtime.txt` holds the exact version and checksum of every package,
+the ones CI tests, on Python 3.11 to 3.14. `requirements.txt` holds the same list as
+ranges that stop before the next major version. `requirements/dev.txt` is what the
+tests need and `requirements/windows.txt` what the Windows app is built from.
+
+On a Mac the locked versions need Apple silicon and macOS 14 or newer. On an older or
+Intel Mac, install the ranges instead: `pip install -r requirements.txt`.
+
+`make lock` resolves all three again (it needs [uv](https://docs.astral.sh/uv/)), and
+`make lock UPGRADE=1` moves them to the newest versions the ranges allow. Dependabot
+opens a pull request for both once a month. Warnings about a package with a known
+hole are a separate switch only the repository's owner has: on GitHub, **Settings >
+Advanced Security**, enable **Dependabot alerts** and **Dependabot security updates**.
 
 ### See it working before you record anything
 
@@ -129,7 +145,8 @@ Other commands:
 | `run.py followups --done <id>` | Mark one done so it stops resurfacing |
 | `run.py review` | What the review cadence says is due right now |
 | `run.py review --reaffirm father` | Record a standing-consent reaffirmation |
-| `run.py release <id>` | Release a quarantined recording after review |
+| `run.py release <id>` | Read what was said in a held recording, then release it |
+| `run.py reanalyse` | Redo analyses that failed, from the stored transcripts |
 | `run.py retention` | Dry-run the expiry sweep |
 | `run.py retention --execute` | Actually delete expired artifacts |
 | `run.py profiles` | Show the routing table |
@@ -149,15 +166,19 @@ Worth knowing before your first recording, because it surprises everyone.
 
 **Without diarization, every segment of an audio recording is labelled
 `SPEAKER`** — one indistinguishable voice. Diarization is off by default
-because it needs a HuggingFace token and an accepted model licence
-(`pip install -e ".[diarize]"`, then set the token). Text transcripts are
+because it needs a HuggingFace token and an accepted model licence:
+`pip install -e ".[diarize]"`, accept the terms at
+huggingface.co/pyannote/speaker-diarization-community-1 (and
+huggingface.co/pyannote/embedding for named speakers), then set the token. The
+library reports each recording's length to its makers by default; that is
+switched off here. Text transcripts are
 unaffected: they carry `Name:` prefixes, so speakers are known.
 
 The consequence is deliberate and worth stating plainly: for audio with
 diarization off, the consent detector **cannot tell who announced the
 recording or who agreed**, so it refuses to certify consent. A client call
 where consent was clearly obtained is still held for review, and you release
-it yourself after listening. That is the honest outcome — the alternative is a
+it yourself after reading how it started. That is the honest outcome: the alternative is a
 tool that certifies consent it cannot actually see — but it means a
 consent-requiring profile will fill the Held tab until diarization is on.
 
@@ -252,14 +273,23 @@ almost nothing goes out:
   any text to classify, and a filename like `REC0042.wav` says nothing about
   what is on the recording. So cloud ASR is opt-in per file: name the file after
   a profile that allows it (`sales_trainer-roleplay.mp3`) and it goes to Groq.
-  Everything else is transcribed locally. This is the expensive default on
-  purpose — a slow local transcription is recoverable, an upload is not.
+  Everything else is transcribed locally. It has to be the profile's own name:
+  its keywords are ordinary words, and "next time" is as likely in the name of a
+  family recording. This is the expensive default on purpose: a slow local
+  transcription is recoverable, an upload is not.
 - **Routing is local.** The routing call sees the whole transcript before
   anything is known about it, so it stays local unless every profile permits
   cloud. Change that by permitting cloud on your profiles, not by editing code.
 - **Analysis follows the governing profile**, not the profile being analysed. A
   recording that is Husband and Sales Trainer at once is analysed locally for
-  both, because Husband governs the whole file.
+  both, because Husband governs the whole file. The same goes for everything made
+  from it later: a memory briefing, a draft, a brief, an answer.
+- **A recording no model could classify stays local.** Without a local model,
+  routing runs on keywords, and four everyday words are enough for Sales Trainer.
+  So a match on words alone never uses the cloud, and what is stored is encrypted,
+  which needs the passphrase. With only a cloud key, naming
+  the file after the profile (`sales_trainer-july.mp3`) is what sends its analysis
+  there; everything else is stored and searchable, and waits for a local model.
 
 The practical consequence: without a local LLM configured, the family profiles
 fail rather than falling back. `run.py doctor` tells you this before you find
@@ -554,7 +584,8 @@ python run.py forget rec_1a2b3c4d
 ```
 
 Deletes one recording completely: vault artifacts, outbox files, the archived
-original, the quarantine folder, and the index entry. It shows you the exact
+original, any copy still in the inbox under whatever name, the quarantine folder,
+and the index entry. It shows you the exact
 file list and requires you to type `FORGET`.
 
 The audit log keeps a record that the deletion happened, by a human, at a time.
@@ -570,15 +601,39 @@ dead disk the one failure that loses everything. So back up:
 ```bash
 python run.py backup                       # one encrypted .pbb file, safe anywhere
 python run.py backup --out /mnt/drive/     # straight onto the external disk
-python run.py restore plaud-backup-*.pbb   # refuses to overwrite without --force
+python run.py restore plaud-backup-*.pbb   # any folder, any machine; no overwriting without --force
 ```
 
-The bundle holds the vault, the index, the outbox, the quarantine, and your
-tuned config, encrypted whole with the vault's own cipher — safe to sit on a
-drive or in a cloud folder this tool does not control. Restoring needs the
-same passphrase; there is no backup of the backup's key, on purpose. Put the
-passphrase in your password manager and put `backup` in your scheduler next to
-`run`.
+The bundle holds the vault, the index, memory, the outbox, the quarantine, the
+kept originals, and your tuned config. It is encrypted whole with the vault's own
+cipher, so it is safe to sit on a drive or in a cloud folder this tool does not
+control. Restoring needs the same passphrase; there is no backup of the backup's
+key, on purpose. Put the passphrase in your password manager and put `backup` in
+your scheduler next to `run`.
+
+## Upgrading an existing archive
+
+Make a copy first. Opening the index with a newer version can convert it, and an
+older version will then refuse to read it, so the copy is the only way back:
+
+1. Stop everything that uses it: `watch`, the scheduled job, and the app.
+2. Copy the whole `data` folder and the whole `config` folder somewhere safe,
+   **before** you pull. A `backup` made by the old version is not enough: before
+   this release it left out memory and `data/inbox/_processed`. One made by the
+   new version is not a way back either, because making it converts the index.
+3. Pull. Python 3.11 is the oldest version that works now, and a virtual environment
+   keeps the one it was made with: if `python --version` inside yours says 3.10,
+   delete the `.venv` folder and make it again with 3.11 or newer, as in the install
+   steps above. Then `pip install --require-hashes -r requirements/runtime.txt`, and
+   run `python run.py doctor`.
+4. If you have a cron line that says `plaud-bridge run`, change it to
+   `plaud-bridge watch --once`.
+
+Going back means the old code with that copy of both folders. Anything you
+processed after the upgrade is not in it. Delete the copy once you are settled:
+`forget` and the retention sweep cannot reach it. Old log files in `data/logs`
+can hold words from recordings, which this release no longer writes there, so
+delete those too.
 
 ## When the gate holds a batch of recordings
 
@@ -587,13 +642,42 @@ call, and the consent gate will hold them — correctly. Triage at scale:
 
 ```bash
 python run.py quarantine                   # everything held, with the reason
-python run.py quarantine --release-all     # bulk release; typed confirmation
+python run.py quarantine --release-all     # bulk release; prints what was said in each, then asks
 python run.py quarantine --forget-all      # bulk delete, through real forget
 ```
 
 `--release-all` never includes an explicit refusal. Someone who said "don't
 record this" is not a batch decision; those release one at a time with
-`release <id>`, or not at all.
+`release <id>`, or not at all. It leaves out anything that may be an objection too.
+Whatever a recording is held for, `release <id>`, `--release-all`, and the Held tab show
+you what was said at the start before you confirm. What you release goes back to the inbox cleared:
+the next `run`, or Process in the app, takes it to the end. That applies to every profile, not only client
+calls: an objection in a family, coaching, or unfiled recording is held the same
+way. `COMPLIANCE.md` section 1 has the details.
+
+To read every client call before it is processed, also the ones with a clear yes, set
+`compliance.read_every_opening: true` in `config/pipeline.yaml`. The check knows many ways
+to take a yes back and cannot know all of them (`COMPLIANCE.md`, "What can still pass"), so
+that is the setting for certainty.
+
+## When something fails
+
+A recording that fails (no passphrase, no model, a full disk) stays in the inbox
+and the next `run` tries it again. In the app it is marked **failed** in the
+Library, with the reason and a Retry button. `run --force` on a recording you
+already have replaces the old version only once the new one is saved.
+
+A recording can also be stored with **no analysis**, because no model it is
+allowed to use was reachable. That is what a free cloud key does with everything
+except Sales Trainer when there is no local model. The transcript is safe and
+searchable, the run says so and exits 2, and once a model is available:
+
+```bash
+python run.py reanalyse                    # every one that failed
+python run.py reanalyse <recording_id>     # or just this one
+```
+
+Nothing is transcribed again. The app has the same thing as a Re-analyse button.
 
 ## The clickable app
 
@@ -603,15 +687,45 @@ Process, Open digest. The Library doubles as a player: click a recording and
 the original audio streams straight out of the vault (decrypted in flight,
 never written to disk in the clear) with the transcript following the
 playhead. Brief, People, and Insights tabs put the memo, the roster, and the
-talk-time numbers a click away. `packaging/README.md` covers building the
-double-click Windows `PlaudBridge.exe`. The HTML digest opens with charts
-either way: minutes per section, activity across the window, and spend.
+talk-time numbers a click away. A search hit, a citation, or a follow-up opens
+the recording at that moment. `packaging/README.md` covers building the
+double-click Windows `PlaudBridge.exe`, and the command line that ships beside
+it. The HTML digest opens with charts either way: minutes per section, activity
+across the window, and spend.
 
-Before committing a big backlog to local processing, measure this machine:
+Files you pick keep the date they had. The Library shows where each recording's
+date came from and lets you correct it, because how long it is kept counts from
+there. The Library deletes one recording; the Tools tab restores a backup and
+clears out what has expired. Each of those shows what will go and asks you to type
+a word first. Releasing a recording somebody objected to is not in the app at all.
+
+### A local model that fits this computer
+
+Every profile but Sales Trainer is analysed on your own machine or not at all, so
+the model has to fit in it. **Local models** in the app's Process tab reads how much
+memory there is and suggests one of these:
+
+| | Analysis (Ollama) | Download | Transcription (Whisper) | Needs |
+|---|---|---|---|---|
+| Small | `llama3.1:8b` | 4.9 GB | `small` | 8 GB of memory, or a 6 GB graphics card |
+| Medium | `qwen2.5:14b` | 9 GB | `large-v3-turbo` | 24 GB, or a 12 GB card |
+| Large | `llama3.3:70b` | 43 GB | `large-v3` | 64 GB, or 48 GB of graphics memory |
+
+The shipped config names the large one. Without the app, set `llm.local.model` and
+`asr.local.model` in `config/pipeline.yaml`. Smaller models miss more; what they
+invent is still dropped, because every quote is checked against the transcript.
+Ollama reads only as much of a prompt as its context length allows, so for long
+recordings start it with `OLLAMA_CONTEXT_LENGTH=16384` or more, memory permitting.
+
+Measure before committing a big backlog to it:
 
 ```bash
-python scripts/bench.py one-recording.mp3 --backlog-hours 200
+python scripts/bench.py one-recording.mp3 --backlog-hours 200   # how long it takes
+python scripts/bench.py --extraction                            # how good the model is
 ```
+
+The second runs the fictional samples through each suggested model you have and
+counts what it filed correctly, found, and made up.
 
 ---
 
@@ -621,11 +735,15 @@ python scripts/bench.py one-recording.mp3 --backlog-hours 200
 python run.py watch --interval 300     # poll the inbox until you stop it
 ```
 
-Or hand it to your scheduler. `run` is idempotent — content-hash dedupe means a
-file already processed is skipped, so running it too often costs nothing:
+Or hand it to your scheduler. Content-hash dedupe means a file already processed
+is skipped, so running it too often costs nothing. Use `watch --once` rather than
+`run` here: it leaves a recording that failed alone for an hour before trying it
+again, where `run` in a terminal tries every time you ask. (A `run` that nobody is
+at a terminal for waits the hour too, so an older crontab does no harm.) Only one
+run works at a time; a second one says so and leaves the archive alone.
 
 ```cron
-*/15 * * * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge run
+*/15 * * * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge watch --once
 0    7 * * 1  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge digest --days 7 --format html --out data/outbox/week.html
 0    9 1 * *  cd /path/to/plaud-bridge && .venv/bin/plaud-bridge review
 ```
@@ -698,11 +816,13 @@ which means the halt threshold cannot see it.
 ## Tests
 
 ```bash
-python -m pytest tests/ -q          # 523 tests
+python -m pytest tests/ -q          # the whole suite
 python scripts/smoke.py             # every CLI route, end to end
 ```
 
-523 tests, no network and no API keys required.
+No network and no API keys required. The last line says how many ran, and every test
+that was skipped is listed with its reason: without ffmpeg the ones that need real
+audio are, and without Playwright the one that drives the page.
 
 `scripts/smoke.py` is the other half. It stands up a throwaway project in a temp
 directory, drops transcript fixtures in its inbox, serves its own model on
@@ -725,12 +845,65 @@ whole file, the index holding no plaintext copy of an encrypted transcript, a
 refusal never counting as consent. A failure in that file is a privacy
 regression, not a bug.
 
+Next to it, **`test_private_words_stay_home.py`** follows a recording's words after
+the gate: into the memory briefing for the next recording, a brief, a draft, and an
+answer.
+
+**`test_page_in_browser.py`** drives the app's page in a real browser: uploads, the
+keyboard, the player, and the contrast of what is painted. It needs node and
+Playwright and is skipped without them (`npm install -g playwright && npx playwright
+install chromium`), so run it before changing the page. The labels, roles, and
+colours that can be read off the source are checked everywhere, in
+`test_page_accessibility.py`.
+
 After that: `test_config.py` for the local-only locks, `test_end_to_end.py` for
 the spine, `test_cost_and_audit.py` for the spend ceiling and the audit trail,
 `test_ingest_and_logging.py` for the quiet failures — the ones where nothing
 raises and the transcript is simply missing words — and
 `test_voice_and_templates.py`, which includes the check that no voice pack can
 talk the digest into printing a suppressed field.
+
+`test_doc_claims.py` checks sentences in this file, `COMPLIANCE.md`, `GOVERNANCE.md`,
+and `packaging/README.md` against the code: which profiles may use a cloud model,
+what the app listens on, and that the files, tests, and decisions they name exist.
+
+### What GitHub runs
+
+Every commit pushed to any branch is tested once. The whole suite runs on each
+supported Python, one of them with ffmpeg and one measuring coverage, next to the
+smoke test, the compliance guards, and a real decode. A branch that changes nothing
+but `.md` files skips the long jobs. **`all checks`** is the one that answers for all
+of them.
+
+### Before anything reaches main
+
+Nothing on GitHub enforces those checks until a rule says so, and only the
+repository's owner can add it. Once:
+
+1. **Settings > Rules > Rulesets > New ruleset > New branch ruleset.** Name it `main`
+   and set **Enforcement status** to **Active**.
+2. **Target branches > Add target > Include default branch.**
+3. Keep **Restrict deletions** and **Block force pushes** ticked.
+4. Tick **Require a pull request before merging**, with 0 required approvals.
+5. Tick **Require status checks to pass** and **Require branches to be up to date
+   before merging**, then **Add checks**, type `all checks`, and pick the one from
+   GitHub Actions. It is offered once it has run.
+6. Leave **Bypass list** empty and press **Create**.
+
+Require only `all checks`. The others come and go with the workflow, and a required
+check that no longer exists blocks every merge.
+
+### Who can read this repository
+
+It is public at the time of writing: anybody can read the code, these documents, and
+the profiles in `config/`. No recording, transcript, or key belongs in it, and `data/`
+is ignored by git. Being readable grants nobody a licence (below).
+
+Making it private is a decision for the owner, under **Settings > General > Danger
+Zone > Change repository visibility**. Three things change with it. GitHub bills the
+minutes its runners use past the plan's allowance, and every commit uses well over an
+hour. Rulesets on a private repository need a paid plan. The Windows app needs a
+token to see updates (`packaging/README.md`, "Updates").
 
 ## License
 

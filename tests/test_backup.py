@@ -18,6 +18,7 @@ from _fixtures import CLIENT_CALL, FAMILY_DINNER, build_sandbox, drop
 from plaud_bridge.archive import Archive
 from plaud_bridge.cli import main
 from plaud_bridge.db import Database
+from plaud_bridge.memory import MemoryStore
 from plaud_bridge.storage.vault import MAGIC_STREAM
 
 
@@ -47,8 +48,8 @@ def _wipe_data(cfg) -> None:
     inbox and work are transient, and the logs directory stays because the
     logging handler in this process holds its file open.
     """
-    for name in ("vault", "outbox", "quarantine"):
-        shutil.rmtree(cfg.path(name), ignore_errors=True)
+    for folder in (*(cfg.path(n) for n in ("vault", "outbox", "quarantine")), MemoryStore(cfg).dir):
+        shutil.rmtree(folder, ignore_errors=True)
     db = cfg.path("database")
     for path in list(db.parent.iterdir()):
         if path.is_file():

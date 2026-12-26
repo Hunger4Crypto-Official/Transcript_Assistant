@@ -58,9 +58,10 @@ def extract_json(text: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             continue
 
-    raise LLMError(
-        "model did not return parseable JSON. First 400 chars: " + text[:400].replace("\n", " ")
-    )
+    # Not a word of what it did return. This message is logged, indexed, and
+    # audited in the clear, and a model that answers in prose is usually
+    # describing the conversation it was given.
+    raise LLMError(f"model did not return parseable JSON ({len(text)} characters came back)")
 
 
 _unpriced_warned: set[str] = set()
@@ -107,6 +108,15 @@ class LLMProvider(ABC):
     @abstractmethod
     def available(self) -> tuple[bool, str]:
         """Return (usable, reason). Never raises."""
+
+    def confirm_model(self, timeout: int = 3) -> tuple[bool | None, str]:
+        """
+        Whether the provider still serves the configured model, asked live.
+
+        A provider with no way to ask leaves this alone, and what `available`
+        said stands. Never raises.
+        """
+        return True, "ready"
 
     @abstractmethod
     def complete(self, system: str, user: str, max_tokens: int | None = None) -> LLMResponse:

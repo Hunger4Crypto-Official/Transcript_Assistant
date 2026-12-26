@@ -466,6 +466,8 @@ class Config:
         on_missing = self.get("compliance.on_missing_consent", "quarantine")
         if on_missing not in ("quarantine", "flag"):
             problems.append("compliance.on_missing_consent must be 'quarantine' or 'flag'")
+        if not isinstance(self.get("compliance.read_every_opening", False), bool):
+            problems.append("compliance.read_every_opening must be true or false")
 
         if problems:
             raise ConfigError("configuration problems:\n  - " + "\n  - ".join(problems))

@@ -1,0 +1,28 @@
+# Version updates arrive as pull requests, so a new release is tried by CI before
+# anybody installs it. Security alerts are a repository setting: README, "Versions".
+version: 2
+updates:
+  # The lock files. Small updates come together, a new major version on its own.
+  - package-ecosystem: uv
+    directory: /requirements
+    schedule:
+      interval: monthly
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+
+  # The ranges in pyproject.toml and requirements.txt, when a new major version
+  # falls outside them.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    versioning-strategy: increase-if-necessary
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

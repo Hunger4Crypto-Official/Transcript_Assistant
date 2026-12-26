@@ -14,16 +14,63 @@ destructive path.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .diarize.voiceprint import STORE_RELATIVE as VOICEPRINT_STORE
 from .logging_setup import get
-from .models import Stage, format_stamp
+from .models import Stage, format_stamp, is_recording_id, names_recording
+from .policy import is_personal, profile_ids
 from .storage import Vault, VaultError
+from .storage.vault import CHECK_RELATIVE
 
 log = get("archive")
+
+# The page the app used to write to the outbox every time somebody looked at
+# their digest: decrypted content in an ordinary file. It is rendered in memory
+# now, and any copy still on disk is removed.
+APP_DIGEST_FILE = "digest.html"
+APP_DIGEST_TITLE = "Your digest"
+
+# What the pipeline calls the files it stores: rec_ab12.2.transcript.md.enc, and
+# rec_ab12_client.mp3 for an original that is not encrypted.
+_STORED = re.compile(
+    r"(?P<id>rec_[A-Za-z0-9_-]{1,64})(?:\.\d+)?\.(?P<kind>transcript(?=\.md)|analysis(?=\.json)|exchange(?=\.txt)|source)"
+    r"\.\w+(?:\.enc)?(?:\.tmp)?|(?P<original>rec_[0-9a-f]{16})_.*"
+)
+_ORIGINALS = ("audio", "source")
+
+
+def our_note(name: str, recording_id: str) -> bool:
+    """Whether a file in a held recording's folder is one the pipeline wrote about it."""
+    return name in ("WHY.md", f"{recording_id}.exchange.txt")
+
+
+def _stored_as(path: Path) -> tuple[str, str]:
+    """(recording id, kind) of a file the pipeline named, or two empty strings."""
+    m = _STORED.fullmatch(path.name)
+    if not m:
+        return "", ""
+    return m.group("id") or m.group("original"), m.group("kind") or "source"
+
+
+def remove_app_digest(cfg) -> bool:
+    """Delete the digest page an earlier version of the app left behind."""
+    path = cfg.path("outbox") / APP_DIGEST_FILE
+    try:
+        # Only the app's own page. Somebody may have asked for a file by this name.
+        if f"<title>{APP_DIGEST_TITLE}</title>" not in path.read_text("utf-8", "replace")[:4096]:
+            return False
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.warning("could not remove %s, which holds readable content (%s)", path, exc)
+        return False
+    log.info("removed %s, left by an earlier version of the app", path)
+    return True
 
 
 @dataclass
@@ -192,8 +239,11 @@ class Archive:
     def __init__(self, cfg, db, vault: Vault | None = None):
         self.cfg = cfg
         self.db = db
-        self.vault = vault or Vault(cfg.path("vault"))
+        self.vault = vault or Vault.for_config(cfg)
         self.roots = owned_roots(cfg)
+        # What each saved answer cites. Opening one costs a key derivation, and
+        # a sweep asks about every recording it clears.
+        self._cited: dict[Path, set] = {}
 
     # =====================================================================
     # Reading
@@ -235,10 +285,16 @@ class Archive:
                 return payload
             return None
         try:
-            return json.loads(self.vault.read_text(Path(path), row["id"]))
+            record = json.loads(self.vault.read_text(Path(path), row["id"]))
         except (VaultError, ValueError, OSError) as exc:
             log.warning("archive: could not open %s (%s)", row["id"], exc)
             return None
+        # The vault copy is as it was written. A date corrected since is in the
+        # index, and is the right one.
+        for key in ("recorded_at", "date_source"):
+            if key in payload:
+                record[key] = payload[key]
+        return record
 
     def segments(self, row: dict[str, Any]) -> list[dict[str, Any]] | None:
         record = self.full_record(row)
@@ -270,10 +326,6 @@ class Archive:
         if not needle:
             return result
 
-        personal = {
-            p.id for p in self.cfg.profiles.values() if p.exclude_from_combined_export
-        }
-
         total = self.db.count_recordings(profile_id=profile_id, since_days=since_days)
         rows = self.db.query(
             profile_id=profile_id, since_days=since_days,
@@ -296,6 +348,7 @@ class Archive:
                 continue
 
             when = (row["recorded_at"] or row["ingested_at"] or "")[:16].replace("T", " ")
+            personal = is_personal(self.cfg, profile_ids(self._payload(row), row))
             for index, segment in enumerate(segments):
                 text = str(segment.get("text", ""))
                 if needle not in text.lower():
@@ -308,7 +361,7 @@ class Archive:
                     source_name=row["source_name"],
                     when=when,
                     profile_id=row["governing_profile"] or "",
-                    personal=(row["governing_profile"] or "") in personal,
+                    personal=personal,
                     stamp=format_stamp(float(segment.get("start", 0.0))),
                     speaker=str(segment.get("speaker", "")),
                     text=text.strip(),
@@ -320,7 +373,8 @@ class Archive:
     # =====================================================================
     def verify(self) -> VerifyReport:
         report = VerifyReport()
-        vault_ok, _ = self.vault.ready()
+        # Any passphrase will do here: this opens every file, and says which do not.
+        vault_ok, _ = self.vault.configured()
         indexed: set[Path] = set()
 
         for row in self.db.all_artifacts():
@@ -401,6 +455,7 @@ class Archive:
         vault, outbox = self.cfg.path("vault"), self.cfg.path("outbox")
         return [
             (vault / f"{VOICEPRINT_STORE}.enc", "enrolled voiceprints"),
+            (vault / f"{CHECK_RELATIVE}.enc", "passphrase check"),
             (vault / "ask", "saved answers"),
             (outbox / "drafts", "follow-up drafts"),
         ]
@@ -415,6 +470,8 @@ class Archive:
     def _plan_forget(self, recording_id: str) -> tuple[list[Path], list[Path]]:
         """(targets, refused) — refused are paths outside our own directories."""
         targets: list[Path] = []
+        if not is_recording_id(recording_id):
+            return [], []
 
         payload = self.db.load(recording_id) or {}
         for value in payload.get("artifact_paths", {}).values():
@@ -433,15 +490,17 @@ class Archive:
         if archive.is_dir():
             targets.extend(sorted(archive.glob(f"{recording_id}_*")))
 
-        # Drafts are plaintext markdown destined to leave the machine, and they
-        # carry the recording's commitments plus its id -- in the filename when
-        # a draft was built for one recording, and in a "traced to" footer for a
-        # combined one. Either way `forget` has to reach them.
-        targets.extend(self._drafts_referencing(recording_id))
+        # And anything in the inbox that IS this recording, whatever it is called.
+        # A held or failed one can still be there, or have been dropped in twice,
+        # and the next run would read it back in as though nothing was deleted.
+        targets.extend(self.inbox_copies(recording_id))
 
-        # Saved answers quote the recording verbatim. They live encrypted in
-        # vault/ask; the ones that cite this recording go too.
-        targets.extend(self._answers_referencing(recording_id))
+        targets.extend(self.derived_files(recording_id))
+        targets.extend(self.unindexed_files(recording_id))
+
+        # A digest page in the outbox is every recording at once, readable. There
+        # is no taking one recording out of it, and it can be built again.
+        targets.append(self.cfg.path("outbox") / APP_DIGEST_FILE)
 
         seen: set[Path] = set()
         unique: list[Path] = []
@@ -466,6 +525,94 @@ class Archive:
             unique.append(path)
         return unique, refused
 
+    def _stores(self) -> list[Path]:
+        """The folders whose files are named after the recording they belong to."""
+        return [self.cfg.path("vault"), self.cfg.path("outbox"),
+                self.cfg.path("inbox") / "_processed"]
+
+    def unindexed_files(self, recording_id: str) -> list[Path]:
+        """
+        Files that carry a recording's id in their name and are not its artifacts.
+
+        A new version is stored before the old one is removed. A process that
+        ends between the two, or a file another program has open, leaves the old
+        words on disk with nothing in the index to say so, so the name is asked.
+        """
+        if not is_recording_id(recording_id):
+            return []
+        indexed = {Path(a["path"]).resolve() for a in self.db.artifacts_for(recording_id)}
+        found = [p for root in self._stores() for p in sorted(root.rglob(f"*{recording_id}*"))
+                 if names_recording(p.name, recording_id)]
+        # A run that was killed leaves its working copy of the audio behind.
+        for folder in sorted(self.cfg.path("work").glob(f"{recording_id}-*")):
+            found += sorted(folder.rglob("*"))
+        return [p for p in found if p.is_file() and p.resolve() not in indexed]
+
+    def superseded(self, recording_id: str) -> list[Path]:
+        """
+        The unindexed files that a newer version has replaced, and nothing else.
+
+        Only files the pipeline named, and only where what replaced them is on
+        disk. An original with nothing in its place may be the last copy.
+        """
+        there = {a["kind"] for a in self.db.artifacts_for(recording_id)
+                 if Path(a["path"]).is_file()}
+        there.add("exchange")  # quoted from the original, and only of use beside its row
+        if there & set(_ORIGINALS):
+            there.update(_ORIGINALS)
+        if (self.db.row(recording_id) or {}).get("stage") == Stage.QUARANTINED.value:
+            # Held: a transcript of it should not exist at all.
+            there.update(("transcript", "analysis"))
+        return [p for p in self.unindexed_files(recording_id)
+                if _stored_as(p)[0] == recording_id and _stored_as(p)[1] in there]
+
+    def all_superseded(self) -> list[Path]:
+        """`superseded`, for every recording that has an unindexed file."""
+        indexed = {Path(a["path"]).resolve() for a in self.db.all_artifacts()}
+        ids = {_stored_as(p)[0] for root in self._stores() for p in root.rglob("rec_*")
+               if p.resolve() not in indexed}
+        return [p for rid in sorted(ids - {""}) for p in self.superseded(rid)]
+
+    def inbox_copies(self, recording_id: str) -> list[Path]:
+        """Files in the inbox holding exactly this recording's content."""
+        payload = self.db.load(recording_id) or {}
+        quarantine = self.cfg.path("quarantine") / recording_id
+        wanted: set[tuple[int, str]] = set()
+        if payload.get("content_hash"):
+            wanted.add((int(payload.get("size_bytes") or 0), str(payload["content_hash"])))
+        elif quarantine.is_dir():
+            # A held folder with no index row. The held file is the only record
+            # of what it was.
+            wanted.update(
+                (p.stat().st_size, Vault.fingerprint(p))
+                for p in quarantine.iterdir() if p.is_file() and not our_note(p.name, recording_id)
+            )
+        sizes = {size for size, _ in wanted}
+        inbox = self.cfg.path("inbox")
+        hits: list[Path] = []
+        for path in sorted(inbox.rglob("*")) if wanted and inbox.is_dir() else []:
+            try:
+                # Size first, so forgetting one recording does not hash them all.
+                if not path.is_file() or path.stat().st_size not in sizes:
+                    continue
+                if (path.stat().st_size, Vault.fingerprint(path)) in wanted:
+                    hits.append(path)
+            except OSError as exc:
+                log.warning("forget: could not read %s to compare it (%s)", path, exc)
+        return hits
+
+    def derived_files(self, recording_id: str) -> list[Path]:
+        """
+        Files made out of a recording's words, which have to go when the words do.
+
+        Drafts are plaintext markdown destined to leave the machine, and they
+        carry the recording's commitments plus its id -- in the filename when a
+        draft was built for one recording, and in a "traced to" footer for a
+        combined one. Saved answers quote the recording verbatim, encrypted, in
+        vault/ask.
+        """
+        return self._drafts_referencing(recording_id) + self._answers_referencing(recording_id)
+
     def _drafts_referencing(self, recording_id: str) -> list[Path]:
         drafts = self.cfg.path("outbox") / "drafts"
         if not drafts.is_dir():
@@ -474,11 +621,12 @@ class Archive:
         for path in sorted(drafts.iterdir()):
             if not path.is_file():
                 continue
-            if recording_id in path.name:
+            if names_recording(path.name, recording_id):
                 hits.append(path)
                 continue
             try:
-                if recording_id in path.read_text(encoding="utf-8", errors="ignore"):
+                if names_recording(path.read_text(encoding="utf-8", errors="ignore"),
+                                   recording_id):
                     hits.append(path)
             except OSError:
                 continue
@@ -490,6 +638,10 @@ class Archive:
             return []
         hits: list[Path] = []
         for path in sorted(ask_dir.glob("*.enc")):
+            if path in self._cited:
+                if recording_id in self._cited[path]:
+                    hits.append(path)
+                continue
             try:
                 # save_answer writes these with an empty AAD (no recording id
                 # is bound, because an answer can cite several); read them the
@@ -502,13 +654,24 @@ class Archive:
                 continue
             cited = set(payload.get("recordings_used") or [])
             cited.update(c.get("recording_id") for c in payload.get("citations") or [])
+            self._cited[path] = cited
             if recording_id in cited:
                 hits.append(path)
         return hits
 
-    def _derived_stores_present(self, recording_id: str) -> bool:
+    def locked_out(self) -> str:
         """
-        Whether any ENCRYPTED store that could hold this recording lives on disk.
+        Why a recording's words cannot be removed completely right now, or "".
+
+        Said by `forget` and by the retention sweep, which both have to reach
+        what was derived from a recording and cannot open it without the key.
+        """
+        vault_ok, why = self.vault.ready()
+        return why if not vault_ok and self._derived_stores_present() else ""
+
+    def _derived_stores_present(self) -> bool:
+        """
+        Whether any ENCRYPTED store that could hold a recording's words is on disk.
 
         These are the stores `forget` cannot purge without the passphrase: the
         memory ledgers, the saved answers, and the follow-up state file. Their
@@ -539,6 +702,23 @@ class Archive:
             pass
         return False
 
+    def forget_derived(self, recording_id: str) -> list[str]:
+        """Take one recording out of memory and the follow-up statuses. Returns problems."""
+        failures: list[str] = []
+        try:
+            from .followups import forget_recording as forget_followups
+            forget_followups(self.cfg, self.vault, recording_id)
+        except Exception as exc:  # noqa: BLE001 - a convenience store, not the record
+            failures.append(f"follow-up state: {exc}")
+        try:
+            from .memory import MemoryStore
+            store = MemoryStore(self.cfg, self.vault)
+            store.forget_recording(recording_id)
+            failures.extend(store.problems)
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"memory ledgers: {exc}")
+        return failures
+
     def forget(self, recording_id: str) -> tuple[int, list[str]]:
         """
         Delete a recording and everything belonging to it.
@@ -556,8 +736,10 @@ class Archive:
         The audit entry is written BEFORE anything is removed, so a crash
         halfway through still leaves evidence that a deletion was attempted.
         """
-        vault_ok, why = self.vault.ready()
-        if not vault_ok and self._derived_stores_present(recording_id):
+        if not is_recording_id(recording_id):
+            return 0, [f"'{recording_id}' is not a recording id. Nothing was deleted."]
+
+        if why := self.locked_out():
             self.db.audit(
                 "forget_refused",
                 f"vault locked ({why}); refused to half-delete", recording_id, actor="human",
@@ -600,18 +782,7 @@ class Archive:
 
         # Encrypted derived stores. The vault is ready (guarded above), so these
         # can be purged now rather than left to leak the words the files carried.
-        try:
-            from .followups import forget_recording as forget_followups
-            forget_followups(self.cfg, self.vault, recording_id)
-        except Exception as exc:  # noqa: BLE001 - a convenience store, not the record
-            failures.append(f"follow-up state: {exc}")
-        try:
-            from .memory import MemoryStore
-            store = MemoryStore(self.cfg, self.vault)
-            store.forget_recording(recording_id)
-            failures.extend(store.problems)
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"memory ledgers: {exc}")
+        failures += self.forget_derived(recording_id)
 
         self.db.delete_recording(recording_id)
         self.db.audit("forget_complete", f"removed {removed} file(s)", recording_id, actor="human")

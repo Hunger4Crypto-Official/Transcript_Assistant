@@ -313,13 +313,14 @@ def extract(transcript: Transcript, profile: Profile, cfg,
         fields, dropped = _verify_quotes(fields, profile, body)
         if dropped:
             log.warning(
-                "profile %s: dropped %d quote(s) that are not in the transcript: %s",
-                profile.id, len(dropped), "; ".join(q[:60] for q in dropped[:3]),
+                "profile %s: dropped %d quote(s) that are not in the transcript",
+                profile.id, len(dropped),
             )
 
     unexpected = set(data) - set(profile.field_keys)
     if unexpected:
-        log.debug("profile %s: ignoring unexpected keys %s", profile.id, sorted(unexpected))
+        # Counted, not named: a model can put anything in a key, what was said included.
+        log.debug("profile %s: ignoring %d unexpected key(s)", profile.id, len(unexpected))
 
     return ProfileAnalysis(
         profile_id=profile.id,

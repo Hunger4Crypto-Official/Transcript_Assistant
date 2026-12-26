@@ -54,7 +54,8 @@ class TrainerStub(StubLLM):
             return {"scores": [
                 {"profile_id": "sales_trainer", "score": 0.95,
                  "evidence": ["role play coaching session"]},
-            ]}, self._response()
+            ] + [{"profile_id": pid, "score": 0.0, "evidence": []}
+                 for pid in ("insurance_agent", "father", "husband")]}, self._response()
         return super().__call__(cfg, system, user, local_only, max_tokens)
 
 
@@ -268,7 +269,7 @@ def test_the_page_script_is_valid_javascript(tmp_path):
 
 def test_the_page_carries_the_new_tabs(server):
     _controller, base, token = server
-    status, body, _ = _req(base, "/")
+    status, body, _ = _req(base, "/", token=token)
     assert status == 200
     for tab in (b">Brief<", b">People<", b">Insights<"):
         assert tab in body, f"the page is missing its {tab} tab"

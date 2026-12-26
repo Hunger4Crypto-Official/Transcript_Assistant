@@ -1,4 +1,4 @@
-.PHONY: help setup doctor run digest week verify review test coverage smoke smoke-quick clean
+.PHONY: help lock setup doctor run digest week verify review test coverage smoke smoke-quick clean
 
 # The interpreter every target runs. Bare `python` is right once the venv is
 # activated and in CI; elsewhere pass the venv's explicitly:
@@ -7,6 +7,7 @@ PYTHON ?= python
 
 help:
 	@echo "make setup    install dependencies"
+	@echo "make lock     resolve requirements/*.txt again (needs uv; UPGRADE=1 for newest)"
 	@echo "make doctor   preflight everything"
 	@echo "make run      process the inbox"
 	@echo "make digest   combined digest to stdout"
@@ -20,7 +21,15 @@ help:
 	@echo "make clean    remove work scratch and caches"
 
 setup:
-	$(PYTHON) -m pip install -r requirements.txt
+	$(PYTHON) -m pip install --require-hashes -r requirements/runtime.txt
+
+# Resolve the lock files again, for every platform and Python the project runs on.
+# UPGRADE=1 also moves to the newest versions the ranges allow.
+lock:
+	cd requirements && for name in runtime dev windows; do \
+		uv pip compile $$name.in -o $$name.txt --universal --python-version 3.11 \
+			--generate-hashes $(if $(UPGRADE),--upgrade) --quiet || exit 1; \
+	done
 
 doctor:
 	$(PYTHON) run.py doctor
@@ -53,9 +62,9 @@ coverage:
 	$(PYTHON) -m pytest tests/ -q --cov=src/plaud_bridge --cov-branch \
 		--cov-report=term-missing --cov-fail-under=$(COVERAGE_FLOOR)
 
-# Measured 2026-09-07: 9346 statements, 15 missed; 3050 branches, 76
-# partial; 99.27% combined. Rounded down, and it only moves up.
-COVERAGE_FLOOR ?= 99
+# Measured 2026-12-24 without ffmpeg: 12163 statements, 22 missed; 3982 branches,
+# 80 partial; 99.37% combined. Rounded down to a tenth, and it only moves up.
+COVERAGE_FLOOR ?= 99.3
 
 smoke:
 	$(PYTHON) scripts/smoke.py

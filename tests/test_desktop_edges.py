@@ -13,7 +13,9 @@ the LLM stubbed, nothing leaves the machine.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import os
 import socket
 import sys
 import threading
@@ -64,7 +66,8 @@ class TrainerStub(StubLLM):
             return {"scores": [
                 {"profile_id": "sales_trainer", "score": 0.95,
                  "evidence": ["role play coaching session"]},
-            ]}, self._response()
+            ] + [{"profile_id": pid, "score": 0.0, "evidence": []}
+                 for pid in ("insurance_agent", "father", "husband")]}, self._response()
         return super().__call__(cfg, system, user, local_only, max_tokens)
 
 
@@ -230,6 +233,7 @@ def test_a_process_request_with_a_broken_body_still_starts_on_the_cloud_brain(li
 # Server: settings
 # =========================================================================
 def test_the_settings_route_applies_both_secrets_and_the_cloud_brain_goes_green(live, monkeypatch):
+    _groq_lists(monkeypatch, "openai/gpt-oss-120b")
     monkeypatch.delenv("PLAUD_BRIDGE_PASSPHRASE")
     status, body, _ = _req(live, "/api/settings", method="POST", body={
         "passphrase": "a-brand-new-passphrase-typed-in", "groq_key": " gsk_test ",
@@ -256,9 +260,13 @@ def test_apply_settings_with_none_leaves_each_secret_exactly_as_it_was(app, monk
     srv.apply_settings("only-the-passphrase-changes", None)
     assert os.environ["PLAUD_BRIDGE_PASSPHRASE"] == "only-the-passphrase-changes"
     assert os.environ["GROQ_API_KEY"] == "keep-me"
-    srv.apply_settings(None, "")
-    assert os.environ["GROQ_API_KEY"] == "", "an explicit empty key must clear it"
+    # An empty box is what the page shows for a secret that is already set, so a
+    # Save with one in it is not somebody asking to forget it.
+    srv.apply_settings("", "  ")
+    assert os.environ["GROQ_API_KEY"] == "keep-me"
     assert os.environ["PLAUD_BRIDGE_PASSPHRASE"] == "only-the-passphrase-changes"
+    assert srv.lock() == {"ok": True, "error": ""}
+    assert srv.controller.secrets_set() == {"passphrase": False, "groq_key": False}
 
 
 # =========================================================================
@@ -388,7 +396,7 @@ def test_a_successful_apply_reports_it_and_schedules_the_servers_own_exit(live, 
                       checksum_url="http://127.0.0.1:9/z.sha256")
     monkeypatch.setattr(update, "check_for_update", lambda **_kw: info)
     applied = []
-    monkeypatch.setattr(update, "apply_update", lambda i: applied.append(i.version) or "restarting")
+    monkeypatch.setattr(update, "apply_update", lambda i, data_dir: applied.append((i.version, data_dir)) or "restarting")
     stopped = threading.Event()
     monkeypatch.setattr(live.app, "_shutdown_for_update", stopped.set)
 
@@ -397,7 +405,8 @@ def test_a_successful_apply_reports_it_and_schedules_the_servers_own_exit(live, 
     status, body, _ = _req(live, "/api/update/apply", method="POST", body={})
     assert status == 200
     assert json.loads(body) == {"applied": True, "message": "restarting"}
-    assert applied == ["v99.0.0"]
+    # Where the recordings are goes along, so an update never replaces that folder.
+    assert applied == [("v99.0.0", live.controller.base_dir)]
     assert stopped.wait(10), "the server never scheduled its own shutdown after applying"
 
 
@@ -474,8 +483,10 @@ def test_tampering_found_mid_stream_stops_the_body_and_never_troubles_the_server
                         lambda rid, start=None, end=None: _fake_stream(tampered()))
     errors = []
     monkeypatch.setattr(live.httpd, "handle_error", lambda req, addr: errors.append(addr))
-    status, body, _ = _req(live, "/api/media?id=x")
-    assert status == 200 and body == b"first-chunk"
+    # Cut off, not finished: a player has to be able to tell the two apart.
+    with pytest.raises(http.client.IncompleteRead) as cut:
+        _req(live, "/api/media?id=x")
+    assert cut.value.partial in (b"first-chunk", b"")
     assert errors == [], "the mid-stream vault error escaped the handler"
     status, _, _ = _req(live, "/api/status")
     assert status == 200
@@ -541,7 +552,7 @@ def test_quarantine_actions_refuse_unknown_actions_and_unknown_recordings(live):
     assert status == 400 and json.loads(body)["error"] == "no such quarantined recording"
     status, body, _ = _req(live, "/api/quarantine/act", method="POST",
                            body={"id": "rec_x", "action": "forget"})
-    assert status == 400 and json.loads(body)["error"] == "no such recording"
+    assert status == 400 and json.loads(body)["error"] == "no such held recording"
 
 
 def test_a_held_folder_with_nothing_to_release_says_so(app):
@@ -677,8 +688,156 @@ def _ffmpeg(monkeypatch, present: bool) -> None:
     monkeypatch.setattr(AudioPreparer, "check_tools", check_tools)
 
 
+def _groq_lists(monkeypatch, *models: str | None):
+    """
+    Stand in for Groq's model list. No arguments: Groq cannot be reached.
+
+    Patched at the HTTP helper, so what the readiness check does with the
+    answer is all real.
+    """
+    from plaud_bridge.http_util import HttpError
+    from plaud_bridge.llm import openai_compat_provider
+
+    asked: list[str] = []
+
+    def get_json(url, headers, timeout):
+        asked.append(headers["Authorization"])
+        if not models:
+            raise HttpError("network error")
+        return {"data": [{"id": m} for m in models]}
+
+    monkeypatch.setattr(openai_compat_provider, "get_json", get_json)
+    return asked
+
+
+def _cloud_brain(app):
+    return next(i for i in app.preflight(Brain.CLOUD) if i.name == "analysis brain (cloud)")
+
+
+def test_a_key_is_not_enough_when_the_model_behind_it_is_gone(app, monkeypatch):
+    _ffmpeg(monkeypatch, present=True)
+    _groq_lists(monkeypatch, "some-newer-model")
+    app.set_groq_key("gsk_live")
+    item = _cloud_brain(app)
+    assert not item.ok and item.fatal
+    assert "openai/gpt-oss-120b" in item.detail and "switch to offline" in item.detail
+    assert app.is_ready(Brain.CLOUD) is False
+
+
+def test_a_provider_that_cannot_be_asked_is_reported_but_does_not_block(app, monkeypatch):
+    _ffmpeg(monkeypatch, present=True)
+    _groq_lists(monkeypatch)
+    app.set_groq_key("gsk_live")
+    item = _cloud_brain(app)
+    assert not item.ok and not item.fatal
+    assert "could not ask groq" in item.detail and "ready" not in item.detail
+    assert app.is_ready(Brain.CLOUD) is True
+
+
+# =========================================================================
+# Controller: an installed config that still names the retired model
+# =========================================================================
+OLD_GROQ = """\
+version: 1
+
+llm:
+  groq:
+    enabled: true
+    model: "llama-3.3-70b-versatile"   # picked by me
+    max_tokens: 8000
+    # my note about price
+    usd_per_million_input_tokens: 0.59
+    usd_per_million_output_tokens: {rate_out}
+
+  local:
+    model: "llama3.3:70b"
+    usd_per_million_input_tokens: 0.59
+"""
+
+
+def _install_old_config(app, monkeypatch):
+    """The shipped config as an earlier version laid it down, then edited by its owner."""
+    app.ensure_installed()
+    path = app.config_dir / "pipeline.yaml"
+    text = path.read_text(encoding="utf-8")
+    for now, then in (
+        ("revision: 2\n", ""),
+        ('"openai/gpt-oss-120b"', '"llama-3.3-70b-versatile"'),
+        ('    reasoning_effort: "low"\n', ""),
+        ("input_tokens: 0.33", "input_tokens: 0.59"),
+        ("output_tokens: 0.71", "output_tokens: 0.79"),
+        ("consent_window_seconds: 90", "consent_window_seconds: 75   # mine"),
+    ):
+        assert text.count(now) == 1, now
+        text = text.replace(now, then)
+    path.write_text(text, encoding="utf-8")
+    return path, text
+
+
+def test_an_installed_config_is_moved_off_the_retired_model_once(app, monkeypatch):
+    path, old = _install_old_config(app, monkeypatch)
+    cfg = app.load_config(Brain.CLOUD)
+
+    assert cfg.get("llm.groq.model") == "openai/gpt-oss-120b"
+    assert cfg.get("llm.groq.reasoning_effort") == "low"
+    assert cfg.get("llm.groq.usd_per_million_input_tokens") == 0.33
+    assert cfg.get("llm.groq.usd_per_million_output_tokens") == 0.71
+    # Everything the person changed is where they left it, comments included.
+    now = path.read_text(encoding="utf-8")
+    assert "consent_window_seconds: 75   # mine" in now
+    assert len(now.splitlines()) == len(old.splitlines()) + 2
+    assert path.with_name("pipeline.yaml.before-update").read_text(encoding="utf-8") == old
+
+    # Once. Somebody who can still use the old model and says so is believed.
+    path.write_text(now.replace("openai/gpt-oss-120b", "llama-3.3-70b-versatile"), encoding="utf-8")
+    assert app.load_config(Brain.CLOUD).get("llm.groq.model") == "llama-3.3-70b-versatile"
+
+
+def test_the_update_keeps_a_corrected_rate_and_touches_no_other_block():
+    updated = controller_module._updated_config(OLD_GROQ.format(rate_out=0.95))
+    assert '    model: "openai/gpt-oss-120b"   # picked by me' in updated
+    assert "    # my note about price" in updated
+    assert "usd_per_million_output_tokens: 0.95" in updated
+    assert updated.count("usd_per_million_input_tokens: 0.33") == 1
+    assert updated.count("usd_per_million_input_tokens: 0.59") == 1, "the local block was edited"
+
+
+def test_a_reasoning_depth_already_chosen_is_not_doubled():
+    text = OLD_GROQ.format(rate_out=0.79).replace(
+        "    max_tokens: 8000\n", '    reasoning_effort: "high"\n    max_tokens: 8000\n')
+    updated = controller_module._updated_config(text)
+    assert updated.count("reasoning_effort") == 1 and '"high"' in updated
+
+
+@pytest.mark.parametrize("text", [
+    "version: 1\nllm: {groq: {model: llama-3.3-70b-versatile}}\n",      # one-line style
+    "llm:\n  groq:\n    model: llama-3.3-70b-versatile\n",             # no version line
+    "version: 1\nllm:\n  groq:\n    model: other\n# llama-3.3-70b-versatile\n",
+    "version: 1\nllm: llama-3.3-70b-versatile\n",
+    "version: [1\n# llama-3.3-70b-versatile\n",                        # does not parse
+    "version: 1\n",
+])
+def test_a_config_that_cannot_be_edited_safely_is_left_alone(text):
+    assert controller_module._updated_config(text) is None
+
+
+def test_a_config_that_cannot_be_rewritten_still_starts(app, monkeypatch, caplog):
+    path, old = _install_old_config(app, monkeypatch)
+
+    def denied(*_a, **_k):
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(controller_module.shutil, "copy2", denied)
+    with caplog.at_level("WARNING"):
+        cfg = app.load_config(Brain.CLOUD)
+    assert cfg.get("llm.groq.model") == "llama-3.3-70b-versatile"
+    assert path.read_text(encoding="utf-8") == old
+    assert "could not update the installed config" in caplog.text
+
+
 def test_a_groq_key_makes_the_cloud_brain_reachable_and_the_app_ready(app, monkeypatch):
     _ffmpeg(monkeypatch, present=True)
+    asked = _groq_lists(monkeypatch, "openai/gpt-oss-120b")
     item = next(i for i in app.preflight(Brain.CLOUD) if i.name.startswith("analysis brain"))
     assert not item.ok and "Paste a Groq key" in item.detail
     assert app.is_ready(Brain.CLOUD) is False
@@ -689,12 +848,14 @@ def test_a_groq_key_makes_the_cloud_brain_reachable_and_the_app_ready(app, monke
     assert os.environ["GROQ_API_KEY"] == "gsk_live"
     item = next(i for i in app.preflight(Brain.CLOUD) if i.name == "analysis brain (cloud)")
     assert item.ok and item.detail == "ready: groq"
+    assert asked == ["Bearer gsk_live"]
     assert app.is_ready(Brain.CLOUD) is True
 
 
 def test_a_groq_key_alone_does_not_make_the_app_ready_without_ffmpeg(app, monkeypatch):
     """The mirror case: a reachable brain cannot paper over a missing ffmpeg."""
     _ffmpeg(monkeypatch, present=False)
+    _groq_lists(monkeypatch, "openai/gpt-oss-120b")
     app.set_groq_key("gsk_live")
     brain = next(i for i in app.preflight(Brain.CLOUD) if i.name == "analysis brain (cloud)")
     ffmpeg = next(i for i in app.preflight(Brain.CLOUD) if i.name == "ffmpeg")
@@ -796,7 +957,7 @@ def test_the_worklist_and_the_roster_report_a_locked_vault_instead_of_guessing(a
 
 def test_forgetting_under_a_locked_vault_deletes_nothing_rather_than_half(app, monkeypatch):
     rid = _lock_after_a_marked_follow_up(app, monkeypatch)
-    result = app.quarantine_forget(rid)
+    result = app.forget(rid)
     assert result["ok"] is False and "vault is locked" in result["error"]
     assert [r["id"] for r in app.recent_recordings()] == [rid], "a locked forget half-deleted"
 
@@ -842,13 +1003,17 @@ class _FakeHTTPD:
         self.calls.append("close")
 
 
-def _launch(monkeypatch, argv, *, lan_url="", serve=None, browser=None):
-    """Run main() against a fake server; returns (rc, app, httpd, build kwargs, opened)."""
+def _launch(monkeypatch, argv, *, lan_url="", serve=None, browser=None, platform="win32"):
+    """
+    Run main() against a fake server; returns (rc, app, httpd, build kwargs, opened).
+
+    On Windows unless told otherwise, where the browser is given the link itself.
+    """
     def interrupted():
         raise KeyboardInterrupt
 
     httpd = _FakeHTTPD(serve or interrupted)
-    app = SimpleNamespace(lan_url=lan_url, token="tok")
+    app = SimpleNamespace(lan_url=lan_url, token="tok", forwarder=None)
     built = []
 
     def fake_build(base_dir=None, host="127.0.0.1", port=0, phone=False):
@@ -858,6 +1023,7 @@ def _launch(monkeypatch, argv, *, lan_url="", serve=None, browser=None):
     opened = []
     monkeypatch.setattr(launch, "build", fake_build)
     monkeypatch.setattr(launch.webbrowser, "open", browser or opened.append)
+    monkeypatch.setattr(sys, "platform", platform)
     rc = launch.main(argv)
     return rc, httpd, built, opened
 
@@ -891,6 +1057,54 @@ def test_main_survives_a_browser_that_cannot_open(monkeypatch, capsys):
 
     rc, httpd, _built, _opened = _launch(monkeypatch, [], browser=no_display)
     assert rc == 0 and httpd.calls == ["serve", "shutdown", "close"]
+    assert "http://127.0.0.1:4321/?token=tok" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_the_link_is_not_on_the_browsers_command_line(tmp_path, monkeypatch, platform):
+    """
+    Every account on the computer can read a command line there, and the link is the key.
+    The browser gets a page only this account can read, which is gone once it was used.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", platform)
+    app, httpd, url = launch.build(base_dir=tmp_path / "data")
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    page = tmp_path / "plaud-bridge-opening.html"
+    page.write_text("left by an app that was killed")
+    page.chmod(0o644)
+    opened = []
+    monkeypatch.setattr(launch.webbrowser, "open", opened.append)
+    try:
+        launch._open_browser(app, url)
+        assert opened == [page.as_uri()] and app.token not in opened[0]
+        assert page.stat().st_mode & 0o777 == 0o600 and url in page.read_text()
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(url.split("?")[0])
+        assert page.exists(), "somebody without the link took it away from the browser"
+        assert urllib.request.urlopen(url).status == 200
+        assert not page.exists()
+        assert urllib.request.urlopen(url).status == 200, "a reload stopped working"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_a_page_no_browser_used_goes_when_the_app_stops(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    seen = []
+
+    def linux(uri):
+        seen.append((uri, (tmp_path / "plaud-bridge-opening.html").exists()))
+    _launch(monkeypatch, [], browser=linux, platform="linux")
+    assert seen == [((tmp_path / "plaud-bridge-opening.html").as_uri(), True)]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_home_folder_that_cannot_be_written_never_falls_back_to_the_link(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path / "gone"))
+    rc, _httpd, _built, opened = _launch(monkeypatch, [], platform="linux")
+    assert rc == 0 and opened == []
     assert "http://127.0.0.1:4321/?token=tok" in capsys.readouterr().out
 
 
@@ -1024,13 +1238,12 @@ def test_the_frozen_windows_apply_stages_verifies_writes_the_script_and_hands_of
         message = update.apply_update(_info(base), spawn=spawned.append)
 
     assert message == "updating to v99.0.0; the app will restart itself"
-    assert spawned == [staging / "apply-update.bat"]
+    script = staging / "apply-update.ps1"
+    running = Path(sys.executable)
+    assert spawned == [update.updater_command(
+        script, staging / update.ASSET_NAME, running.resolve().parent, running.name, os.getpid())]
     assert (staging / update.ASSET_NAME).read_bytes() == bundle
-    script = spawned[0].read_text(encoding="utf-8")
-    exe = Path(sys.executable).name
-    assert f'ren "%EXE%" "{exe}.old"' in script
-    assert str(staging / update.ASSET_NAME) in script
-    assert str(Path(sys.executable).resolve().parent) in script
+    assert script.read_text(encoding="ascii") == update.UPDATER_SCRIPT
 
 
 def test_a_frozen_windows_apply_with_a_bad_checksum_spawns_nothing(tmp_path, monkeypatch):
@@ -1046,5 +1259,4 @@ def test_a_frozen_windows_apply_with_a_bad_checksum_spawns_nothing(tmp_path, mon
         with pytest.raises(UpdateError, match="checksum"):
             update.apply_update(_info(base), spawn=spawned.append)
     assert spawned == []
-    assert not (staging / "apply-update.bat").exists()
-    assert not (staging / update.ASSET_NAME).exists()
+    assert not staging.exists(), "the refused download was left on disk"

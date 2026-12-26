@@ -39,7 +39,7 @@ bookkeeping.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from .. import viz
 from ..viz import fmt_minutes
@@ -75,7 +75,7 @@ def _activity_chart(
 
     per = [[0.0] * len(sections) for _ in range(count)]
     for si, section in enumerate(sections):
-        for entry in section.entries:
+        for entry in section.everything:
             try:
                 day = datetime.strptime(str(entry["when"])[:10], "%Y-%m-%d").date()
             except ValueError:
@@ -112,7 +112,7 @@ def charts_html(
     """
     if not sections:
         return ""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
 
     def say(key: str, default: str) -> str:
         value = voice.get(f"digest.charts.{key}", default)
@@ -122,10 +122,9 @@ def charts_html(
 
     minute_rows = []
     for i, section in enumerate(sections):
-        mins = sum(e["minutes"] for e in section.entries)
-        count = len(section.entries)
+        mins = section.minutes
         minute_rows.append(
-            (section.heading, mins, f"{fmt_minutes(mins)} min · {count} rec", _slot(i))
+            (section.heading, mins, f"{fmt_minutes(mins)} min · {section.total} rec", _slot(i))
         )
     title = "Bar chart. Minutes per section: " + "; ".join(
         f"{label}, {printed}" for label, _, printed, _ in minute_rows
@@ -138,7 +137,7 @@ def charts_html(
 
     if opts.include_costs:
         caption = say("cost_caption", "API spend per section")
-        costs = [sum(e["cost"] for e in s.entries) for s in sections]
+        costs = [s.cost for s in sections]
         if sum(costs) > 0:
             cost_rows = [
                 (s.heading, c, f"${c:.4f}", _slot(i))

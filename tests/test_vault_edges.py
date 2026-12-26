@@ -164,9 +164,11 @@ def test_iter_plaintext_serves_a_one_shot_artifact_in_a_single_chunk(vault):
 
 
 def test_a_source_that_cannot_be_opened_leaves_no_half_written_stream(vault, tmp_path):
+    vault.write("day/first.md", "claims the vault", "rec_0")
+    before = _files_under(vault.root)
     with pytest.raises(OSError):
         vault.write_stream("day/rec.source.mp3", tmp_path / "never.mp3", "rec_1")
-    assert _files_under(vault.root) == [], "a .tmp was left behind after a failed stream write"
+    assert _files_under(vault.root) == before, "a .tmp was left behind after a failed stream write"
 
 
 # =========================================================================

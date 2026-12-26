@@ -38,7 +38,7 @@ the model sees, never to the copy you read.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import viz
@@ -54,6 +54,7 @@ from .llm import complete_json
 from .llm.base import LLMError
 from .logging_setup import get
 from .people import PeopleError, collect_people
+from .policy import is_personal
 from .profiles.extractor import _flatten, quote_is_present
 
 log = get("brief")
@@ -175,17 +176,26 @@ def _gather(cfg, db, archive, brief: Brief, vault, notes: list[str]) -> list:
         max_items=int(cfg.get("brief.max_items_per_section", 40)),
     ))
 
+    if builder.personal_left_out:
+        notes.append(
+            f"{len(builder.personal_left_out)} recording(s) that belong to a personal profile "
+            "as well were left out. Pass --include-personal to include them."
+        )
+
     for section in sections:
         brief.profiles.append({
             "profile_id": section.profile_id,
             "heading": section.heading,
-            "recordings": len(section.entries),
-            "minutes": round(sum(e["minutes"] for e in section.entries), 1),
+            "recordings": section.total,
+            "minutes": round(section.minutes, 1),
         })
-        profile = cfg.profile(section.profile_id)
-        for entry in section.entries:
-            if entry["id"] not in brief.recording_ids:
-                brief.recording_ids.append(entry["id"])
+        if section.rest:
+            notes.append(
+                f"{section.heading}: this brief reads the newest {len(section.entries)} of "
+                f"{section.total} recordings (brief.max_items_per_section). The counts "
+                "and minutes cover all of them."
+            )
+        for entry in section.everything:
             if entry["attention"] or entry["error"]:
                 brief.attention.append({
                     "recording_id": entry["id"],
@@ -194,6 +204,10 @@ def _gather(cfg, db, archive, brief: Brief, vault, notes: list[str]) -> list:
                     "why": "flagged for human attention" if entry["attention"]
                            else str(entry["error"])[:120],
                 })
+        profile = cfg.profile(section.profile_id)
+        for entry in section.entries:
+            if entry["id"] not in brief.recording_ids:
+                brief.recording_ids.append(entry["id"])
             # Same rule the digest's "needs you" list follows: a suppressed
             # next_action is suppressed here too.
             action = entry["fields"].get("next_action")
@@ -444,7 +458,7 @@ def _validate_receipts(raw: Any, haystacks: dict[str, str]) -> tuple[list[dict[s
             bad_quotes += 1
             log.warning(
                 "brief: dropped a receipt for %s whose quote was not in the "
-                "material sent for it: %.60s", rec_id, quote,
+                "material sent for it", rec_id,
             )
             continue
         kept.append({"recording_id": rec_id, "quote": quote})
@@ -526,29 +540,28 @@ def build_brief(cfg, db, archive, *, days: int = 7, include_personal: bool = Fal
     brief = Brief(
         days=int(days),
         include_personal=include_personal,
-        generated_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        generated_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M"),
     )
     notes: list[str] = []
 
     vault = vault or getattr(archive, "vault", None)
     sections = _gather(cfg, db, archive, brief, vault, notes)
 
+    # Every profile of every recording in here, not only the ones with a section:
+    # a Sales Trainer entry can come from a conversation that is Husband too.
+    material_from = [e for s in sections for e in s.entries] + brief.followups
     profile_ids = {s.profile_id for s in sections}
-    profile_ids.update(
-        str(i["profile_id"]) for i in brief.followups if i.get("profile_id")
-    )
+    for item in material_from:
+        profile_ids.update(item["profile_ids"])
 
-    brief.local_only, locality_note = _locality(cfg, profile_ids, None)
+    brief.local_only, locality_note = _locality(
+        cfg, profile_ids, None, held_local=any(i["local_only"] for i in material_from))
     # Personal content never reaches a cloud model, full stop. The shipped
     # personal profiles are hard-local anyway, so this guard exists for the
     # custom profile someone marks personal without also locking -- being kept
     # out of shareable documents and being sent to somebody's server are
     # different promises, and this one is not config-dependent.
-    personal = any(
-        pid in cfg.profiles and cfg.profile(pid).exclude_from_combined_export
-        for pid in profile_ids
-    )
-    if personal and not brief.local_only:
+    if is_personal(cfg, profile_ids) and not brief.local_only:
         brief.local_only = True
         locality_note = (
             "local-only: personal profile content is in this brief, and "

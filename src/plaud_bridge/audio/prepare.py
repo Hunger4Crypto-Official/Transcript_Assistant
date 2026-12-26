@@ -18,6 +18,7 @@ import math
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..logging_setup import get
@@ -81,6 +82,23 @@ def probe_duration(path: Path, ffprobe: str = "ffprobe") -> float:
     return seconds
 
 
+def probe_created(path: Path, ffprobe: str = "ffprobe") -> datetime | None:
+    """
+    When the recorder says it made this file, or None.
+
+    Never raises: a file with no such tag is ordinary, and this is asked before
+    anything has established that the file is even audio.
+    """
+    try:
+        proc = _run([ffprobe, "-v", "error", "-show_entries", "format_tags=creation_time",
+                     "-of", "json", str(path)], timeout=120)
+        value = json.loads(proc.stdout)["format"]["tags"]["creation_time"]
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (AudioError, KeyError, TypeError, ValueError):
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
 class AudioPreparer:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -108,7 +126,8 @@ class AudioPreparer:
                     "macOS 'brew install ffmpeg', Ubuntu 'apt install ffmpeg'."
                 )
 
-    def normalise(self, src: Path, work_dir: Path) -> tuple[Path, float]:
+    def normalise(self, src: Path, work_dir: Path, only: float = 0.0) -> tuple[Path, float]:
+        """A working copy every engine can read, and its length. `only` is how many seconds to take."""
         self.check_tools()
         work_dir.mkdir(parents=True, exist_ok=True)
         dest = work_dir / f"{src.stem}.norm.wav"
@@ -121,7 +140,7 @@ class AudioPreparer:
             src_duration = probe_duration(src, self.ffprobe)
         except AudioError:
             src_duration = None
-        if src_duration is not None and src_duration > self.max_duration:
+        if src_duration is not None and src_duration > self.max_duration and not only:
             raise AudioError(
                 f"{src.name} is {src_duration / 3600:.1f} hours long, over the "
                 f"audio.max_duration_seconds budget of {self.max_duration / 3600:.1f} "
@@ -139,7 +158,7 @@ class AudioPreparer:
         # recording within budget this changes nothing; for a container that
         # reports no duration it stops ffmpeg writing an unbounded WAV, and the
         # post-decode check below then rejects it rather than guessing.
-        limit = f"{self.max_duration + 60:.3f}"
+        limit = f"{only or self.max_duration + 60:.3f}"
         proc = _run([
             self.ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(src), "-t", limit,
