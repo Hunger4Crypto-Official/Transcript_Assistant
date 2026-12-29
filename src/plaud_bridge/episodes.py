@@ -273,3 +273,29 @@ def transcript_for(profile_id: str, episodes: list[Episode],
             e.duration for e in episodes if profile_id in e.profile_ids
         ),
     )
+
+
+def restore_episodes(stored: list[dict[str, Any]], transcript: Transcript) -> list[Episode]:
+    """
+    Rebuild episodes from a stored record.
+
+    Only the segment counts are stored, because the segments themselves are
+    already in the transcript. The episodes are a partition of it, in order,
+    minus the blank ones. If the counts do not add up the record was edited, and
+    guessing which words belong to which profile is worse than analysing the
+    whole recording, which is what an empty list means to `transcript_for`.
+    """
+    segments = [s for s in transcript.segments if s.text.strip()]
+    counts = [int(e.get("segment_count", 0)) for e in stored]
+    if sum(counts) != len(segments):
+        return []
+    episodes, start = [], 0
+    for entry, count in zip(stored, counts, strict=True):
+        episodes.append(Episode(
+            index=int(entry.get("index", len(episodes))),
+            segments=segments[start:start + count],
+            reason=str(entry.get("reason", "")),
+            routes=[RouteMatch.from_dict(r) for r in entry.get("routes") or []],
+        ))
+        start += count
+    return episodes

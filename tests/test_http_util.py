@@ -54,6 +54,7 @@ class Exchange:
     path: str
     headers: dict[str, str]
     body: bytes
+    method: str = "POST"
 
     @property
     def json(self) -> Any:
@@ -85,7 +86,7 @@ class _Handler(BaseHTTPRequestHandler):
         server: ScriptedServer = self.server.owner  # type: ignore[attr-defined]
         with server.lock:
             server.seen.append(Exchange(
-                self.path, {k.lower(): v for k, v in self.headers.items()}, body,
+                self.path, {k.lower(): v for k, v in self.headers.items()}, body, self.command,
             ))
             step = server.script.popleft() if server.script else ("status", 599, b"script exhausted", "text/plain")
 
@@ -113,6 +114,8 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             # The client gave up (timeout test). Nothing to report.
             pass
+
+    do_GET = do_POST  # noqa: N815 - a GET is the same exchange with no body
 
     def log_message(self, fmt: str, *args: Any) -> None:
         """Silence. The assertions are the report."""

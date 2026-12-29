@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -52,7 +52,7 @@ def add_row(db, vault, recording_id, *, profile_id="insurance_agent", fields=Non
     rec = Recording(
         id=recording_id, source_name=f"{recording_id}.txt",
         source_path=f"/inbox/{recording_id}.txt", content_hash=f"hash-{recording_id}",
-        kind="text", recorded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        kind="text", recorded_at=datetime.now(UTC) - timedelta(days=days_ago),
         duration_seconds=90.0,
     )
     rec.transcript = Transcript(segments=[Segment(0, 90, "talking about the policy", "Sasson")])
@@ -212,7 +212,7 @@ def test_an_undated_entry_is_left_out_of_the_activity_chart_but_not_the_bars():
         {"id": "rec_dated", "when": "2026-09-05 10:00", "minutes": 12.0, "cost": 0.0},
         {"id": "rec_undated", "when": "", "minutes": 30.0, "cost": 0.0},
     ])
-    now = datetime(2026, 9, 6, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 9, 6, 12, 0, tzinfo=UTC)
     opts = DigestOptions(days=7)
     activity = _activity_chart([section], opts, now, "Minutes per day")
     assert "12 minutes in total" in activity, "only the dated entry can be placed on a day"
@@ -240,7 +240,7 @@ def test_the_until_filter_cuts_at_the_timestamp_it_is_given(bench):
     cfg, db, vault = bench
     add_row(db, vault, "rec_old", days_ago=10)
     add_row(db, vault, "rec_new")
-    cutoff = datetime.now(timezone.utc) - timedelta(days=5)
+    cutoff = datetime.now(UTC) - timedelta(days=5)
     assert [r["id"] for r in db.query(until=cutoff)] == ["rec_old"]
     assert {r["id"] for r in db.query()} == {"rec_old", "rec_new"}
 
@@ -250,7 +250,7 @@ def test_trimming_the_audit_trail_refuses_an_open_ended_cutoff(bench):
     db.audit("test", "kept")
     assert db.delete_audit_before(None) == 0
     assert len(db.audit_log(action="test")) == 1
-    assert db.delete_audit_before(datetime.now(timezone.utc) + timedelta(seconds=1)) == 1
+    assert db.delete_audit_before(datetime.now(UTC) + timedelta(seconds=1)) == 1
 
 
 # =========================================================================

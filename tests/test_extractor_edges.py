@@ -194,12 +194,13 @@ def test_json_inside_a_code_fence_is_recovered_when_the_reply_has_commentary():
     assert extract_json("prose {\"c\": true} trailing") == {"c": True}
 
 
-def test_a_blank_or_non_object_reply_is_an_llm_error_carrying_the_reply():
+def test_a_blank_or_non_object_reply_is_an_llm_error_without_the_reply():
     with pytest.raises(LLMError, match="did not return parseable JSON"):
         extract_json("   ")
     with pytest.raises(LLMError) as excinfo:
         extract_json("[1, 2, 3]")
-    assert "[1, 2, 3]" in str(excinfo.value), "the reply head must be in the error for debugging"
+    # The error is stored and logged in the clear, and the reply is about somebody.
+    assert str(excinfo.value).endswith("(9 characters came back)")
 
 
 # =========================================================================

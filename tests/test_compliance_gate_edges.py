@@ -129,7 +129,9 @@ def test_a_cloud_allowed_profile_alone_is_not_forced_local(tmp_path, monkeypatch
     trainer = cfg.profile("sales_trainer")
     assert trainer.allow_cloud_llm is True and trainer.hard_local_only is False
 
-    verdict = ComplianceGate(cfg).evaluate(_routed("sales_trainer"))
+    rec = _routed("sales_trainer")
+    rec.routes[0].llm_score = 0.9       # a model put it here, not a few keywords
+    verdict = ComplianceGate(cfg).evaluate(rec)
 
     assert verdict.allow is True
     assert verdict.force_local_processing is False
@@ -245,3 +247,43 @@ def test_both_policies_are_accepted_by_config_validation(tmp_path, monkeypatch, 
     cfg, _ = build_sandbox(tmp_path, monkeypatch,
                            overrides={"compliance": {"on_missing_consent": policy}})
     assert ComplianceGate(cfg).on_missing == policy
+
+
+# =========================================================================
+# A human release
+# =========================================================================
+def _spoken(*lines: tuple[str, str]) -> Transcript:
+    return Transcript(segments=[
+        Segment(i * 5.0, i * 5.0 + 4.0, text, speaker) for i, (speaker, text) in enumerate(lines)])
+
+
+SILENT = _spoken(("Sasson", "So walk me through what you have in place."),
+                 ("Marcus", "A term policy through work."))
+OBJECTED = _spoken(("Sasson", "I record these calls for my notes. Is that okay?"),
+                   ("Marcus", "I really don't want this being recorded."))
+
+
+@pytest.mark.parametrize(("transcript", "scope", "allowed", "status"), [
+    (SILENT, None, False, ConsentStatus.NOT_DETECTED),
+    (SILENT, "consent", True, ConsentStatus.ATTESTED),
+    (SILENT, "refusal", True, ConsentStatus.ATTESTED),
+    (CONSENTED, "consent", True, ConsentStatus.DETECTED),
+    (OBJECTED, None, False, ConsentStatus.REFUSED),
+    (OBJECTED, "consent", False, ConsentStatus.REFUSED),
+    (OBJECTED, "refusal", True, ConsentStatus.ATTESTED),
+])
+def test_what_a_release_does_and_does_not_reach(tmp_path, monkeypatch, transcript, scope,
+                                                allowed, status):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    verdict = ComplianceGate(cfg).evaluate(_routed("insurance_agent", transcript), released=scope)
+    assert (verdict.allow, verdict.consent) == (allowed, status)
+    if transcript is OBJECTED and scope == "refusal":
+        assert verdict.encrypt_at_rest
+        assert verdict.consent_quote == "", "the objection was filed as the consent quote"
+
+
+def test_a_release_does_not_open_the_static_lock(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    gate = ComplianceGate(_lock_family_consent(cfg, tmp_path))
+    assert gate.evaluate(_routed("father"), released="refusal").allow is False
+    assert gate.closed_standing_gates(["husband", "father", "retired"]) == ["father"]

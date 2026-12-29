@@ -22,11 +22,12 @@ Two guardrails you should know about before you share a digest with anyone:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..asr.confidence import Assessment
 from ..logging_setup import get
+from ..policy import is_personal, profile_ids, stays_local
 
 log = get("digest")
 
@@ -49,7 +50,29 @@ class DigestSection:
     priority: int
     entries: list[dict[str, Any]] = field(default_factory=list)
     suppressed_note: str = ""
+    # Recordings past `max_items`: counted, and named if they need somebody,
+    # but not opened or written out.
+    rest: list[dict[str, Any]] = field(default_factory=list)
 
+    @property
+    def everything(self) -> list[dict[str, Any]]:
+        return self.entries + self.rest
+
+    @property
+    def total(self) -> int:
+        return len(self.entries) + len(self.rest)
+
+    @property
+    def minutes(self) -> float:
+        return sum(e["minutes"] for e in self.everything)
+
+    @property
+    def cost(self) -> float:
+        return sum(e["cost"] for e in self.everything)
+
+
+# How many next actions the top of the digest lists before pointing at the rest.
+_ACTIONS_SHOWN = 20
 
 _QUOTE_KEYS = ("text", "quote", "statement", "content")
 _META_KEYS = ("timestamp", "time", "speaker", "who")
@@ -98,6 +121,12 @@ def _fmt_quote(item: Any) -> str:
     return _json.dumps(item, ensure_ascii=False)[:300]
 
 
+def _left_out(value: Any, limit: int = 8) -> str:
+    """What `_fmt_value` did not show of a long list, in words, or nothing."""
+    extra = len(value) - limit if isinstance(value, list) else 0
+    return f"and {extra} more, in the stored analysis" if extra > 0 else ""
+
+
 def _fmt_value(value: Any, limit: int = 8) -> list[str]:
     if value is None or value == "" or value == []:
         return []
@@ -114,6 +143,8 @@ class DigestBuilder:
         self.db = db
         self._vault_override = vault
         self._vault_cache = None
+        # Recordings the last _collect kept out because they are also personal.
+        self.personal_left_out: set[str] = set()
 
     # ---- encrypted analyses ---------------------------------------------
     def _vault(self):
@@ -122,7 +153,7 @@ class DigestBuilder:
         if self._vault_cache is None:
             from ..storage import Vault
 
-            self._vault_cache = Vault(self.cfg.path("vault"))
+            self._vault_cache = Vault.for_config(self.cfg)
         return self._vault_cache
 
     def _open_withheld_analysis(self, recording_id: str, payload: dict, pid: str):
@@ -163,6 +194,7 @@ class DigestBuilder:
         wanted = [opts.profile_id] if opts.profile_id else order
 
         sections: list[DigestSection] = []
+        self.personal_left_out = set()
         for pid in wanted:
             if pid not in self.cfg.profiles:
                 log.warning("digest: unknown profile '%s', skipping", pid)
@@ -178,7 +210,8 @@ class DigestBuilder:
                 log.debug("digest: omitting personal profile '%s' from combined view", pid)
                 continue
 
-            rows = self.db.query(profile_id=pid, since_days=opts.days, limit=opts.max_items)
+            total = self.db.count_recordings(profile_id=pid, since_days=opts.days)
+            rows = self.db.query(profile_id=pid, since_days=opts.days, limit=total or 1)
             if not rows:
                 continue
 
@@ -197,10 +230,33 @@ class DigestBuilder:
 
             for row in rows:
                 payload = _json.loads(row["payload_json"])
+                claims = profile_ids(payload, row)
+                # The recording decides, not the section it would print in. The
+                # Sales Trainer analysis of a conversation that is Husband too
+                # is still that conversation.
+                if (opts.profile_id is None and not opts.include_personal
+                        and is_personal(self.cfg, claims)):
+                    self.personal_left_out.add(row["id"])
+                    continue
                 analysis = next(
                     (a for a in payload.get("analyses", []) if a.get("profile_id") == pid), None
                 )
                 if analysis is None:
+                    continue
+
+                summary = {
+                    "id": row["id"],
+                    "name": row["source_name"],
+                    "when": (row["recorded_at"] or row["ingested_at"] or "")[:16].replace("T", " "),
+                    "minutes": round((row["duration_seconds"] or 0) / 60.0, 1),
+                    "cost": row["total_cost_usd"] or 0.0,
+                    # There is nothing left to read once it has expired.
+                    "attention": bool(analysis.get("requires_human_attention")
+                                      and not analysis.get("expired")),
+                    "error": analysis.get("error") or "",
+                }
+                if len(section.entries) >= opts.max_items:
+                    section.rest.append(summary)
                     continue
 
                 unopened = ""
@@ -217,20 +273,18 @@ class DigestBuilder:
                 )
                 section.entries.append(
                     {
-                        "id": row["id"],
-                        "name": row["source_name"],
-                        "when": (row["recorded_at"] or row["ingested_at"] or "")[:16].replace("T", " "),
-                        "minutes": round((row["duration_seconds"] or 0) / 60.0, 1),
+                        **summary,
                         "confidence": route.get("confidence", 0.0),
                         "consent": row["consent_status"],
-                        "cost": row["total_cost_usd"] or 0.0,
-                        "attention": bool(analysis.get("requires_human_attention")),
                         "shaky": Assessment.from_dict(
                             (payload.get("transcript") or {}).get("confidence_report")
                         ).line(),
                         "fields": analysis.get("fields", {}),
                         "error": analysis.get("error") or unopened,
+                        "expired": bool(analysis.get("expired")),
                         "artifacts": payload.get("artifact_paths", {}),
+                        "profile_ids": claims,
+                        "local_only": stays_local(self.cfg, payload, row),
                     }
                 )
 
@@ -249,7 +303,7 @@ class DigestBuilder:
         if sections is None:
             sections = self._collect(opts)
         voice = self.cfg.voice
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         start = now - timedelta(days=opts.days)
 
         if opts.title:
@@ -274,13 +328,17 @@ class DigestBuilder:
         ]
         out += voice.lines("digest.opening")
 
+        left_out = [voice.text("digest.footer.personal_left_out",
+                               count=len(self.personal_left_out)), ""] \
+            if self.personal_left_out else []
+
         if not sections:
-            out += [self._empty_note(opts, voice), ""]
+            out += [self._empty_note(opts, voice), "", *left_out]
             return "\n".join(out)
 
         # --- what needs you first ----------------------------------------
         attention = [
-            (s, e) for s in sections for e in s.entries if e["attention"] or e["error"]
+            (s, e) for s in sections for e in s.everything if e["attention"] or e["error"]
         ]
         actions: list[tuple[str, str, str]] = []
         for section in sections:
@@ -307,11 +365,14 @@ class DigestBuilder:
                     "digest.needs_you.attention_line",
                     section=section.heading, name=entry["name"], why=why,
                 ))
-            for heading, name, action in actions[:20]:
+            for heading, name, action in actions[:_ACTIONS_SHOWN]:
                 out.append(voice.text(
                     "digest.needs_you.action_line",
                     section=heading, name=name, action=action,
                 ))
+            if len(actions) > _ACTIONS_SHOWN:
+                out.append(voice.text("digest.needs_you.more_actions",
+                                      count=len(actions) - _ACTIONS_SHOWN))
             out.append("")
 
         # --- overview table ----------------------------------------------
@@ -322,10 +383,10 @@ class DigestBuilder:
             "|---|---:|---:|",
         ]
         for section in sections:
-            mins = sum(e["minutes"] for e in section.entries)
+            shown = f" ({len(section.entries)} shown)" if section.rest else ""
             out.append(voice.text(
-                "digest.glance.row",
-                section=section.heading, count=len(section.entries), minutes=f"{mins:.0f}",
+                "digest.glance.row", section=section.heading,
+                count=f"{section.total}{shown}", minutes=f"{section.minutes:.0f}",
             ))
         out.append("")
 
@@ -342,6 +403,9 @@ class DigestBuilder:
             if section.suppressed_note:
                 out += [voice.text("digest.section.suppressed_note",
                                    note=section.suppressed_note), ""]
+            if section.rest:
+                out += [voice.text("digest.section.capped",
+                                   shown=len(section.entries), total=section.total), ""]
 
             for entry in section.entries:
                 header = f"### {entry['name']}"
@@ -382,6 +446,8 @@ class DigestBuilder:
                         continue
                     out.append(f"**{spec.label if spec else key}**")
                     out += [f"- {v}" for v in values]
+                    if more := _left_out(entry["fields"].get(key)):
+                        out.append(f"- _{more}_")
                     out.append("")
                     shown += 1
 
@@ -414,15 +480,18 @@ class DigestBuilder:
                         ), ""]
 
                 if shown == 0:
-                    out += [voice.text("digest.entry.nothing_extracted"), ""]
+                    out += [voice.text("digest.entry.expired" if entry["expired"]
+                                       else "digest.entry.nothing_extracted"), ""]
 
         # --- footer -------------------------------------------------------
         if opts.include_costs:
-            total = sum(e["cost"] for s in sections for e in s.entries)
-            minutes = sum(e["minutes"] for s in sections for e in s.entries)
+            total = sum(s.cost for s in sections)
+            minutes = sum(s.minutes for s in sections)
             out += ["---", ""]
             out += [voice.text("digest.footer.costs",
                                minutes=f"{minutes:.0f}", cost=f"{total:.4f}"), ""]
+
+        out += left_out
 
         if opts.profile_id is None and not opts.include_personal:
             hidden = [

@@ -1,0 +1,10 @@
+# The test suite, lint, and coverage. No faster-whisper on purpose: the suite has
+# to pass without it. A test keeps this the same as pyproject.toml.
+PyYAML>=6.0,<7
+cryptography>=42.0,<52
+pytest>=8.0,<10
+pytest-cov>=5.0,<8
+ruff>=0.6,<1
+hypothesis>=6.100,<7
+# What builds the package, so that installing it fetches nothing else.
+setuptools>=77,<85

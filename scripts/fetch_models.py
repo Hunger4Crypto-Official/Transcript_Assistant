@@ -36,7 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WHISPER = "large-v3"
-DEFAULT_DIARIZATION = "pyannote/speaker-diarization-3.1"
+DEFAULT_DIARIZATION = "pyannote/speaker-diarization-community-1"
 # Embeddings share the diarization directory because they share a subdir in
 # runtime.resolve_local_model, and one folder to copy across is one folder to
 # forget to copy across.
@@ -44,7 +44,7 @@ DEFAULT_EMBEDDING = "pyannote/embedding"
 
 
 def _flat(name: str) -> str:
-    """models/whisper/large-v3, models/diarization/pyannote__speaker-...-3.1"""
+    """models/whisper/large-v3, models/diarization/pyannote__speaker-...-community-1"""
     return name.replace("/", "__")
 
 
@@ -55,7 +55,7 @@ def fetch_whisper(name: str, models_dir: Path) -> int:
         from faster_whisper import download_model
     except ImportError:
         print("   faster-whisper is not installed here. Run:")
-        print("     pip install faster-whisper")
+        print("     pip install -r requirements.txt")
         return 1
 
     dest.mkdir(parents=True, exist_ok=True)
@@ -84,7 +84,7 @@ def fetch_diarization(name: str, models_dir: Path, token: str | None,
         from huggingface_hub import snapshot_download
     except ImportError:
         print("   huggingface_hub is not installed here. Run:")
-        print("     pip install huggingface_hub")
+        print("     pip install -r requirements.txt")
         return 1
 
     try:

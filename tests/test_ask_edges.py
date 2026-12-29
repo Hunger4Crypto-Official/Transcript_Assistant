@@ -12,7 +12,7 @@ and audit writes -- that must never cost the person their answer.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -172,7 +172,7 @@ def test_the_rendered_answer_shows_what_was_not_answered_and_what_it_cost():
 
 
 def test_a_malformed_date_ages_to_zero_and_a_naive_one_is_read_as_utc():
-    now = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 2, tzinfo=UTC)
     assert _age_days({"recorded_at": "garbage"}, now) == 0.0
     assert _age_days({"recorded_at": None, "ingested_at": "2026-01-01T00:00:00"}, now) == 1.0
     assert _age_days({"recorded_at": "2026-01-03T00:00:00"}, now) == 0.0, "the future is not negative"

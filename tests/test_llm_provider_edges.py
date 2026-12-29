@@ -85,6 +85,96 @@ def local_cfg(tmp_path, monkeypatch, server):
 
 
 # =========================================================================
+# Is the configured model still served?
+# =========================================================================
+def _groq(cfg):
+    return OpenAICompatLLM(cfg, "groq", is_cloud=True)
+
+
+def _model_list(*ids):
+    return {"object": "list", "data": [{"id": i, "object": "model"} for i in ids]}
+
+
+def test_the_shipped_groq_model_is_not_a_retired_one(groq_cfg, server):
+    """The model that shipped before this was shut down on 2026-08-16."""
+    provider = _groq(groq_cfg)
+    assert provider.model == "openai/gpt-oss-120b"
+    assert (provider.price(1_000_000, 0), provider.price(0, 1_000_000)) == (0.33, 0.71)
+
+
+def test_a_listed_model_is_confirmed_with_the_key_and_one_request(groq_cfg, server):
+    server.respond_json(_model_list("whisper-large-v3-turbo", "openai/gpt-oss-120b"))
+    assert _groq(groq_cfg).confirm_model() == (True, "ready: groq")
+    [seen] = server.seen
+    assert (seen.method, seen.path) == ("GET", "/groq/models")
+    assert seen.headers["authorization"] == f"Bearer {KEY}"
+    assert seen.headers["user-agent"] == http_util.USER_AGENT
+
+
+def test_a_model_the_provider_dropped_is_named_along_with_the_setting_to_change(groq_cfg, server):
+    server.respond_json(_model_list("something-else"))
+    ok, why = _groq(groq_cfg).confirm_model()
+    assert ok is False
+    assert "openai/gpt-oss-120b" in why and "llm.groq.model" in why
+
+
+def test_a_rejected_key_is_said_to_be_the_key(groq_cfg, server):
+    server.respond(401, "invalid api key")
+    ok, why = _groq(groq_cfg).confirm_model()
+    assert ok is False and "GROQ_API_KEY" in why and KEY not in why
+
+
+def test_not_being_able_to_ask_is_not_an_answer(groq_cfg, server):
+    server.respond(503, "busy")
+    ok, why = _groq(groq_cfg).confirm_model()
+    assert ok is None and "HTTP 503" in why
+    server.respond(200, "<html>a captive portal</html>")
+    assert _groq(groq_cfg).confirm_model()[0] is None
+    for odd in ([], {"data": "none"}):
+        server.respond_json(odd)
+        assert _groq(groq_cfg).confirm_model() == (None, "could not read groq's model list")
+
+
+def test_a_local_server_is_asked_without_a_key(local_cfg, server):
+    server.respond_json(_model_list("llama3.3:70b"))
+    assert OpenAICompatLLM(local_cfg, "local", is_cloud=False).confirm_model()[0] is True
+    assert "authorization" not in server.seen[0].headers
+
+
+def test_a_provider_with_nothing_to_ask_stands_on_what_available_said(sandbox):
+    cfg, _ = sandbox
+    assert AnthropicLLM(cfg).confirm_model() == (True, "ready")
+
+
+# =========================================================================
+# A reasoning model's request and reply
+# =========================================================================
+def test_the_reasoning_depth_is_sent_and_the_thinking_is_not_mistaken_for_the_answer(
+        groq_cfg, server):
+    reply = _chat_reply('{"answer": 1}')
+    reply["choices"][0]["message"]["reasoning"] = 'Maybe {"answer": 2}? No.'
+    server.respond_json(reply)
+    data, _ = complete_json(_reconfigure(groq_cfg.root, llm={"providers": ["groq"]}), "s", "u")
+    assert data == {"answer": 1}
+    sent = server.seen[0].json
+    assert sent["reasoning_effort"] == "low"
+    assert sent["response_format"] == {"type": "json_object"}
+
+
+def test_a_model_that_takes_no_reasoning_depth_is_retried_without_it(groq_cfg, server):
+    server.respond(400, "reasoning_effort is not supported with this model")
+    server.respond_json(_chat_reply("{}"))
+    _groq(groq_cfg).complete("s", "u")
+    assert "reasoning_effort" not in server.seen[1].json
+
+
+def test_a_reply_that_was_all_thinking_is_a_named_failure_not_a_crash(groq_cfg, server):
+    server.respond_json(_chat_reply(None))
+    with pytest.raises(LLMError, match="did not return parseable JSON"):
+        complete_json(_reconfigure(groq_cfg.root, llm={"providers": ["groq"]}), "s", "u")
+
+
+# =========================================================================
 # OpenAI-compatible: availability
 # =========================================================================
 def test_openai_compat_is_unavailable_when_disabled(sandbox, monkeypatch):
@@ -147,6 +237,7 @@ def test_openai_compat_sends_the_chat_request_the_endpoint_expects(groq_cfg, ser
         "temperature": 0.0,
         "messages": [{"role": "system", "content": "be terse"}, {"role": "user", "content": "hello"}],
         "response_format": {"type": "json_object"},
+        "reasoning_effort": groq_cfg.get("llm.groq.reasoning_effort"),
     }
 
 

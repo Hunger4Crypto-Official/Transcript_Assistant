@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -67,7 +67,7 @@ def add_row(db, recording_id, *, profile_id="insurance_agent", fields=None,
     rec = Recording(
         id=recording_id, source_name=f"{recording_id}.txt",
         source_path=f"/inbox/{recording_id}.txt", content_hash=f"hash-{recording_id}",
-        kind="text", recorded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
+        kind="text", recorded_at=datetime.now(UTC) - timedelta(days=days_ago),
         duration_seconds=120.0,
     )
     rec.transcript = Transcript(segments=[Segment(0, 60, "policy talk", "Sasson"),

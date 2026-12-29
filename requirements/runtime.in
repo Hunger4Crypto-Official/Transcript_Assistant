@@ -1,0 +1,2 @@
+# What a person installs to run the tool from its source.
+-r ../requirements.txt

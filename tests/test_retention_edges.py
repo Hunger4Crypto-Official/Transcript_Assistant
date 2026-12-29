@@ -11,7 +11,7 @@ unlink staying in the index rather than being audited as deleted.
 from __future__ import annotations
 
 import dataclasses
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from _fixtures import build_sandbox
@@ -68,7 +68,7 @@ def test_a_live_plan_is_labelled_live_and_does_not_offer_execute(tmp_path):
 
 
 def test_the_plan_names_the_audit_cutoff_when_rows_will_go(tmp_path):
-    cutoff = datetime(2024, 3, 1, tzinfo=timezone.utc)
+    cutoff = datetime(2024, 3, 1, tzinfo=UTC)
     with_cutoff = RetentionPlan(audit_rows=3, audit_cutoff=cutoff).render()
     assert "audit trail  3 row(s) older than 2024-03-01" in with_cutoff
     assert not RetentionPlan(audit_rows=3, audit_cutoff=cutoff).empty
@@ -87,7 +87,7 @@ def test_audit_artifacts_expire_on_the_profile_audit_window(tmp_path, monkeypatc
     try:
         sweeper = RetentionSweeper(cfg, db)
         profile = cfg.profile("insurance_agent")
-        created = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        created = datetime(2026, 1, 1, tzinfo=UTC)
         assert sweeper.expires_at("audit", profile, created) == (
             created + timedelta(days=profile.audit_log_days)
         )
@@ -101,7 +101,7 @@ def test_an_unknown_kind_falls_back_to_the_pipeline_default_window(tmp_path, mon
     db = Database(cfg.path("database"))
     try:
         sweeper = RetentionSweeper(cfg, db)
-        created = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        created = datetime(2026, 1, 1, tzinfo=UTC)
         assert sweeper.expires_at("digest", cfg.profile("father"), created) == (
             created + timedelta(days=7)
         )
@@ -132,7 +132,7 @@ def test_a_disabled_sweeper_plans_nothing_even_when_artifacts_have_expired(
         artifact = cfg.path("vault") / "rec_old.transcript.md.enc"
         artifact.write_bytes(b"PBV1 pretend")
         db.record_artifact("rec_old", "transcript", str(artifact), True,
-                           datetime.now(timezone.utc) - timedelta(days=1))
+                           datetime.now(UTC) - timedelta(days=1))
         assert db.expired_artifacts(), "the fixture artifact is not actually expired"
 
         sweeper = RetentionSweeper(cfg, db)
@@ -166,7 +166,7 @@ def test_a_file_that_will_not_unlink_stays_in_the_index_and_is_not_audited_as_de
         stuck = cfg.path("vault") / "rec_stuck.transcript.md.enc"
         stuck.mkdir(parents=True)
         db.record_artifact("rec_stuck", "transcript", str(stuck), True,
-                           datetime.now(timezone.utc) - timedelta(days=1))
+                           datetime.now(UTC) - timedelta(days=1))
 
         sweeper = RetentionSweeper(cfg, db)
         removed = sweeper.execute(sweeper.plan(dry_run=False))
@@ -192,7 +192,7 @@ def test_an_artifact_already_gone_from_disk_still_has_its_index_row_cleared(
         _indexed(db, "rec_gone")
         missing = cfg.path("vault") / "rec_gone.transcript.md.enc"
         db.record_artifact("rec_gone", "transcript", str(missing), True,
-                           datetime.now(timezone.utc) - timedelta(days=1))
+                           datetime.now(UTC) - timedelta(days=1))
 
         sweeper = RetentionSweeper(cfg, db)
         plan = sweeper.plan(dry_run=False)

@@ -97,10 +97,10 @@ def test_a_model_on_disk_resolves_to_its_path(tmp_path, monkeypatch):
 def test_a_slashed_model_name_flattens_into_one_directory(tmp_path, monkeypatch):
     """So the models directory copies onto a USB stick without surprises."""
     cfg, _ = build_sandbox(tmp_path, monkeypatch)
-    weights = model_path(cfg, "diarization", "pyannote__speaker-diarization-3.1")
+    weights = model_path(cfg, "diarization", "pyannote__speaker-diarization-community-1")
     weights.mkdir(parents=True)
 
-    target, local = resolve_local_model(cfg, "pyannote/speaker-diarization-3.1", "diarization")
+    target, local = resolve_local_model(cfg, "pyannote/speaker-diarization-community-1", "diarization")
     assert local
     assert target == str(weights)
 
@@ -157,7 +157,7 @@ def test_diarization_needs_no_token_once_the_weights_are_local(tmp_path, monkeyp
     monkeypatch.delenv("HUGGINGFACE_TOKEN", raising=False)
 
     cfg = _reconfigure(tmp_path, diarization={"enabled": True})
-    model_path(cfg, "diarization", "pyannote__speaker-diarization-3.1").mkdir(parents=True)
+    model_path(cfg, "diarization", "pyannote__speaker-diarization-community-1").mkdir(parents=True)
     ok, why = _available(cfg)
     # pyannote.audio is not installed in CI, so the honest answer is that the
     # package is missing -- not that the token is.

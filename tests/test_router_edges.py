@@ -118,6 +118,28 @@ def test_unusable_score_entries_are_ignored_and_keywords_carry_full_weight(
     assert result.cost_usd == pytest.approx(0.001)
 
 
+def test_a_reply_that_breaks_partway_counts_for_nothing_and_is_not_repeated(
+        tmp_path, monkeypatch, caplog):
+    """
+    The conversion error quotes the value it could not convert, which is something
+    a model wrote about the conversation, and the log is not the vault. The score
+    before it is not an answer either: a model said 0.9 and then stopped.
+    """
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _install(monkeypatch, {"scores": [
+        {"profile_id": "insurance_agent", "score": 0.9, "evidence": ["marmalade"]},
+        {"profile_id": "husband", "score": "high, he told her about marmalade"},
+    ]})
+    with caplog.at_level(logging.DEBUG):
+        result = route(_transcript(DENSE_WORK), cfg)
+
+    assert any("not in the expected shape (ValueError)" in r.getMessage() for r in caplog.records)
+    assert "marmalade" not in caplog.text
+    assert result.classified is False
+    agent = next(m for m in result.matches if m.profile_id == "insurance_agent")
+    assert agent.llm_score == 0.0 and "marmalade" not in str(agent.evidence)
+
+
 def test_nothing_clearing_its_threshold_files_under_the_fallback(tmp_path, monkeypatch, caplog):
     cfg, _ = build_sandbox(tmp_path, monkeypatch)
     _install(monkeypatch, {"scores": [
@@ -181,3 +203,80 @@ def test_analysis_for_finds_the_matching_profile_or_none():
     rec = Recording(analyses=[ProfileAnalysis(profile_id="father", fields={"x": 1})])
     assert rec.analysis_for("father").fields == {"x": 1}
     assert rec.analysis_for("husband") is None
+
+
+# =========================================================================
+# Nobody ruled the consent profile out
+# =========================================================================
+def _model_is_down(monkeypatch):
+    from plaud_bridge.llm.base import LLMError
+
+    def down(*_a, **_k):
+        raise LLMError("no LLM provider available")
+
+    monkeypatch.setattr("plaud_bridge.profiles.router.complete_json", down)
+
+
+def test_without_a_model_a_client_call_below_the_bar_still_reaches_the_consent_profile(
+        tmp_path, monkeypatch):
+    """
+    An ordinary client call scores under the threshold on keywords alone. With
+    no model to weigh it, dropping it files it under a profile that never asks
+    about consent.
+    """
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _model_is_down(monkeypatch)
+    [match] = route(_transcript(CLIENT_CALL), cfg).matches
+    assert match.profile_id == "insurance_agent" and match.unconfirmed
+    assert 0 < match.confidence < cfg.profile("insurance_agent").min_confidence
+    assert match.to_dict()["unconfirmed"] is True
+
+
+def test_one_keyword_is_enough_when_nothing_else_can_judge_it(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _model_is_down(monkeypatch)
+    ids = [m.profile_id for m in route(_transcript("A: About that premium.\nB: Right."), cfg).matches]
+    assert ids == ["insurance_agent"]
+
+
+def test_no_keyword_at_all_still_files_under_the_fallback(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _model_is_down(monkeypatch)
+    assert [m.profile_id for m in route(_transcript("A: Nice weather.\nB: It is."), cfg).matches] \
+        == ["unfiled"]
+
+
+def test_a_model_that_did_rule_on_it_is_believed(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _install(monkeypatch, {"scores": [{"profile_id": "insurance_agent", "score": 0.0}]})
+    ids = [m.profile_id for m in route(_transcript("A: About that premium.\nB: Right."), cfg).matches]
+    assert ids == ["unfiled"]
+
+
+def test_a_reply_that_skipped_the_consent_profile_did_not_rule_on_it(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch)
+    _install(monkeypatch, {"scores": [{"profile_id": "father", "score": 0.9}]})
+    matches = route(_transcript(CLIENT_CALL), cfg).matches
+    assert [m.profile_id for m in matches if m.unconfirmed] == ["insurance_agent"]
+
+
+def test_the_profile_cap_cannot_drop_the_consent_check(tmp_path, monkeypatch):
+    cfg, _ = build_sandbox(tmp_path, monkeypatch,
+                           overrides={"routing": {"max_profiles_per_recording": 1}})
+    _model_is_down(monkeypatch)
+    text = ("A: Role play, objection handling, script, framework, rapport, coaching, debrief.\n"
+            "B: More training, mindset, pipeline, dials, closing. What about disability, a rider,\n"
+            "B: an annuity, the carrier, underwriting?")
+    matches = route(_transcript(text), cfg).matches
+    assert [m.profile_id for m in matches if not m.unconfirmed] == ["sales_trainer"]
+    # "role play" counts against the insurance profile; enough else remains.
+    assert [m.profile_id for m in matches if m.unconfirmed] == ["insurance_agent"]
+
+
+def test_routing_on_keywords_by_choice_is_held_to_the_same_rule(tmp_path, monkeypatch):
+    """`llm_confirm: false` is nobody ruling it out, by configuration."""
+    cfg, _ = build_sandbox(tmp_path, monkeypatch, overrides={"routing": {"llm_confirm": False}})
+    calls = _install(monkeypatch, {"scores": []})
+    [match] = route(_transcript(CLIENT_CALL), cfg).matches
+    assert match.profile_id == "insurance_agent" and match.unconfirmed
+    assert calls == []

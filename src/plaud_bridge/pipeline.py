@@ -17,25 +17,32 @@ router had not classified it yet.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import time
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .asr import transcribe
 from .asr.base import ASRError
 from .asr.confidence import Assessment, assess, prompt_warning
 from .audio import AudioError, AudioPreparer
+from .audio.prepare import probe_created
 from .compliance import ComplianceGate, RetentionSweeper
+from .compliance.consent import detect_consent, opening
 from .config import Config
 from .correct import apply_corrections
+from .dates import FROM_PERSON, in_words, recorded_when
 from .db import Database
 from .diarize import diarize
-from .episodes import segment_episodes, transcript_for
+from .episodes import restore_episodes, segment_episodes, transcript_for
+from .locking import run_lock, scratch_name
 from .logging_setup import get
 from .memory import MemoryStore, carry_forward_brief
 from .models import (
+    ConsentStatus,
     ProfileAnalysis,
     Recording,
     RouteMatch,
@@ -44,25 +51,58 @@ from .models import (
     Stage,
     Transcript,
 )
+from .policy import named_for_cloud
 from .profiles import extract, route
-from .profiles.router import _keyword_prescore
 from .storage import Vault, VaultError
 
 log = get("pipeline")
+
+# Between a sentence in `Pipeline.problems` and the words it is about.
+WHAT_WAS_SAID = "\nWhat was said:\n"
+WORDS_LATER = (
+    "What was said at the start of {name} could not be kept to show you. Until it is, the app "
+    "does not release this recording. The next run that can store the original reads it again."
+)
 
 
 class PipelineError(RuntimeError):
     pass
 
 
+_DUE = "The original is due for deletion on "
+
+
+def _due_note(until: datetime | None) -> str:
+    """The line in WHY.md that says when a held original goes."""
+    return (f"\n{_DUE}{until:%Y-%m-%d} if nobody decides "
+            "before then. `python run.py retention` lists what is due.\n") if until else ""
+
+
+@dataclass
+class _Prior:
+    """What an earlier run stored for the recording now being run again."""
+
+    stage: str
+    paths: set[str] = field(default_factory=set)
+    kinds: set[str] = field(default_factory=set)
+
+
 class Pipeline:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.unsettled: list[Path] = []
+        self.unsupported: list[Path] = []
+        self.oversize: list[tuple[Path, float]] = []
+        # Failed recently, and not due another try yet. See retry_wait in _run.
+        self.waiting: list[Path] = []
+        # One sentence per recording that did not come out the way it should
+        # have, for whoever started the run. The log has the details.
+        self.problems: list[str] = []
         cfg.ensure_dirs()
         self.db = Database(cfg.path("database"))
-        self.vault = Vault(cfg.path("vault"))
+        self.vault = Vault.for_config(cfg)
         self.memory = MemoryStore(cfg)
+        self._vetted_memory: set[str] = set()
         self.audio = AudioPreparer(cfg)
         self.gate = ComplianceGate(cfg)
         self.retention = RetentionSweeper(cfg, self.db)
@@ -123,18 +163,47 @@ class Pipeline:
     # =====================================================================
     # Single recording
     # =====================================================================
-    def process_file(self, path: Path, stats: RunStats, force: bool = False) -> Recording:
+    def _worth_running(self, existing: dict, released: str | None, retry_wait: float) -> bool:
+        """
+        Whether content already in the index should be run again unasked.
+
+        Finished is finished, and held stays held until a person releases it.
+        Anything else is a recording that failed, or was cut off, and skipping
+        it as "already processed" is how a forgotten passphrase lost one.
+        """
+        if existing["stage"] == Stage.COMPLETE.value:
+            return False
+        if existing["stage"] == Stage.QUARANTINED.value:
+            return released is not None
+        if retry_wait <= 0:
+            return True
+        last = self.db.audit_log(recording_id=existing["id"], action="failure", limit=1)
+        return not last or (
+            datetime.now(UTC) - datetime.fromisoformat(last[0]["at"])
+            >= timedelta(seconds=retry_wait)
+        )
+
+    def process_file(self, path: Path, stats: RunStats, force: bool = False,
+                     retry_wait: float = 0.0) -> Recording:
         audio_ext = {e.lower() for e in self.cfg.get("ingest.audio_extensions", [])}
         kind = "audio" if path.suffix.lower() in audio_ext else "text"
 
         content_hash = Vault.fingerprint(path)
-        existing = self.db.hash_exists(content_hash)
-        if existing and not force and self.cfg.get("ingest.dedupe", True):
-            log.info("skipping %s: already processed as %s", path.name, existing)
+        existing = self.db.by_hash(content_hash)
+        released = self.db.release_scope(content_hash)
+        if (existing and not force and self.cfg.get("ingest.dedupe", True)
+                and not self._worth_running(existing, released, retry_wait)):
+            log.info("skipping %s: already in the index as %s (%s)",
+                     path.name, existing["id"], existing["stage"])
             stats.skipped += 1
-            rec = Recording(id=existing, source_name=path.name, content_hash=content_hash)
-            rec.stage = Stage.COMPLETE
-            return rec
+            if existing["stage"] == Stage.QUARANTINED.value:
+                # The same held recording, dropped in again. A readable copy does
+                # not get to sit in the inbox because it arrived twice.
+                self._hold_again(self._indexed(existing["id"]), path)
+            elif existing["stage"] != Stage.COMPLETE.value:
+                self.waiting.append(path)
+            return Recording(id=existing["id"], source_name=path.name,
+                             content_hash=content_hash, stage=Stage(existing["stage"]))
 
         stat = path.stat()
         rec = Recording(
@@ -143,29 +212,33 @@ class Pipeline:
             content_hash=content_hash,
             size_bytes=stat.st_size,
             kind=kind,
-            recorded_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc),
         )
+        file_date = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
+        rec.recorded_at, rec.date_source = recorded_when(
+            path.name, file_date,
+            probe_created(path, self.audio.ffprobe) if kind == "audio" else None)
+        prior: _Prior | None = None
         if existing:
-            # --force means process this file again, not pretend it is a
-            # different file. A fresh id here wrote a second quarantine folder
-            # under a new id, then failed to index it because content_hash is
-            # UNIQUE -- and the log blamed a concurrent process for something a
-            # flag had done. The folder that survived belonged to a recording no
-            # index knew about, which is the one state nothing can clean up.
-            rec.id = existing
-            # And remove the previous run's files before the new one starts.
-            # Reprocessing can change where this recording is stored -- a profile
-            # change moves it from the plaintext outbox into the vault, a consent
-            # change sends it to quarantine and it never persists at all -- and
-            # the old files do not move themselves. Without this a --force that
-            # re-encrypts a recording leaves the old plaintext transcript sitting
-            # in the outbox, which is the exact copy the encryption existed to
-            # prevent.
-            self._purge_prior_artifacts(rec.id, keep=path)
+            # Running it again does not make it a different file. A fresh id here
+            # wrote a second quarantine folder under a new id, then failed to
+            # index it because content_hash is UNIQUE -- and the log blamed a
+            # concurrent process for something a flag had done. The folder that
+            # survived belonged to a recording no index knew about, which is the
+            # one state nothing can clean up.
+            rec.id = existing["id"]
+            earlier = self.db.load(rec.id) or {}
+            if earlier.get("date_source") == FROM_PERSON and earlier.get("recorded_at"):
+                # Somebody corrected it. The file has not learned anything since.
+                rec.recorded_at = datetime.fromisoformat(earlier["recorded_at"])
+                rec.date_source = FROM_PERSON
+            # What the earlier run stored is noted now and removed only once this
+            # one has stored something to replace it. See _retire.
+            prior = self._prior_files(rec.id, existing["stage"])
         self.db.audit("ingest", f"{path.name} ({stat.st_size} bytes)", rec.id)
         log.info("processing %s (%s, %.1fMB)", path.name, kind, stat.st_size / 1_048_576)
 
-        work_dir = self.cfg.path("work") / rec.id
+        work_dir = self.cfg.path("work") / scratch_name(rec.id)
+        stored = False
         try:
             if kind == "audio":
                 self._transcribe_audio(rec, path, work_dir)
@@ -198,19 +271,28 @@ class Pipeline:
 
             if not rec.compliance.allow:
                 self._quarantine(rec, path)
+                stored = True
                 stats.quarantined += 1
+                if prior:
+                    self._retire(rec, prior, path)
                 return rec
 
             self._analyse(rec)
             self._persist(rec)
+            stored = True
             self._remember(rec)
 
             rec.stage = Stage.COMPLETE
             stats.processed += 1
             stats.audio_seconds += rec.duration_seconds
+            self._note_failed_analyses(rec, stats)
 
             if self.cfg.get("ingest.archive_originals", True):
                 self._archive(rec, path)
+            if prior:
+                self._retire(rec, prior, path)
+            if not prior or prior.stage != Stage.COMPLETE.value:
+                self._note_already_due(rec)
 
         except (AudioError, ASRError, PipelineError, VaultError) as exc:
             rec.stage = Stage.FAILED
@@ -219,8 +301,17 @@ class Pipeline:
             log.error("failed on %s: %s", path.name, exc)
             self.db.audit("failure", str(exc)[:500], rec.id)
         except Exception as exc:  # noqa: BLE001 - never lose the queue to one bad file
-            rec.stage = Stage.FAILED
             rec.errors.append(f"unexpected: {exc}")
+            if stored:
+                # Everything it produced is saved and indexed; what went wrong is
+                # the tidying up. Calling that a failed recording would ask for a
+                # retry of a file that may already have left the inbox.
+                log.exception("stored %s, but could not finish tidying up", path.name)
+                self.problems.append(
+                    f"{path.name} was stored, but tidying up after it failed: {exc}")
+                self.db.audit("failure", f"after storing: {exc}"[:500], rec.id)
+                return rec
+            rec.stage = Stage.FAILED
             stats.failed += 1
             log.exception("unexpected failure on %s", path.name)
             self.db.audit("failure", f"unexpected: {exc}"[:500], rec.id)
@@ -230,23 +321,53 @@ class Pipeline:
             # that got it that far, and a guardrail that only sees successes
             # cannot stop a loop that produces nothing but failures.
             stats.cost_usd += rec.total_cost_usd
-            self.db.upsert(rec)
+            if rec.stage != Stage.FAILED:
+                self.db.upsert(rec)
+            else:
+                self._discard_attempt(rec)
+                # A released recording that fails is an ordinary failure, to be
+                # tried again. One still held stays held.
+                # Read again rather than remembered: something else may have
+                # finished it since this attempt began.
+                stages = {prior.stage if prior else "",
+                          (self.db.by_hash(rec.content_hash) or {}).get("stage", "")}
+                if Stage.COMPLETE.value in stages or (
+                        Stage.QUARANTINED.value in stages and not released):
+                    self._keep_prior(rec)
+                else:
+                    self.db.upsert(rec)
+                    self.problems.append(
+                        f"{path.name} failed: {rec.errors[-1]} It stays in the inbox and "
+                        "the next run tries it again."
+                    )
             AudioPreparer.cleanup(work_dir)
 
         return rec
 
     # ---- stages ---------------------------------------------------------
-    def _transcribe_audio(self, rec: Recording, path: Path, work_dir: Path) -> None:
-        normalised, duration = self.audio.normalise(path, work_dir)
+    def _transcribe_audio(self, rec: Recording, path: Path, work_dir: Path,
+                          opening_only: float = 0.0) -> None:
+        """
+        Turn audio into a corrected transcript. `opening_only` is how many seconds of it
+        to read, and then never in the cloud: nobody has agreed to this recording yet.
+        """
+        if opening_only:
+            # Half a minute more, so that a sentence begun in time is heard to its end.
+            normalised, duration = self.audio.normalise(path, work_dir, opening_only + 30)
+        else:
+            normalised, duration = self.audio.normalise(path, work_dir)
         rec.duration_seconds = duration
         rec.stage = Stage.PREPARED
 
-        local_only, why = self._asr_local_only(path)
+        local_only, why = ((True, "only its opening, to show what was said")
+                           if opening_only else self._asr_local_only(path))
         log.info("ASR locality for %s: %s (%s)",
                  path.name, "local-only" if local_only else "cloud permitted", why)
         self.db.audit("asr_locality", f"local_only={local_only}: {why}", rec.id)
 
         chunks = self.audio.chunk(normalised, work_dir, duration)
+        if opening_only:
+            chunks = [c for c in chunks if c.start <= opening_only]
         rec.transcript = transcribe(chunks, self.cfg, self.cfg.glossary, local_only=local_only)
         rec.total_cost_usd += rec.transcript.cost_usd
         rec.stage = Stage.TRANSCRIBED
@@ -284,12 +405,16 @@ class Pipeline:
         # which is enough to stop the speaker-label heuristics recognising it —
         # and a file containing nothing but a BOM reads as one segment of
         # content that is not there.
-        raw = path.read_text(encoding="utf-8-sig", errors="replace")
-        segments = _parse_text_transcript(raw, path.suffix.lower())
+        self._read_text(rec, path.read_bytes(), path.suffix.lower())
+
+    def _read_text(self, rec: Recording, content: bytes, suffix: str) -> None:
+        """A transcript out of the bytes of a text file, wherever they were stored."""
+        raw = content.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        segments = _parse_text_transcript(raw, suffix)
         rec.transcript = Transcript(
             segments=segments,
             asr_provider="imported",
-            asr_model=path.suffix.lstrip("."),
+            asr_model=suffix.lstrip("."),
             duration_seconds=max((s.end for s in segments), default=0.0),
         )
         rec.duration_seconds = rec.transcript.duration_seconds
@@ -313,33 +438,8 @@ class Pipeline:
         business call to a local model is slow and free. Sending a family
         conversation to a third party cannot be undone.
         """
-        stem = path.stem.replace("_", " ").replace("-", " ")
-        lowered = stem.lower()
-
-        def names(profile) -> bool:
-            pre = _keyword_prescore(stem, [profile])[0]
-            return (
-                pre.score > 0
-                or profile.id.replace("_", " ") in lowered
-                or profile.short_name.lower() in lowered
-            )
-
-        locked = [p for p in self.cfg.routable_profiles() if p.hard_local_only or not p.allow_cloud_asr]
-        for profile in locked:
-            if names(profile):
-                return True, f"filename implicates '{profile.id}', which cannot use cloud ASR"
-
-        permitted = [p for p in self.cfg.routable_profiles() if p.allow_cloud_asr and names(p)]
-        if permitted:
-            return False, (
-                f"filename names '{permitted[0].id}', which permits cloud ASR, "
-                "and no locked profile matched"
-            )
-
-        return True, (
-            "filename does not identify a profile that permits cloud ASR; "
-            "defaulting to local transcription"
-        )
+        permitted, why = named_for_cloud(self.cfg, path.name, asr=True)
+        return not permitted, why if permitted else f"{why}; transcribing locally"
 
     def _route(self, rec: Recording) -> None:
         assert rec.transcript is not None
@@ -382,6 +482,8 @@ class Pipeline:
                 current = best.get(match.profile_id)
                 if current is None or match.confidence > current.confidence:
                     best[match.profile_id] = match
+            rec.routing_doubts += [p for p in result.doubts if p not in rec.routing_doubts]
+            rec.partly_unclassified = rec.partly_unclassified or not result.classified
 
         rec.routes = sorted(best.values(), key=lambda m: -m.confidence)
         rec.stage = Stage.ROUTED
@@ -392,8 +494,10 @@ class Pipeline:
             rec.id,
         )
 
-    def _gate(self, rec: Recording) -> None:
-        rec.compliance = self.gate.evaluate(rec)
+    def _gate(self, rec: Recording, finished: bool = False) -> None:
+        rec.compliance = self.gate.evaluate(
+            rec, released=self.db.release_scope(rec.content_hash), finished=finished
+        )
         detail = "; ".join(rec.compliance.reasons)[:500]
         self.db.audit(
             "compliance",
@@ -402,9 +506,15 @@ class Pipeline:
         )
         for warning in rec.compliance.warnings:
             log.warning("%s: %s", rec.source_name, warning)
+            # Shown and not logged: the log is a plain file, and these are their words.
+            said = (WHAT_WAS_SAID + rec.compliance.exchange
+                    if rec.compliance.exchange and "may have objected" in warning else "")
+            self.problems.append(f"{rec.source_name}: {warning}{said}")
 
-    def _analyse(self, rec: Recording) -> None:
+    def _analyse(self, rec: Recording, only: set[str] | None = None) -> None:
         assert rec.transcript is not None
+        # What earlier runs of this recording cost is not this run's spend.
+        already_spent = rec.total_cost_usd if only is not None else 0.0
 
         # ADR-002. Every analysis on this recording sees the SAME transcript, so
         # every analysis is bound by the SAME policy: the governing profile's.
@@ -421,6 +531,8 @@ class Pipeline:
 
         for match in rec.routes:
             if match.profile_id not in self.cfg.profiles:
+                continue
+            if only is not None and match.profile_id not in only:
                 continue
             profile = self.cfg.profile(match.profile_id)
 
@@ -455,6 +567,9 @@ class Pipeline:
             # analysed. Built from stored artifacts, so it costs no model call,
             # and it is per profile: the Husband ledger never reaches an
             # Insurance Agent prompt.
+            if not local_only and profile.id not in self._vetted_memory:
+                self._vetted_memory.add(profile.id)
+                self.memory.drop_private(profile.id, self.db)
             prior = carry_forward_brief(self.cfg, profile.id, self.memory)
             analysis: ProfileAnalysis = extract(
                 portion, profile, self.cfg, redacted, local_only=local_only, prior=prior,
@@ -463,9 +578,10 @@ class Pipeline:
             rec.analyses.append(analysis)
             rec.total_cost_usd += analysis.cost_usd
 
-            if rec.total_cost_usd > self.halt_at:
+            spent = rec.total_cost_usd - already_spent
+            if spent > self.halt_at:
                 raise PipelineError(
-                    f"run cost ${rec.total_cost_usd:.2f} exceeded "
+                    f"run cost ${spent:.2f} exceeded "
                     f"cost.halt_usd_per_run (${self.halt_at:.2f})"
                 )
 
@@ -489,56 +605,173 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001 - memory is a convenience, not the product
             log.warning("could not update memory for %s: %s", rec.id, exc)
 
-    def _purge_prior_artifacts(self, recording_id: str, keep: Path | None = None) -> None:
+    def _note_failed_analyses(self, rec: Recording, stats: RunStats) -> None:
+        """Say out loud that a stored recording has no analysis behind it."""
+        failed = [a for a in rec.analyses if a.error]
+        if not failed:
+            return
+        stats.analysis_failed += 1
+        names = ", ".join(
+            self.cfg.profiles[a.profile_id].name if a.profile_id in self.cfg.profiles
+            else a.profile_id for a in failed
+        )
+        reason = " ".join(failed[0].error.split())[:300]
+        self.db.audit("analysis_failed", f"{names}: {reason}"[:500], rec.id)
+        self.problems.append(
+            f"{rec.source_name}: the transcript is stored, but the {names} analysis failed "
+            f"({reason}). Once that is fixed: run.py reanalyse {rec.id}"
+        )
+
+    def _note_already_due(self, rec: Recording) -> None:
         """
-        Delete a previous run's files before --force reprocesses the same id.
+        Say so when a new recording is old enough to be deleted already.
 
-        Only files inside our own data directories are touched, and `keep` (the
-        inbox file being processed right now) is never removed. The artifact rows
-        are dropped too, so a reprocess that ends in quarantine does not leave the
-        index pointing at files that are no longer there.
+        True of a real backlog, and just as true of a wrong date, which is why
+        the date and where it came from are in the sentence.
         """
-        from .archive import is_owned, owned_roots
+        now = datetime.now(UTC).isoformat()
+        due = {"original" if a["kind"] in ("audio", "source") else a["kind"]
+               for a in self.db.artifacts_for(rec.id) if a["expires_at"] and a["expires_at"] <= now}
+        if not due:
+            return
+        when = (rec.recorded_at or rec.ingested_at).astimezone()
+        self.problems.append(
+            f"{rec.source_name} is dated {when:%Y-%m-%d} ({in_words(rec.date_source)}), so its "
+            f"{', '.join(sorted(due))} is already past what {self._governing(rec).name} keeps, "
+            "and the next retention --execute deletes it. If the date is wrong, correct it in "
+            "the app's Library first."
+        )
 
-        roots = owned_roots(self.cfg)
-        keep_resolved = keep.resolve() if keep else None
-
+    def _prior_files(self, recording_id: str, stage: str) -> _Prior:
+        """Every file and artifact row an earlier run left for this recording."""
         payload = self.db.load(recording_id) or {}
-        paths: set[str] = {str(v) for v in (payload.get("artifact_paths") or {}).values()}
-        kinds: set[str] = set()
-        for art in self.db.all_artifacts():
-            if art["recording_id"] == recording_id:
-                paths.add(art["path"])
-                kinds.add(art["kind"])
+        prior = _Prior(
+            stage=stage,
+            paths={str(v) for v in (payload.get("artifact_paths") or {}).values()},
+        )
+        for art in self.db.artifacts_for(recording_id):
+            prior.paths.add(art["path"])
+            prior.kinds.add(art["kind"])
 
         processed = self.cfg.path("inbox") / "_processed"
         if processed.is_dir():
-            paths.update(str(p) for p in processed.glob(f"{recording_id}_*"))
+            prior.paths.update(str(p) for p in processed.glob(f"{recording_id}_*"))
+        return prior
+
+    def _retire(self, rec: Recording, prior: _Prior, in_hand: Path | None = None) -> None:
+        """
+        Remove an earlier run's files, now that this one has replaced them.
+
+        Reprocessing can change where a recording is stored -- a profile change
+        moves it from the plaintext outbox into the vault, a consent change
+        holds it and it is never persisted at all -- and the old files do not
+        move themselves. Leaving them would keep the exact plaintext copy the
+        encryption existed to prevent. Doing this first, as it once did, meant a
+        model outage in the middle of a --force destroyed a good transcript.
+
+        Only files inside our own data directories are touched, and neither
+        anything this run stored nor the file being processed is removed.
+        """
+        from .archive import Archive, is_owned, owned_roots
+
+        archive = Archive(self.cfg, self.db, self.vault)
+        roots = owned_roots(self.cfg)
+        keep = {Path(p).resolve() for p in rec.artifact_paths.values()}
+        if in_hand:
+            keep.add(in_hand.resolve())
 
         removed = 0
-        for value in paths:
-            p = Path(value)
+        # An attempt before the last one can have been cut off right here.
+        for p in sorted({Path(v) for v in prior.paths} | set(archive.superseded(rec.id))):
             try:
-                if p.resolve() == keep_resolved:
+                if p.resolve() in keep:
                     continue
                 if p.exists() and is_owned(p, roots):
                     p.unlink()
                     removed += 1
             except OSError as exc:
                 log.warning("could not remove prior artifact %s: %s", p, exc)
+                self.problems.append(
+                    f"{rec.source_name}: an earlier version of it is still on disk, because it "
+                    f"could not be deleted: {exc}. The next run tries again."
+                )
 
-        for kind in kinds:
-            self.db.drop_artifact(recording_id, kind)
+        for kind in prior.kinds - set(rec.artifact_paths):
+            self.db.drop_artifact(rec.id, kind)
 
-        qdir = self.cfg.path("quarantine") / recording_id
-        if qdir.is_dir():
+        qdir = self.cfg.path("quarantine") / rec.id
+        if rec.stage == Stage.QUARANTINED:
+            # Held now, so everything made out of it when it was not has to go:
+            # drafts, saved answers, follow-up statuses, and what it taught. A
+            # release and another run make them again.
+            failures = [archive.locked_out()] if archive.locked_out() else []
+            for path in archive.derived_files(rec.id) if not failures else []:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError as exc:
+                    failures.append(f"{path}: {exc}")
+            failures += archive.forget_derived(rec.id)
+            self.problems += [
+                f"{rec.source_name} is held now, but something made from it earlier could not "
+                f"be removed: {why}" for why in failures
+            ]
+            # An unencrypted recording kept its words in the index as well.
+            self.db.flush()
+        elif qdir.is_dir():
             shutil.rmtree(qdir, ignore_errors=True)
 
         if removed:
-            log.info("reprocess: cleared %d prior artifact file(s) for %s", removed, recording_id)
+            log.info("reprocess: cleared %d prior artifact file(s) for %s", removed, rec.id)
             self.db.audit(
-                "reprocess_purge", f"removed {removed} prior artifact file(s)", recording_id
+                "reprocess_purge", f"removed {removed} prior artifact file(s)", rec.id
             )
+
+    def _discard_attempt(self, rec: Recording) -> None:
+        """
+        Remove what a failed run wrote before it failed. _persist names are never reused.
+
+        Its words go from the record too. They have no artifact, so no expiry,
+        and the original they came from is still in the inbox.
+        """
+        rec.transcript, rec.analyses, rec.episodes = None, [], []
+        rec.compliance.consent_quote = rec.compliance.exchange = ""
+        for match in rec.routes:
+            match.evidence = []
+        for kind in ("transcript", "analysis"):
+            path = rec.artifact_paths.pop(kind, None)
+            if path:
+                Path(path).unlink(missing_ok=True)
+
+    def _keep_prior(self, rec: Recording) -> None:
+        """
+        A second run failed, and the first one's result still stands.
+
+        The index row is left exactly as it was, so the money this attempt spent
+        goes in the spend table instead: a failure still has to be counted.
+        """
+        log.error("reprocessing %s failed; the previous version was kept", rec.source_name)
+        self.db.audit("reprocess_failed", "the previous version was kept", rec.id)
+        self.problems.append(
+            f"{rec.source_name} could not be reprocessed: {rec.errors[-1]} "
+            "The previous version was kept."
+        )
+        if rec.total_cost_usd:
+            self.db.record_spend("reprocess", rec.total_cost_usd)
+
+    def _free_stem(self, root: Path, stem: str, extension: str = "") -> str:
+        """
+        A file name no earlier version of this recording is using.
+
+        Overwriting in place would lose the previous transcript the moment the
+        new one was written, before the analysis beside it had been.
+        """
+        name, n = stem, 1
+        while any((root / f"{name}.{part}{extension}").exists()
+                  for part in ("transcript.md", "analysis.json")):
+            n += 1
+            name = f"{stem}.{n}"
+        return name
 
     def _persist(self, rec: Recording) -> None:
         governing = self.cfg.profile(rec.compliance.governing_profile or "unfiled")
@@ -558,6 +791,7 @@ class Pipeline:
                 raise VaultError(
                     f"profile '{governing.id}' requires encryption at rest but {why}"
                 )
+            stem = self._free_stem(self.vault.root, stem, ".enc")
             rec.artifact_paths["transcript"] = str(
                 self.vault.write(f"{stem}.transcript.md", transcript_md, rec.id)
             )
@@ -565,16 +799,17 @@ class Pipeline:
                 self.vault.write(f"{stem}.analysis.json", analysis_json, rec.id)
             )
         else:
-            out = self.cfg.path("outbox") / stem
+            out = self.cfg.path("outbox") / self._free_stem(self.cfg.path("outbox"), stem)
             out.parent.mkdir(parents=True, exist_ok=True)
             # Atomic, the way the vault writes are: a crash or a full disk in the
             # middle of write_text leaves a half-written transcript that reads as
             # a complete one. Write to a temp name and rename it into place, so
             # the file at the final path is always whole or absent.
-            _atomic_write_text(out.parent / f"{rec.id}.transcript.md", transcript_md)
-            _atomic_write_text(out.parent / f"{rec.id}.analysis.json", analysis_json)
-            rec.artifact_paths["transcript"] = str(out.parent / f"{rec.id}.transcript.md")
-            rec.artifact_paths["analysis"] = str(out.parent / f"{rec.id}.analysis.json")
+            for kind, ending, text in (("transcript", "transcript.md", transcript_md),
+                                       ("analysis", "analysis.json", analysis_json)):
+                dest = out.parent / f"{out.name}.{ending}"
+                _atomic_write_text(dest, text)
+                rec.artifact_paths[kind] = str(dest)
 
         # The artifacts table has a foreign key onto recordings, so the parent
         # row has to exist before we can index its files. The run loop upserts
@@ -610,12 +845,17 @@ class Pipeline:
             "",
         ]
         if rec.compliance.consent_quote:
-            header += [f"> Consent captured: {rec.compliance.consent_quote}", ""]
+            header += ["> This was taken as consent. If it was not, delete the recording: "
+                       f"`python run.py forget {rec.id}`", ">"]
+            header += [f"> - {line}" for line in rec.compliance.consent_quote.splitlines()] + [""]
         header += ["---", "", "## Transcript", ""]
         return "\n".join(header) + t.labelled_text()
 
-    def _quarantine(self, rec: Recording, path: Path) -> None:
+    def _quarantine(self, rec: Recording, path: Path) -> bool:
+        """Hold a recording. False when its original could not be moved, and is still at `path`."""
         rec.stage = Stage.QUARANTINED
+        kind = "audio" if rec.kind == "audio" else "source"
+        until = self.retention.held_until(self._governing(rec))
         qdir = self.cfg.path("quarantine") / rec.id
         qdir.mkdir(parents=True, exist_ok=True)
         (qdir / "WHY.md").write_text(
@@ -627,18 +867,251 @@ class Pipeline:
             + "\n".join(f"- {r}" for r in rec.compliance.reasons)
             + "\n\n## What to do\n\n"
             "1. Listen to the opening of the recording and confirm whether consent "
-            "was actually obtained.\n"
-            "2. If it was, release it: `python run.py release " + rec.id + "`\n"
-            "3. If it was not, delete it. That is the correct outcome, not an "
-            "inconvenience.\n",
+            "was actually obtained. It plays in the app's Library, or: `python run.py "
+            f"open {rec.id} --kind {kind} --out <file>`\n"
+            "2. If it was, release it: `python run.py release " + rec.id + "`. That shows "
+            "what was said at the start and asks you to confirm it.\n"
+            "3. If it was not, delete it: `python run.py forget " + rec.id + "`. That is "
+            "the correct outcome, not an inconvenience.\n"
+            + _due_note(until),
             encoding="utf-8",
         )
-        try:
-            shutil.copy2(path, qdir / path.name)
-        except OSError as exc:
-            log.error("could not copy quarantined file: %s", exc)
         log.warning("quarantined %s -> %s", rec.source_name, qdir)
         self.db.audit("quarantine", "; ".join(rec.compliance.reasons)[:500], rec.id)
+        # A release that did not carry this recording past the gate is spent.
+        # Left standing it would list as "already released" for ever.
+        self.db.clear_release(rec.content_hash)
+        # Indexed before the file moves, so an interruption leaves a held row
+        # and the original still in the inbox, which the next run puts right.
+        self.db.upsert(rec)
+        if self._hold_original(rec, path, until):
+            self._hold_words(rec, Path(rec.artifact_paths[kind]), until)
+            return True
+        self.problems.append(WORDS_LATER.format(name=rec.source_name))
+        self.db.audit(
+            "held_original_not_stored",
+            f"{path.name} is held, but its original could not be stored and is still "
+            "in the inbox.",
+            rec.id,
+        )
+        return False
+
+    def _governing(self, rec: Recording):
+        return self.cfg.profile(
+            rec.compliance.governing_profile or self.cfg.get("routing.fallback_profile", "unfiled")
+        )
+
+    def _indexed(self, recording_id: str) -> Recording:
+        """What the index knows about a recording. Enough to file its original by."""
+        return Recording.from_dict(self.db.load(recording_id) or {"id": recording_id})
+
+    def _hold_again(self, held: Recording, path: Path) -> None:
+        """
+        Store an original for a recording that is already held.
+
+        It keeps the date it has: the clock runs from the day it was held, and
+        a second copy of the file is not a second hold. Without one, because an
+        earlier version held it or its first copy has expired, it gets one, and
+        its own page says so, which is where COMPLIANCE.md says to look.
+        """
+        kept = self.db.artifacts_for(held.id)
+        dated = any(a["kind"] in ("audio", "source") and a["expires_at"] for a in kept)
+        until = self._due(held)
+        why = self.cfg.path("quarantine") / held.id / "WHY.md"
+        missing = not any(a["kind"] == "exchange" and Path(a["path"]).is_file() for a in kept)
+        storable = not held.is_encrypted or self.vault.ready()[0]
+        failed = ""
+        if missing and storable:
+            held.compliance.exchange, failed = self._words_again(held, path)
+        stored = self._hold_original(held, path, until)
+        if failed:
+            self.problems.append(
+                f"What was said at the start of {held.source_name} was not kept, and could not be "
+                f"read again: {failed} The app does not release it. Listen to it, then use: "
+                f"run.py release {held.id}")
+        elif missing and stored:
+            self._hold_words(held, Path(held.artifact_paths["audio" if held.kind == "audio" else "source"]),
+                             until)
+        elif missing:
+            self.problems.append(WORDS_LATER.format(name=held.source_name))
+        if stored and until and not dated and why.is_file():
+            lines = [line for line in why.read_text(encoding="utf-8").splitlines()
+                     if not line.startswith(_DUE)]
+            why.write_text("\n".join(lines).rstrip() + "\n" + _due_note(until), encoding="utf-8")
+
+    def _due(self, held: Recording) -> datetime | None:
+        """The day a held original goes, which is the day what was said goes too."""
+        dated = [a["expires_at"] for a in self.db.artifacts_for(held.id)
+                 if a["kind"] in ("audio", "source") and a["expires_at"]]
+        return (datetime.fromisoformat(min(dated)) if dated
+                else self.retention.held_until(self._governing(held)))
+
+    def read_opening(self, recording_id: str, original: Path) -> tuple[str, str]:
+        """
+        What was said at the start of a held recording, for one that was held without it.
+
+        (the words, why there are none): one is empty. They are stored for next time.
+        """
+        held = self._indexed(recording_id)
+        words, why = self._words_again(held, original)
+        if words and self.db.row(recording_id):
+            held.compliance.exchange = words
+            self._hold_words(held, original, self._due(held))
+        return words, why
+
+    def _words_again(self, held: Recording, path: Path) -> tuple[str, str]:
+        """
+        What was said at the start, read from the original once more, or why it cannot be.
+
+        Nothing else of a held recording's transcript is kept, so when it could not be
+        stored at the time, because the vault was locked, or an earlier version did not
+        keep it, this is the only way back to it. Audio is read on this computer whatever
+        its name permits, and not out of the vault: ffmpeg needs a file it can open, and a
+        readable copy of a recording nobody agreed to is not made for this.
+        """
+        sealed = path.suffix == ".enc"
+        suffix = Path(path.name.removesuffix(".enc")).suffix.lower()
+        audio = suffix in {e.lower() for e in self.cfg.get("ingest.audio_extensions", [])}
+        again = Recording(id=held.id, source_name=held.source_name, kind="audio" if audio else "text")
+        work_dir = self.cfg.path("work") / scratch_name(held.id)
+        try:
+            if audio and sealed:
+                return "", ("it was not kept when this was held, and reading it again would put a "
+                            "readable copy of the recording on the disk.")
+            if audio:
+                self._transcribe_audio(again, path, work_dir, opening_only=self.gate.window)
+            elif sealed:
+                self._read_text(again, b"".join(self.vault.iter_plaintext(path, held.id)), suffix)
+            else:
+                self._load_text(again, path)
+            found = detect_consent(again.transcript, self.gate.window,
+                                   self.cfg.get("diarization.owner_label"), consent_needed=True)
+            return opening(again.transcript, self.gate.window, found.exchange,
+                           found.consented if found.complete else ""), ""
+        except (AudioError, ASRError, PipelineError, VaultError, OSError) as exc:
+            return "", str(exc)
+        finally:
+            AudioPreparer.cleanup(work_dir)
+
+    def _hold_original(self, rec: Recording, path: Path, until: datetime | None) -> bool:
+        """
+        Move a held original out of the inbox, and record when it expires.
+
+        Into the vault when any matched profile encrypts, or when somebody
+        objected; otherwise beside its WHY.md. A copy used to go into the
+        quarantine folder with the original left in the inbox: two readable
+        copies of exactly the recordings nobody agreed to, neither of them
+        indexed, so neither ever expired and `forget` missed one.
+        """
+        kind = "audio" if rec.kind == "audio" else "source"
+        name = Path(rec.source_name or path.name).name
+        qdir = self.cfg.path("quarantine") / rec.id
+        try:
+            if path.suffix == ".enc" and path.is_relative_to(self.vault.root):
+                dest = path         # already in the vault, under this same id
+            elif rec.is_encrypted:
+                day = (rec.recorded_at or rec.ingested_at).strftime("%Y/%m/%d")
+                dest = self.vault.write_stream(
+                    f"{day}/{rec.id}.source{Path(name).suffix.lower()}", path, rec.id
+                )
+            else:
+                qdir.mkdir(parents=True, exist_ok=True)
+                dest = qdir / name
+                if path != dest:
+                    shutil.copy2(path, dest)
+                dest.chmod(0o600)
+            rec.artifact_paths[kind] = str(dest)
+            self.db.set_artifact_paths(rec.id, rec.artifact_paths)
+            self.db.record_artifact(rec.id, kind, str(dest), rec.is_encrypted, until)
+            if path != dest:
+                path.unlink()
+        except (VaultError, OSError, MemoryError) as exc:
+            log.error(
+                "could not store the held original of %s (%s). A readable copy is still "
+                "at %s.", name, exc, path,
+            )
+            self.problems.append(
+                f"{name} is held, but its original could not be moved out of the way: {exc} "
+                f"A readable copy is still at {path}."
+            )
+            return False
+        return True
+
+    def _hold_words(self, rec: Recording, original: Path, until: datetime | None) -> None:
+        """
+        Keep what was said at the start of a held recording, for whoever decides about it.
+
+        Where the original is, and for as long: in the vault, or beside it in a file only
+        this account can read. Nothing else of a held recording's transcript is kept, and
+        without this the person asked to judge the words would be asked without seeing them.
+        """
+        day = (rec.recorded_at or rec.ingested_at).strftime("%Y/%m/%d")
+        name, words = f"{rec.id}.exchange.txt", rec.compliance.exchange
+        sealed = rec.is_encrypted or original.suffix == ".enc"
+        try:
+            if sealed:
+                dest = self.vault.write(f"{day}/{name}", words, rec.id)
+            else:
+                dest = self.cfg.path("quarantine") / rec.id / name
+                dest.touch(mode=0o600)
+                dest.chmod(0o600)
+                dest.write_text(words, encoding="utf-8")
+        except (VaultError, OSError) as exc:
+            self.problems.append(
+                f"{rec.source_name} is held, but what was said at the start could not "
+                f"be stored: {exc} Listen to the recording itself before you decide.")
+            return
+        rec.artifact_paths["exchange"] = str(dest)
+        self.db.set_artifact_paths(rec.id, rec.artifact_paths)
+        self.db.record_artifact(rec.id, "exchange", str(dest), sealed, until)
+
+    def _secure_held(self) -> None:
+        """
+        Store held originals that an earlier version left readable and unindexed.
+
+        Quiet when the vault is locked: that is reported once, when a recording
+        is held, and not again on every pass of `watch`.
+        """
+        indexed = {a["recording_id"] for a in self.db.all_artifacts() if a["kind"] != "exchange"}
+        for row in self.db.query(stage=Stage.QUARANTINED.value, limit=10_000):
+            old = self.cfg.path("quarantine") / row["id"] / Path(row["source_name"]).name
+            if row["id"] in indexed or not old.is_file():
+                continue
+            if row["encrypted"] and not self.vault.ready()[0]:
+                continue
+            self._hold_again(self._indexed(row["id"]), old)
+
+    def _finish_replacing(self) -> None:
+        """
+        Remove the old versions an interrupted run did not get round to.
+
+        A held recording whose transcript is still indexed was cut off a step
+        earlier, before anything made from it was removed, so that is finished
+        too. Its original is left alone here: it may be the only copy.
+        """
+        from .archive import Archive, is_owned, owned_roots
+
+        roots = owned_roots(self.cfg)
+        archive = Archive(self.cfg, self.db, self.vault)
+        for path in archive.all_superseded():
+            try:
+                if is_owned(path, roots):
+                    path.unlink()
+                    log.info("removed %s, which a newer version had replaced", path)
+            except OSError as exc:
+                log.warning("could not remove %s, which a newer version replaced: %s", path, exc)
+
+        if archive.locked_out():
+            return
+        words: dict[str, _Prior] = {}
+        for art in self.db.all_artifacts():
+            if art["kind"] in ("transcript", "analysis"):
+                prior = words.setdefault(art["recording_id"], _Prior(Stage.QUARANTINED.value))
+                prior.paths.add(art["path"])
+                prior.kinds.add(art["kind"])
+        for row in self.db.query(stage=Stage.QUARANTINED.value, limit=10_000):
+            if row["id"] in words:
+                self._retire(self._indexed(row["id"]), words[row["id"]])
 
     def _archive(self, rec: Recording, path: Path) -> None:
         """
@@ -652,9 +1125,7 @@ class Pipeline:
         or `raw_audio_days` describes a sweep that never happens -- audio would
         be the one thing that never expires, which is exactly backwards.
         """
-        governing = self.cfg.profile(
-            rec.compliance.governing_profile or self.cfg.get("routing.fallback_profile", "unfiled")
-        )
+        governing = self._governing(rec)
         encrypt = rec.is_encrypted and bool(
             self.cfg.get("ingest.encrypt_archived_audio", True)
         )
@@ -717,9 +1188,36 @@ class Pipeline:
     # =====================================================================
     # Batch
     # =====================================================================
-    def run(self, force: bool = False, limit: int | None = None) -> RunStats:
+    def run(self, force: bool = False, limit: int | None = None,
+            only: Path | None = None, retry_wait: float = 0.0) -> RunStats:
+        """Process the inbox, unless another process already is. See _run."""
+        with run_lock(self.cfg.path("work")) as alone:
+            if not alone:
+                return self._busy()
+            return self._run(force, limit, only, retry_wait)
+
+    def _busy(self) -> RunStats:
+        log.info("another run is in progress; leaving this one to it")
+        self.problems.append(
+            "Another run is already in progress, so this one did nothing. Try again when "
+            "it has finished.")
+        return RunStats(busy=True)
+
+    def _run(self, force: bool, limit: int | None, only: Path | None,
+             retry_wait: float) -> RunStats:
+        """
+        Process the inbox.
+
+        `only` narrows it to one file. `retry_wait` is how many seconds to leave
+        a recording that failed before trying it again unasked: nothing when a
+        person started this, a while under `watch`, where a file that can never
+        succeed would otherwise be paid for on every pass.
+        """
         stats = RunStats()
-        files = self.discover()
+        self._secure_held()
+        self._finish_replacing()
+        self.retention.finish_earlier_sweeps()
+        files = [only] if only else self.discover()
         if limit:
             files = files[:limit]
 
@@ -735,7 +1233,7 @@ class Pipeline:
         log.info("found %d file(s) to process", len(files))
         warned = False
         for path in files:
-            self.process_file(path, stats, force=force)
+            self.process_file(path, stats, force=force, retry_wait=retry_wait)
             if not warned and stats.cost_usd > self.warn_at:
                 log.warning("run cost has passed $%.2f (warn threshold)", self.warn_at)
                 warned = True
@@ -747,6 +1245,161 @@ class Pipeline:
         self.db.audit("run_complete", stats.summary())
         log.info("run complete: %s", stats.summary())
         return stats
+
+    def reanalyse(self, recording_ids: list[str] | None = None) -> RunStats:
+        """Redo analyses, unless another process is working. See _reanalyse."""
+        with run_lock(self.cfg.path("work")) as alone:
+            return self._reanalyse(recording_ids) if alone else self._busy()
+
+    def _reanalyse(self, recording_ids: list[str] | None) -> RunStats:
+        """
+        Run the analysis again from the stored transcript.
+
+        With no ids, everything whose analysis failed. The original is not
+        needed and nothing is transcribed again. Where some profiles succeeded
+        and others did not, only the failures are asked again, and an answer
+        already held is never replaced by an error.
+        """
+        stats = RunStats()
+        ids = self.db.failed_analyses() if recording_ids is None else recording_ids
+        for recording_id in ids:
+            self._reanalyse_one(recording_id, stats)
+            if stats.cost_usd > self.halt_at:
+                log.error("halting: re-analysis cost $%.2f exceeded $%.2f",
+                          stats.cost_usd, self.halt_at)
+                self.problems.append("Stopped: cost.halt_usd_per_run was reached.")
+                break
+        return stats
+
+    def _reanalyse_one(self, recording_id: str, stats: RunStats) -> None:
+        from .archive import Archive
+
+        payload = self.db.load(recording_id) or {}
+        name = str(payload.get("source_name") or recording_id)
+
+        def give_up(why: str) -> None:
+            stats.failed += 1
+            log.error("could not re-analyse %s: %s", name, why)
+            self.problems.append(f"{name} was not re-analysed: {why}")
+
+        if payload.get("stage") != Stage.COMPLETE.value:
+            give_up("it is not a finished recording.")
+            return
+        record = Archive(self.cfg, self.db, self.vault).full_record(
+            {"id": recording_id, "payload_json": json.dumps(payload), "stage": payload["stage"]}
+        )
+        if record is None:
+            give_up("its transcript could not be opened. Is the passphrase set?")
+            return
+
+        rec = Recording.from_dict(record)
+        if rec.transcript is None or not _has_speech(rec.transcript.segments):
+            give_up("no transcript is stored for it.")
+            return
+        rec.episodes = restore_episodes(record.get("episodes") or [], rec.transcript)
+        # The stored record was written before the original was archived, so the
+        # index is the one that knows where everything is.
+        rec.artifact_paths = dict(payload.get("artifact_paths") or {})
+        prior = self._prior_files(rec.id, payload["stage"])
+
+        before, redactions = rec.analyses, rec.compliance.redactions
+        cost_before = rec.total_cost_usd
+        # Asked again rather than remembered. A standing consent flag may have
+        # been switched off since, and an objection may be recognised now that
+        # was missed then. It has gone through already, though, so reading every
+        # opening first is not asked of it: there is nothing held to release.
+        self._gate(rec, finished=True)
+        if not rec.compliance.allow:
+            original = next((Path(p) for p in (rec.artifact_paths.get("audio"),
+                                               rec.artifact_paths.get("source"))
+                             if p and Path(p).is_file()), None)
+            if rec.compliance.consent is ConsentStatus.REFUSED and original:
+                ready, why = self.vault.ready()
+                if not ready:
+                    # Holding it means encrypting the original and clearing what
+                    # was made from it, and neither can be done. Half of that is
+                    # worse than none.
+                    give_up("a party objected to being recorded, but it cannot be held while "
+                            f"the vault is locked: {why} It is still stored, searchable, and "
+                            "in memory. Set the passphrase and run it again, or delete it: "
+                            f"run.py forget {rec.id}")
+                    return
+                self._hold_finished(rec, original, prior)
+                stats.quarantined += 1
+                return
+            # Without the original there would be nothing left to listen to, and
+            # a missing yes or a switched-off flag is not somebody objecting. So
+            # it stays, and the person is told that it does.
+            # `release` is for what is held, and nothing here is.
+            give_up("the consent gate would hold it today. "
+                    + rec.compliance.reasons[-1].split(" Review the recording")[0]
+                    + " It is still stored, searchable, and in memory. To read how it starts and "
+                    "decide again, put the original in the inbox and run with --force. To delete "
+                    f"it: run.py forget {rec.id}")
+            return
+
+        wanted = {a.profile_id for a in before if a.error} or set(rec.profile_ids)
+        stored = False
+        try:
+            rec.analyses = []
+            self._analyse(rec, only=wanted)
+            fresh = {a.profile_id: a for a in rec.analyses}
+            if all(a.error for a in fresh.values()):
+                stats.analysis_failed += 1
+                reason = next((a.error for a in fresh.values()), "no matching profile exists")
+                self.problems.append(f"{name}: the analysis failed again. {reason}")
+                self.db.audit("analysis_failed", f"re-analysis: {reason}"[:500], rec.id)
+            else:
+                kept = [a for a in before
+                        if a.profile_id not in fresh or fresh[a.profile_id].error]
+                rec.analyses = kept + [a for a in rec.analyses if not a.error]
+                # The same text was redacted the first time, and counted then.
+                rec.compliance.redactions = redactions or rec.compliance.redactions
+                rec.stage = Stage.COMPLETE
+                self._persist(rec)
+                stored = True
+                self._remember(rec)
+                self._retire(rec, prior)
+                stats.processed += 1
+                self.db.audit("reanalyse", ", ".join(
+                    pid for pid, a in fresh.items() if not a.error), rec.id)
+                self._note_failed_analyses(rec, stats)
+        except Exception as exc:  # noqa: BLE001 - one bad recording must not end the batch
+            if not stored:
+                rec.artifact_paths = {k: v for k, v in rec.artifact_paths.items()
+                                      if v not in prior.paths}
+                self._discard_attempt(rec)
+            give_up(str(exc))
+        finally:
+            spent = rec.total_cost_usd - cost_before
+            stats.cost_usd += spent
+            if spent and not stored:
+                self.db.record_spend("reanalyse", spent)
+
+    def _hold_finished(self, rec: Recording, original: Path, prior: _Prior) -> None:
+        """
+        Hold a finished recording that turns out to contain an objection.
+
+        It ends up exactly as if it had been held the first time: the original
+        kept, encrypted, with a date on it, and nothing made from it. If the
+        objection was misread, `release` and the next run make the rest again.
+        """
+        rec.analyses, rec.artifact_paths = [], {}
+        if not self._quarantine(rec, original):
+            # Still where it was, and the only copy there is. It stays in the
+            # index with a date, or nothing would play it or ever delete it.
+            kind = "audio" if rec.kind == "audio" else "source"
+            rec.artifact_paths[kind] = str(original)
+            self.db.set_artifact_paths(rec.id, rec.artifact_paths)
+            self.db.record_artifact(rec.id, kind, str(original), original.suffix == ".enc",
+                                    self.retention.held_until(self._governing(rec)))
+        self._retire(rec, prior)
+        self.problems.append(
+            f"{rec.source_name} is now held: a party objected to being recorded, which an "
+            "earlier version of this check had missed. Its transcript, analysis, and everything "
+            f"made from them are deleted; the original is kept until you decide. Listen to it, "
+            f"then run.py forget {rec.id}, or run.py release {rec.id} if it was misread."
+        )
 
     def close(self) -> None:
         self.db.close()

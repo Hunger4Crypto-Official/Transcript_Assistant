@@ -44,7 +44,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +54,7 @@ from .digest import fmt_value, to_html
 from .llm import complete_json
 from .llm.base import LLMError
 from .logging_setup import get
+from .policy import forbids_cloud, is_personal, profile_ids, stays_local
 from .storage import Vault, VaultError
 from .storage.vault import MAGIC as _VAULT_MAGIC
 
@@ -119,6 +120,12 @@ class FollowUp:
     mentions: int = 1
     recording_ids: list[str] = field(default_factory=list)
     source_name: str = ""
+    stamp: str = ""               # where in `recording_id` it was said, when known
+    # Every profile of the recordings this came from, and whether any of them
+    # has to stay on this machine. `profile_id` alone cannot say: it names the
+    # analysis, and the same conversation may belong to a private profile too.
+    profile_ids: list[str] = field(default_factory=list)
+    local_only: bool = False
 
     @property
     def age_days(self) -> int:
@@ -149,6 +156,9 @@ class FollowUp:
             "mentions": self.mentions,
             "recording_ids": list(self.recording_ids),
             "source_name": self.source_name,
+            "stamp": self.stamp,
+            "profile_ids": list(self.profile_ids),
+            "local_only": self.local_only,
             "age_days": self.age_days,
         }
 
@@ -227,10 +237,9 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
     if status is not None and status not in STATUSES:
         raise FollowUpError(f"unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
 
-    vault = vault or getattr(archive, "vault", None) or Vault(cfg.path("vault"))
+    vault = vault or getattr(archive, "vault", None) or Vault.for_config(cfg)
     saved = _load_state(cfg, vault)
 
-    personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
     max_rows = limit or int(cfg.get("followups.max_recordings", 500))
     max_chars = int(cfg.get("followups.max_text_chars", 400))
 
@@ -246,11 +255,21 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
 
     merged: dict[str, FollowUp] = {}
     unopened: list[str] = []
+    left_out = 0
 
     for row in rows:
         record = archive.full_record(row)
         if record is None:
             unopened.append(f"{row['id']}  {row['source_name']}")
+            continue
+
+        # Personal by any of its profiles, not only the one being read: the
+        # Sales Trainer analysis of a talk that is Husband too is that talk.
+        claims, local = profile_ids(record, row), stays_local(cfg, record, row)
+        if is_personal(cfg, claims) and profile is None and not include_personal:
+            left_out += any(
+                not is_personal(cfg, [str(a.get("profile_id", ""))])
+                for a in record.get("analyses", []))
             continue
 
         when = ((row["recorded_at"] or row["ingested_at"] or "") or "")[:10]
@@ -266,8 +285,6 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
                 # surfaces a Husband or Father commitment. Filtering to the
                 # requested profile keeps a scoped query scoped.
                 continue
-            if pid in personal and profile is None and not include_personal:
-                continue
             if analysis.get("error"):
                 # The extraction failed for this profile. Its field dict is the
                 # schema's defaults, so anything read out of it would be an
@@ -281,6 +298,7 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
                     item = _to_followup(raw, pid, key, row, when, max_chars)
                     if item is None:
                         continue
+                    item.profile_ids, item.local_only = list(claims), local
                     _merge(merged, item)
 
     if unopened:
@@ -289,6 +307,10 @@ def collect(cfg, db, archive, *, profile: str | None = None, days: int | None = 
             "follow-ups: %s. Set PLAUD_BRIDGE_PASSPHRASE if they are encrypted.",
             len(unopened), "; ".join(unopened[:5]),
         )
+
+    if left_out:
+        log.warning("%d recording(s) that belong to a personal profile as well were left out "
+                    "of the follow-ups. --include-personal shows them.", left_out)
 
     items = list(merged.values())
     for item in items:
@@ -320,8 +342,9 @@ def _to_followup(raw: Any, profile_id: str, field_key: str, row: dict[str, Any],
     if not text or text.lower().strip(".") in _EMPTY_ANSWERS:
         return None
 
-    counterparty, due = "", ""
+    counterparty, due, stamp = "", "", ""
     if isinstance(raw, dict):
+        stamp = _first_string(raw, ("timestamp", "time"))
         counterparty = _first_string(raw, _WHO_KEYS)
         due = _first_string(raw, _WHEN_KEYS)
 
@@ -338,6 +361,7 @@ def _to_followup(raw: Any, profile_id: str, field_key: str, row: dict[str, Any],
         mentions=1,
         recording_ids=[row["id"]],
         source_name=row["source_name"],
+        stamp=stamp,
     )
 
 
@@ -385,10 +409,13 @@ def _merge(merged: dict[str, FollowUp], item: FollowUp) -> None:
         existing.first_seen = item.first_seen
         existing.recording_id = item.recording_id
         existing.source_name = item.source_name
+        existing.stamp = item.stamp
     if item.last_seen > existing.last_seen:
         existing.last_seen = item.last_seen
     existing.counterparty = existing.counterparty or item.counterparty
     existing.due = existing.due or item.due
+    existing.profile_ids += [p for p in item.profile_ids if p not in existing.profile_ids]
+    existing.local_only = existing.local_only or item.local_only
 
 
 def _days_since(stamp: str) -> int:
@@ -398,7 +425,7 @@ def _days_since(stamp: str) -> int:
         seen = date.fromisoformat(stamp[:10])
     except ValueError:
         return 0
-    return max(0, (datetime.now(timezone.utc).date() - seen).days)
+    return max(0, (datetime.now(UTC).date() - seen).days)
 
 
 # =========================================================================
@@ -415,6 +442,11 @@ def state_path(cfg) -> Path:
     possibly-wrong is how you train yourself to skim that list.
     """
     return cfg.path("database").parent / "followups.state"
+
+
+def state_witness(cfg) -> list[tuple[Path, bytes]]:
+    """The status file, as evidence of which passphrase this archive uses."""
+    return [(state_path(cfg), _STATE_AAD.encode("utf-8"))]
 
 
 def _load_state(cfg, vault: Vault) -> dict[str, dict[str, Any]]:
@@ -436,7 +468,7 @@ def _load_state(cfg, vault: Vault) -> dict[str, dict[str, Any]]:
         raise FollowUpError(f"cannot read {path}: {exc}") from exc
 
     if raw.startswith(_VAULT_MAGIC):
-        ok, why = vault.ready()
+        ok, why = vault.configured()
         if not ok:
             raise FollowUpError(
                 f"{path} is encrypted and {why} Follow-up statuses cannot be read, "
@@ -482,6 +514,10 @@ def _save_state(cfg, vault: Vault, items: dict[str, dict[str, Any]]) -> Path:
     ok, why = vault.ready()
     if ok:
         blob = vault.encrypt_bytes(payload.encode("utf-8"), _STATE_AAD.encode("utf-8"))
+    elif vault.configured()[0]:
+        # There is a vault and this is not its passphrase. The plain fallback is
+        # for somebody who has no vault, not for a typo.
+        raise FollowUpError(f"the follow-up statuses were not saved: {why}")
     else:
         log.warning(
             "writing follow-up statuses unencrypted: %s The file holds hashed ids "
@@ -519,7 +555,7 @@ def set_status(cfg, vault: Vault, followup_id: str, status: str, *,
 
     saved = _load_state(cfg, vault)
     match = _resolve(followup_id, items or [], saved)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     entry = dict(saved.get(match.id) or {})
     entry.update({
@@ -727,7 +763,7 @@ def _charts(items: list[FollowUp]) -> str:
 
 
 def _render_markdown(items: list[FollowUp], heading: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ordered = sorted(items, key=sort_key)
     open_items = [i for i in ordered if i.is_open]
     closed = [i for i in ordered if not i.is_open]
@@ -858,6 +894,7 @@ def draft(target: list[FollowUp] | FollowUp | str, cfg, *, db=None, archive=None
             counterparty=counterparty, due=due, first_seen=item.first_seen,
             last_seen=item.last_seen, status=item.status, mentions=item.mentions,
             recording_ids=list(item.recording_ids), source_name=item.source_name,
+            profile_ids=list(item.profile_ids), local_only=item.local_only, stamp=item.stamp,
         ))
 
     local_only = draft_local_only(cfg, redacted)
@@ -909,12 +946,11 @@ def draft_local_only(cfg, items: list[FollowUp]) -> bool:
     is no honest way to send half of it somewhere.
     """
     for item in items:
-        if item.profile_id not in cfg.profiles:
-            return True     # an unknown profile is not evidence that cloud is fine
-        profile = cfg.profile(item.profile_id)
-        if profile.hard_local_only or not profile.allow_cloud_llm:
-            return True
-    return False
+        for pid in [item.profile_id, *item.profile_ids]:
+            # An unknown profile is not evidence that cloud is fine.
+            if pid not in cfg.profiles or forbids_cloud(cfg.profile(pid)):
+                return True
+    return any(item.local_only for item in items)
 
 
 def _draft_items(target, cfg, db, archive, vault, include_personal: bool) -> list[FollowUp]:
@@ -938,11 +974,12 @@ def _draft_items(target, cfg, db, archive, vault, include_personal: bool) -> lis
             "nothing to draft: no open follow-ups were found for that target."
         )
 
-    personal = {p.id for p in cfg.profiles.values() if p.exclude_from_combined_export}
     if not include_personal:
-        kept = [i for i in items if i.profile_id not in personal]
+        kept = [i for i in items if not is_personal(cfg, [i.profile_id, *i.profile_ids])]
         if not kept:
-            names = ", ".join(sorted({i.profile_id for i in items if i.profile_id in personal}))
+            names = ", ".join(sorted({
+                pid for i in items for pid in [i.profile_id, *i.profile_ids]
+                if is_personal(cfg, [pid])}))
             raise FollowUpError(
                 f"every follow-up here belongs to a personal profile ({names}). "
                 "A draft is a document meant to leave this machine, so personal "
@@ -1090,7 +1127,7 @@ def _render_draft(items: list[FollowUp], subject: str, body: str, phrased_by: st
 
 
 def _draft_path(cfg, items: list[FollowUp], recording_id: str | None, fmt: str) -> Path:
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    day = datetime.now(UTC).strftime("%Y-%m-%d")
     if recording_id:
         stem = recording_id
     elif len(items) == 1:

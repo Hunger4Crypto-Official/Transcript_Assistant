@@ -195,7 +195,7 @@ def test_the_features_that_are_not_the_pipeline_are_not_called_debris(tmp_path, 
         report = Archive(cfg, db).verify()
         assert not report.orphans, f"deliberate files reported as orphans: {report.orphans}"
         assert {label for _path, label in report.known} == {
-            "enrolled voiceprints", "saved answers", "follow-up drafts",
+            "enrolled voiceprints", "saved answers", "follow-up drafts", "passphrase check",
         }
         rendered = report.render()
         assert "belong here but are not artifacts" in rendered
@@ -218,7 +218,8 @@ def test_a_real_orphan_still_stands_out_beside_them(tmp_path, monkeypatch):
     try:
         report = Archive(cfg, db).verify()
         assert report.orphans == [stray]
-        assert [label for _p, label in report.known] == ["enrolled voiceprints"]
+        assert [label for _p, label in report.known] == [
+            "passphrase check", "enrolled voiceprints"]
     finally:
         db.close()
 

@@ -16,7 +16,7 @@ import types
 
 import pytest
 
-from _fixtures import build_sandbox
+from _fixtures import build_sandbox, pyannote_accepts
 from plaud_bridge.diarize import voiceprint
 from plaud_bridge.diarize.voiceprint import (
     MIN_CROP_SECONDS,
@@ -66,6 +66,7 @@ class FakeModel:
 
     @classmethod
     def from_pretrained(cls, *args, **kwargs):
+        pyannote_accepts("Model", "from_pretrained", *args, **kwargs)
         cls.loads.append((args, kwargs))
         return cls()
 
@@ -81,6 +82,7 @@ class FakeInference:
     built: list[tuple[object, str]] = []
 
     def __init__(self, model, window="sliding"):
+        pyannote_accepts("Inference", "__init__", model, window=window)
         self.model = model
         self.window = window
         self.whole_calls: list[str] = []
@@ -313,7 +315,7 @@ def test_remote_embedding_weights_are_loaded_by_name_with_the_token(sandbox, mon
 
     inference = Embedder(cfg)._inference()
 
-    assert FakeModel.loads == [((EMBEDDING_MODEL,), {"use_auth_token": "hf_secret"})]
+    assert FakeModel.loads == [((EMBEDDING_MODEL,), {"token": "hf_secret"})]
     assert inference.model.devices == [FakeDevice("cuda")]
 
 

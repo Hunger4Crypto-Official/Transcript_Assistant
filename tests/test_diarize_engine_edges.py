@@ -7,6 +7,10 @@ so every test that reaches the library reaches a stand-in placed in
 "what does it say when the library is missing", "what does it pass to
 `from_pretrained`", and "what happens when the model blows up mid-call", and
 none of those needs a real model to answer.
+
+The stand-ins take exactly the arguments the published library takes, from
+`scripts/check_diarize.py`, which CI compares with the real one. Stand-ins that
+took anything are how a renamed argument went unnoticed.
 """
 
 from __future__ import annotations
@@ -16,13 +20,13 @@ import types
 
 import pytest
 
-from _fixtures import build_sandbox
+from _fixtures import build_sandbox, pyannote_accepts
 from plaud_bridge.diarize import engine
 from plaud_bridge.diarize.engine import DiarizationError, _available, _load_pipeline, speaker_turns
 from plaud_bridge.models import Segment
 from plaud_bridge.runtime import model_path
 
-MODEL = "pyannote/speaker-diarization-3.1"
+MODEL = "pyannote/speaker-diarization-community-1"
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +59,7 @@ class FakePipeline:
 
     @classmethod
     def from_pretrained(cls, *args, **kwargs):
+        pyannote_accepts("Pipeline", "from_pretrained", *args, **kwargs)
         cls.loads.append((args, kwargs))
         return cls()
 
@@ -62,11 +67,17 @@ class FakePipeline:
         self.devices.append(device)
         return self
 
-    def __call__(self, path, **kwargs):
-        self.calls.append((path, kwargs))
+    def __call__(self, file, **kwargs):
+        pyannote_accepts("SpeakerDiarization", "apply", file, **kwargs)
+        self.calls.append((file, kwargs))
         if self.fail_with is not None:
             raise self.fail_with
-        return FakeAnnotation(self.turns)
+        # Version 4 wraps the result. It has no `itertracks` of its own.
+        return types.SimpleNamespace(
+            speaker_diarization=FakeAnnotation(self.turns),
+            exclusive_speaker_diarization=FakeAnnotation(self.turns),
+            speaker_embeddings=None,
+        )
 
 
 class FakeDevice:
@@ -211,7 +222,7 @@ def test_remote_weights_are_loaded_by_name_with_the_token(tmp_path, monkeypatch)
 
     pipe = _load_pipeline(cfg)
 
-    assert fake.loads == [((MODEL,), {"use_auth_token": "hf_secret"})]
+    assert fake.loads == [((MODEL,), {"token": "hf_secret"})]
     assert pipe.devices == [FakeDevice("cuda")], "auto should pick cuda when it is available"
 
 
@@ -233,7 +244,7 @@ def test_a_missing_token_is_passed_as_none_rather_than_an_empty_string(tmp_path,
     monkeypatch.delenv("HUGGINGFACE_TOKEN", raising=False)
 
     _load_pipeline(cfg)
-    assert fake.loads == [((MODEL,), {"use_auth_token": None})]
+    assert fake.loads == [((MODEL,), {"token": None})]
 
 
 def test_torch_being_absent_does_not_stop_the_pipeline_loading(tmp_path, monkeypatch):

@@ -27,6 +27,18 @@ _ITALIC = re.compile(r"(?<![\w*])_([^_]+)_(?![\w*])")
 _LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 _TABLE_DIVIDER = re.compile(r"^\|[\s:|-]+\|$")
 
+# The digest links to one thing: files on this machine. A windows drive letter
+# looks like a scheme and is not one.
+_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
+
+# Sent as a header by the app and carried in the page itself, so a digest saved
+# to a file keeps it. No script of any kind runs on a report page: these pages
+# quote what other people wrote, and the app's session key is in their address.
+REPORT_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+    "base-uri 'none'; form-action 'none'"
+)
+
 _CSS = """
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
@@ -80,9 +92,30 @@ h2 + ul li { line-height: 1.5; }
 """.strip()
 
 
+def _local_target(target: str) -> bool:
+    """
+    Whether a link points at a path on this machine, which is all we ever write.
+
+    Anything else came out of a transcript, a filename, or a model. A web
+    address is no exception: a page of quoted conversation is not somewhere to
+    put a link a stranger chose.
+    """
+    if not target.isprintable() or re.match(r"[\\/]{2}", target):
+        return False
+    return target.startswith("/") or bool(_DRIVE.match(target))
+
+
+def _link(match: re.Match[str]) -> str:
+    label, target = match.groups()
+    if not _local_target(target.strip()):
+        return match.group(0)
+    return f'<a href="{target.strip()}">{label}</a>'
+
+
 def _inline(text: str) -> str:
     """Escape, then restore the small set of markup the digest actually uses."""
-    out = html.escape(text, quote=False)
+    # Quotes too: a link target lands inside an attribute.
+    out = html.escape(text)
     for tag in _ALLOWED:
         out = out.replace(f"&lt;{tag}&gt;", f"<{tag}>").replace(f"&lt;/{tag}&gt;", f"</{tag}>")
         out = out.replace(f"&lt;{tag}/&gt;", f"<{tag}/>").replace(f"&lt;{tag} /&gt;", f"<{tag} />")
@@ -90,7 +123,7 @@ def _inline(text: str) -> str:
     out = _CODE.sub(r"<code>\1</code>", out)
     out = _BOLD.sub(r"<strong>\1</strong>", out)
     out = _ITALIC.sub(r"<em>\1</em>", out)
-    out = _LINK.sub(r'<a href="\2">\1</a>', out)
+    out = _LINK.sub(_link, out)
     return out
 
 
@@ -200,6 +233,8 @@ def to_html(markdown: str, title: str = "Digest") -> str:
         "<!doctype html>\n"
         '<html lang="en">\n<head>\n'
         '<meta charset="utf-8">\n'
+        f'<meta http-equiv="Content-Security-Policy" content="{REPORT_CSP}">\n'
+        '<meta name="referrer" content="no-referrer">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '<meta name="robots" content="noindex, nofollow">\n'
         f"<title>{html.escape(title)}</title>\n"

@@ -384,7 +384,7 @@ def test_local_says_how_to_install_faster_whisper_when_it_is_missing(sandbox, mo
     ok, why = LocalWhisperASR(cfg).available()
 
     assert ok is False
-    assert "pip install faster-whisper" in why
+    assert "pip install -r requirements.txt" in why
     assert "father and husband" in why
 
 
@@ -392,6 +392,45 @@ def test_local_is_ready_once_faster_whisper_imports(sandbox, monkeypatch):
     cfg, _ = sandbox
     fake_whisper(monkeypatch)
     assert LocalWhisperASR(cfg).available() == (True, "ready")
+
+
+def test_local_is_not_ready_when_it_imports_but_cannot_open_audio(sandbox, monkeypatch, audio):
+    """
+    Both packages import and every file fails: that is what an audio library
+    newer than faster-whisper looks like, and it used to read as ready.
+    """
+    cfg, _ = sandbox
+    calls = fake_whisper(monkeypatch)
+    tried = []
+
+    def decode_audio(clip):
+        tried.append(clip.read(4))
+        raise TypeError("open() got an unexpected keyword argument 'metadata_errors'")
+
+    monkeypatch.setattr(sys.modules["faster_whisper"], "decode_audio", decode_audio, raising=False)
+    ok, why = LocalWhisperASR(cfg).available()
+    assert ok is False
+    assert "cannot decode audio" in why and "metadata_errors" in why
+    assert "pip install -r requirements.txt" in why
+
+    with pytest.raises(ASRError, match="cannot decode audio"):
+        LocalWhisperASR(cfg).transcribe_file(audio)
+    assert calls["ctor"] == [], "the model was loaded for audio nothing could read"
+    assert tried == [b"RIFF"], "the check must decode real audio, and only once"
+
+
+def test_local_is_ready_when_the_decoder_really_decodes(sandbox, monkeypatch):
+    cfg, _ = sandbox
+    fake_whisper(monkeypatch)
+    monkeypatch.setattr(sys.modules["faster_whisper"], "decode_audio",
+                        lambda clip: [0.0] * 1600, raising=False)
+    assert LocalWhisperASR(cfg).available() == (True, "ready")
+
+
+def test_a_fresh_install_caps_the_audio_library_in_both_places():
+    root = Path(__file__).resolve().parents[1]
+    assert "\nav<19\n" in (root / "requirements.txt").read_text()
+    assert '"av<19"' in (root / "pyproject.toml").read_text()
 
 
 def test_local_refuses_to_transcribe_when_faster_whisper_is_missing(sandbox, monkeypatch, audio):
@@ -701,7 +740,7 @@ def test_transcribe_fails_loudly_when_the_chain_is_empty_and_says_why(monkeypatc
         transcribe([], _DictCfg({}), local_only=True)
 
     assert "Check asr.providers in pipeline.yaml" in str(generic.value)
-    assert "pip install faster-whisper" in str(vetoed.value)
+    assert "pip install -r requirements.txt" in str(vetoed.value)
     assert "Compliance requires local processing" in str(vetoed.value)
 
 

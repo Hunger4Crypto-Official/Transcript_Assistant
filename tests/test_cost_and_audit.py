@@ -11,6 +11,7 @@ Two guarantees are pinned here:
 """
 
 import json
+from datetime import UTC
 from pathlib import Path
 
 import pytest
@@ -271,14 +272,14 @@ def test_review_reports_standing_consent_as_due_and_then_satisfied(sandbox, caps
 
 
 def test_review_uses_the_most_recent_reaffirmation(sandbox, capsys):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from plaud_bridge.cli import build_parser, cmd_review
 
     cfg, _ = sandbox
     db = Database(cfg.path("database"))
     try:
-        stale = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
+        stale = (datetime.now(UTC) - timedelta(days=400)).isoformat()
         with db.tx() as cur:
             cur.execute(
                 "INSERT INTO audit(at,recording_id,action,detail,actor) VALUES (?,?,?,?,?)",
@@ -295,7 +296,7 @@ def test_review_uses_the_most_recent_reaffirmation(sandbox, capsys):
 
 
 def test_review_surfaces_expired_artifacts_without_deleting_them(sandbox, capsys):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from plaud_bridge.cli import build_parser, cmd_review
 
@@ -305,7 +306,7 @@ def test_review_surfaces_expired_artifacts_without_deleting_them(sandbox, capsys
     try:
         pipe.run()
         rec_id = pipe.db.query()[0]["id"]
-        past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         with pipe.db.tx() as cur:
             cur.execute("UPDATE artifacts SET expires_at=? WHERE recording_id=?", (past, rec_id))
         paths = [Path(r["path"]) for r in pipe.db.expired_artifacts()]

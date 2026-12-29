@@ -120,6 +120,15 @@ def test_a_recording_over_the_duration_budget_is_refused_before_decoding(prepare
     assert not list(work.glob("*.norm.wav")), "it decoded before refusing"
 
 
+def test_only_the_opening_is_decoded_when_that_is_all_that_is_needed(preparer, tmp_path):
+    """What was said at the start of a held recording, however long the rest of it is."""
+    prep, _cfg = preparer
+    prep.max_duration = 4.0
+    src = make_audio(tmp_path / "in" / "long.mp3", 6.0)
+    _dest, duration = prep.normalise(src, tmp_path / "work", 2.0)
+    assert 1.5 < duration < 2.5
+
+
 def test_a_file_that_is_not_audio_fails_loudly(preparer, tmp_path):
     prep, _cfg = preparer
     fake = tmp_path / "in" / "not-audio.mp3"

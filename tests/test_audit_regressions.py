@@ -13,7 +13,7 @@ None of these raised an exception. That is what made them worth writing down.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -242,7 +242,7 @@ def test_retention_will_not_delete_outside_the_data_directory(tmp_path, monkeypa
     db = Database(cfg.path("database"))
     try:
         _point_index_at(db, rec_id, outsider)
-        past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         with db.tx() as cur:
             cur.execute("UPDATE artifacts SET expires_at=? WHERE recording_id=?", (past, rec_id))
 
@@ -290,8 +290,8 @@ def test_audit_retention_is_applied_and_keeps_the_longest_window(tmp_path, monke
     db = Database(cfg.path("database"))
     try:
         longest = max(p.audit_log_days for p in cfg.profiles.values())
-        old = (datetime.now(timezone.utc) - timedelta(days=longest + 30)).isoformat()
-        recent = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        old = (datetime.now(UTC) - timedelta(days=longest + 30)).isoformat()
+        recent = (datetime.now(UTC) - timedelta(days=1)).isoformat()
         with db.tx() as cur:
             for at, detail in ((old, "ancient"), (recent, "recent")):
                 cur.execute(

@@ -11,6 +11,7 @@ shows up as a red test rather than as a surprise six months later.
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import yaml
@@ -47,6 +48,14 @@ Kid: Ten in the morning. And I need the permission slip signed for the field tri
 Sasson: I'll sign it tonight. Remind me at bedtime.
 Kid: Also can we get pizza after the game? You said we could.
 Sasson: I did say that. Pizza after the game, deal.
+"""
+
+
+# Routes to the one shipped profile that does not encrypt, given CoachingLLM.
+COACHING_SESSION = """\
+Sasson: Let's roleplay the price objection, then debrief the discovery call.
+Priya: Okay. The talk track I practised opens with the budget question.
+Sasson: Good. The lesson is to stop after you ask it.
 """
 
 
@@ -116,6 +125,28 @@ class StubLLM:
         return payload, self._response()
 
 
+class CoachingLLM(StubLLM):
+    """The stub, plus an answer for a coaching session."""
+
+    def __call__(self, cfg, system, user, local_only=False, max_tokens=None):
+        payload, response = super().__call__(cfg, system, user, local_only, max_tokens)
+        if "talk track i practised" in user.lower():
+            if "scores" in payload:
+                payload = {"scores": [{"profile_id": "sales_trainer", "score": 0.95,
+                                       "evidence": ["the talk track I practised"]}] + [
+                    {"profile_id": pid, "score": 0.0, "evidence": []}
+                    for pid in ("insurance_agent", "father", "husband")]}
+            else:
+                payload = {
+                    "session_type": "roleplay",
+                    "principles": [{"timestamp": "00:12", "speaker": "Sasson",
+                                    "text": "The lesson is to stop after you ask it."}],
+                    "content_hooks": ["A short post on pausing after the budget question"],
+                    "next_action": "Practise the talk track twice",
+                }
+        return payload, response
+
+
 def build_sandbox(tmp_path, monkeypatch, stub: StubLLM | None = None,
                   overrides: dict | None = None) -> tuple[Config, StubLLM]:
     """
@@ -155,3 +186,24 @@ def drop(cfg, name: str, body: str) -> Path:
     path = cfg.path("inbox") / name
     path.write_text(body, encoding="utf-8")
     return path
+
+
+def pyannote_accepts(cls: str, func: str, *args, **kwargs) -> None:
+    """
+    Raise TypeError when the published pyannote.audio would not take this call.
+
+    The signatures are the ones scripts/check_diarize.py compares with the real
+    library, so a stand-in cannot be more forgiving than what it stands in for.
+    """
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    from check_diarize import SIGNATURES
+
+    names = next(v for (_file, c, f), v in SIGNATURES.items() if (c, f) == (cls, func))
+    plain = [n for n in names if not n.startswith("**")]
+    if len(args) > len(plain):
+        raise TypeError(f"{cls}.{func} takes {len(plain)} arguments, got {len(args)}")
+    taken = set(plain[:len(args)])
+    for name in kwargs:
+        if name in taken or (name not in plain and len(plain) == len(names)):
+            raise TypeError(f"{cls}.{func} got an unexpected keyword argument {name!r}")

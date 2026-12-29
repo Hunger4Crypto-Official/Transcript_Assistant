@@ -521,8 +521,8 @@ def test_an_unknown_person_is_a_404_and_a_broken_page_is_a_500_with_a_reason(app
 
 
 def test_the_app_page_offers_the_chart_pages(app_server):
-    base, _token, _ = app_server
-    status, body = _get(base, "/")
+    base, token, _ = app_server
+    status, body = _get(base, f"/?token={token}")
     assert status == 200
     assert body.count("Open with charts") == 3
     assert "openPersonPage(" in body and "Open their page with charts" in body

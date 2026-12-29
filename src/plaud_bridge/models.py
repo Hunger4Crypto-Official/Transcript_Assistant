@@ -9,19 +9,40 @@ Validation lives in config.py where it can produce useful error messages.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:16]}"
+
+
+_RECORDING_ID = re.compile(r"rec_[A-Za-z0-9_-]{1,64}")
+
+
+def is_recording_id(value: str) -> bool:
+    """
+    Whether this could be one of our ids at all.
+
+    An id is used to build file names and search patterns, and it arrives from
+    the command line and from a web address. An empty one matches every file, and
+    one with `..` in it walks out of the data directory. Anything that finds or
+    deletes files by id asks this first.
+    """
+    return bool(_RECORDING_ID.fullmatch(value or ""))
+
+
+def names_recording(text: str, recording_id: str) -> bool:
+    """Whether `text` mentions exactly this recording, and not one whose id starts the same."""
+    return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(recording_id)}(?![A-Za-z0-9])", text))
 
 
 def format_stamp(seconds: float) -> str:
@@ -31,7 +52,7 @@ def format_stamp(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
 
 
-class Sensitivity(str, Enum):
+class Sensitivity(StrEnum):
     """Ordered. Higher ordinal wins when profiles collide on one recording."""
 
     LOW = "low"
@@ -44,7 +65,7 @@ class Sensitivity(str, Enum):
         return {"low": 0, "medium": 1, "high": 2, "maximum": 3}[self.value]
 
 
-class Stage(str, Enum):
+class Stage(StrEnum):
     INGESTED = "ingested"
     PREPARED = "prepared"
     TRANSCRIBED = "transcribed"
@@ -57,11 +78,15 @@ class Stage(str, Enum):
     FAILED = "failed"
 
 
-class ConsentStatus(str, Enum):
+class ConsentStatus(StrEnum):
     DETECTED = "detected"
     NOT_DETECTED = "not_detected"
     NOT_REQUIRED = "not_required"
     WAIVED = "waived"
+    # Nothing on the tape says so, but a person reviewed the recording and
+    # affirmed it when they released it. Kept apart from DETECTED, because the
+    # software did not hear it.
+    ATTESTED = "attested"
     # A party actively objected to being recorded. Distinct from NOT_DETECTED
     # (nobody said anything either way): a refusal quarantines unconditionally,
     # and the stored status must be able to say which of the two happened.
@@ -183,9 +208,23 @@ class RouteMatch:
     keyword_score: float = 0.0
     llm_score: float = 0.0
     evidence: list[str] = field(default_factory=list)
+    # Matched on keywords alone, below the profile's own threshold, because the
+    # routing model gave no answer. See router.route.
+    unconfirmed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> RouteMatch:
+        return cls(
+            profile_id=str(d["profile_id"]),
+            confidence=float(d.get("confidence", 0.0)),
+            keyword_score=float(d.get("keyword_score", 0.0)),
+            llm_score=float(d.get("llm_score", 0.0)),
+            evidence=list(d.get("evidence") or []),
+            unconfirmed=bool(d.get("unconfirmed", False)),
+        )
 
 
 @dataclass
@@ -196,6 +235,9 @@ class ComplianceVerdict:
     consent: ConsentStatus = ConsentStatus.NOT_REQUIRED
     consent_quote: str = ""
     consent_timestamp: float | None = None
+    # What was said, for the person who has to decide: the whole opening of a held recording,
+    # and the part that may be an objection of one that was processed. See gate.py.
+    exchange: str = ""
     force_local_processing: bool = False
 
     # Whether this recording's content is encrypted at rest, and therefore
@@ -221,6 +263,14 @@ class ComplianceVerdict:
         d["governing_sensitivity"] = self.governing_sensitivity.value
         return d
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ComplianceVerdict:
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        known["consent"] = ConsentStatus(d.get("consent", ConsentStatus.NOT_REQUIRED.value))
+        known["governing_sensitivity"] = Sensitivity(
+            d.get("governing_sensitivity", Sensitivity.LOW.value))
+        return cls(**known)
+
 
 @dataclass
 class ProfileAnalysis:
@@ -238,6 +288,10 @@ class ProfileAnalysis:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ProfileAnalysis:
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
 
 @dataclass
 class Recording:
@@ -250,6 +304,8 @@ class Recording:
     size_bytes: int = 0
     kind: str = "audio"  # audio | text
     recorded_at: datetime | None = None
+    # What recorded_at was read from. See dates.py.
+    date_source: str = ""
     ingested_at: datetime = field(default_factory=utc_now)
     stage: Stage = Stage.INGESTED
     duration_seconds: float = 0.0
@@ -260,6 +316,12 @@ class Recording:
     # the modules that depend on it.
     episodes: list[Any] = field(default_factory=list)
     compliance: ComplianceVerdict = field(default_factory=ComplianceVerdict)
+    # Profiles whose words are in this recording and that no model ruled out. Not
+    # matches: they do not govern it. See router.route.
+    routing_doubts: list[str] = field(default_factory=list)
+    # Some of it was matched on keywords alone: routing asks a model once per
+    # episode, and an answer about the morning says nothing about the evening.
+    partly_unclassified: bool = False
     analyses: list[ProfileAnalysis] = field(default_factory=list)
 
     total_cost_usd: float = 0.0
@@ -286,6 +348,41 @@ class Recording:
 
     def analysis_for(self, profile_id: str) -> ProfileAnalysis | None:
         return next((a for a in self.analyses if a.profile_id == profile_id), None)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Recording:
+        """
+        Rebuild a recording from its stored record, for re-analysis.
+
+        `episodes` is left empty: it is typed loosely here to keep this module
+        free of imports from the ones that depend on it, so the caller restores
+        it with `episodes.restore_episodes`.
+        """
+        def when(key: str) -> datetime | None:
+            return datetime.fromisoformat(d[key]) if d.get(key) else None
+
+        return cls(
+            id=str(d["id"]),
+            source_path=str(d.get("source_path", "")),
+            source_name=str(d.get("source_name", "")),
+            content_hash=str(d.get("content_hash", "")),
+            size_bytes=int(d.get("size_bytes", 0)),
+            kind=str(d.get("kind", "audio")),
+            recorded_at=when("recorded_at"),
+            date_source=str(d.get("date_source") or ""),
+            ingested_at=when("ingested_at") or utc_now(),
+            stage=Stage(d.get("stage", Stage.INGESTED.value)),
+            duration_seconds=float(d.get("duration_seconds", 0.0)),
+            transcript=Transcript.from_dict(d["transcript"]) if d.get("transcript") else None,
+            routes=[RouteMatch.from_dict(r) for r in d.get("routes") or []],
+            routing_doubts=list(d.get("routing_doubts") or []),
+            partly_unclassified=bool(d.get("partly_unclassified", False)),
+            compliance=ComplianceVerdict.from_dict(d.get("compliance") or {}),
+            analyses=[ProfileAnalysis.from_dict(a) for a in d.get("analyses") or []],
+            total_cost_usd=float(d.get("total_cost_usd", 0.0)),
+            errors=list(d.get("errors") or []),
+            artifact_paths=dict(d.get("artifact_paths") or {}),
+        )
 
     def to_dict(self, include_transcript: bool = True,
                 include_analysis_fields: bool = True) -> dict[str, Any]:
@@ -341,10 +438,10 @@ class Recording:
                 entry["fields_withheld"] = True
             analyses.append(entry)
 
-        # Withholding the transcript segments is not enough. Three other fields
+        # Withholding the transcript segments is not enough. Four other fields
         # are lifted verbatim from the transcript and would otherwise ride into
         # the plain-file index in the clear for an encrypted recording: the
-        # consent quote, and the router's short "evidence" phrases both on the
+        # consent quote, the exchange a possible objection was in, and the router's short "evidence" phrases both on the
         # top-level routes and inside each episode's routes. A red-team pass
         # read a client's own words straight out of bridge.db this way. When the
         # transcript is withheld, these are withheld with it.
@@ -353,6 +450,7 @@ class Recording:
         episodes = [e.to_dict() for e in self.episodes]
         if not include_transcript:
             compliance.pop("consent_quote", None)
+            compliance.pop("exchange", None)
             for route in routes:
                 route.pop("evidence", None)
             for episode in episodes:
@@ -367,11 +465,14 @@ class Recording:
             "size_bytes": self.size_bytes,
             "kind": self.kind,
             "recorded_at": self.recorded_at.isoformat() if self.recorded_at else None,
+            "date_source": self.date_source,
             "ingested_at": self.ingested_at.isoformat(),
             "stage": self.stage.value,
             "duration_seconds": self.duration_seconds,
             "transcript": transcript,
             "routes": routes,
+            "routing_doubts": self.routing_doubts,
+            "partly_unclassified": self.partly_unclassified,
             "episodes": episodes,
             "compliance": compliance,
             "analyses": analyses,
@@ -399,6 +500,11 @@ class RunStats:
     skipped: int = 0
     quarantined: int = 0
     failed: int = 0
+    # A subset of `processed`: stored and searchable, but at least one profile's
+    # analysis came back as an error.
+    analysis_failed: int = 0
+    # Another process was already working on the archive, so this run did nothing.
+    busy: bool = False
     audio_seconds: float = 0.0
     cost_usd: float = 0.0
 
@@ -407,5 +513,6 @@ class RunStats:
         return (
             f"processed={self.processed} skipped={self.skipped} "
             f"quarantined={self.quarantined} failed={self.failed} "
+            f"analysis_failed={self.analysis_failed} "
             f"audio={mins:.1f}min cost=${self.cost_usd:.4f}"
         )
